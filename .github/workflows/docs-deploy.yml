@@ -64,9 +64,10 @@ jobs:
           node-version: "24"
           package-manager-cache: false
       - id: policy
-        if: fromJSON(needs.validate.outputs.config).docs.deployment-policy == 'latest-stable'
+        if: inputs.release-tag != ''
         uses: $/actions/latest-release
         with:
+          latest-only: ${{ fromJSON(needs.validate.outputs.config).docs.deployment-policy == 'latest-stable' }}
           release-tag: ${{ inputs.release-tag }}
           expected-sha: ${{ inputs.expected-sha }}
       - id: deployment
@@ -74,7 +75,7 @@ jobs:
         with:
           expected-sha: ${{ inputs.expected-sha }}
           artifact-name: ${{ inputs.artifact-name }}
-        if: fromJSON(needs.validate.outputs.config).docs.deployment-policy == 'always' || steps.policy.outputs.eligible == 'true'
+        if: inputs.release-tag == '' || steps.policy.outputs.eligible == 'true'
     needs: validate
     if: needs.validate.outputs.provider == 'pages'
   cloudflare:
@@ -90,16 +91,17 @@ jobs:
           node-version: ${{ fromJSON(needs.validate.outputs.config).setup.toolchain == 'node' && fromJSON(needs.validate.outputs.config).setup.node-version || '24' }}
           package-manager-cache: false
       - id: policy
-        if: fromJSON(needs.validate.outputs.config).docs.deployment-policy == 'latest-stable'
+        if: inputs.release-tag != ''
         uses: $/actions/latest-release
         with:
+          latest-only: ${{ fromJSON(needs.validate.outputs.config).docs.deployment-policy == 'latest-stable' }}
           release-tag: ${{ inputs.release-tag }}
           expected-sha: ${{ inputs.expected-sha }}
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.expected-sha }}
           persist-credentials: false
-        if: fromJSON(needs.validate.outputs.config).docs.deployment-policy == 'always' || steps.policy.outputs.eligible == 'true'
+        if: inputs.release-tag == '' || steps.policy.outputs.eligible == 'true'
       - uses: $/actions/setup
         with:
           toolchain: ${{ fromJSON(needs.validate.outputs.config).setup.toolchain }}
@@ -107,7 +109,7 @@ jobs:
           install-command: ${{ fromJSON(needs.validate.outputs.config).docs.install-command }}
           working-directory: ${{ fromJSON(needs.validate.outputs.config).docs.working-directory }}
           cache: ${{ toJSON(fromJSON(needs.validate.outputs.config).docs.cache) }}
-        if: fromJSON(needs.validate.outputs.config).docs.deployment-policy == 'always' || steps.policy.outputs.eligible == 'true'
+        if: inputs.release-tag == '' || steps.policy.outputs.eligible == 'true'
       - uses: $/actions/docs-cloudflare
         with:
           expected-sha: ${{ inputs.expected-sha }}
@@ -118,7 +120,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        if: fromJSON(needs.validate.outputs.config).docs.deployment-policy == 'always' || steps.policy.outputs.eligible == 'true'
+        if: inputs.release-tag == '' || steps.policy.outputs.eligible == 'true'
     needs: validate
     if: needs.validate.outputs.provider == 'cloudflare'
     permissions:

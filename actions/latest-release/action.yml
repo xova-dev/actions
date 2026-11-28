@@ -1,6 +1,9 @@
 name: Select the latest stable GitHub Release
 description: Optional caller policy for updating a stable release site; not required by deployment adapters.
 inputs:
+  latest-only:
+    description: Require the latest stable release, not just a published stable release.
+    default: 'true'
   release-tag:
     description: GitHub Release tag selected by the caller.
     required: true
@@ -9,7 +12,7 @@ inputs:
     required: true
 outputs:
   eligible:
-    description: true only when this exact candidate is the latest stable GitHub Release.
+    description: True for a published stable release whose tag matches expected-sha. It must also be the latest unless latest-only is false.
     value: ${{ steps.policy.outputs.eligible }}
 runs:
   using: composite
@@ -21,4 +24,5 @@ runs:
         GH_TOKEN: ${{ github.token }}
         RELEASE_TAG: ${{ inputs.release-tag }}
         EXPECTED_SHA: ${{ inputs.expected-sha }}
+        LATEST_ONLY: ${{ inputs.latest-only }}
       run: node "$XOVA_ACTION_PATH/../../lib/cli.mjs" latest-release

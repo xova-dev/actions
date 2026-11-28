@@ -15,7 +15,7 @@
 | 消费任务 | 事件、检出、工具、依赖、检查、环境、权限、并发、必需前置任务和部署资格。 |
 | Composite action | 操作顺序、来源校验、打包发布，或产物验证与平台调用。 |
 | Reusable workflow | 标准发布/恢复编排及可组合 Ubuntu 配方；消费方保留产品检查和策略选择。 |
-| release-it 预设 | 准备默认配置和官方 Changelog 集成；发布预设使用内置 npm 发布器及简短的候选插件。 |
+| release-it 预设 | 消费方预设负责到标签推送为止；隔离的 CI 预设发布已验证的 tarball，独立 CI 任务再用标签中的 changelog 创建 GitHub Release。 |
 | lib/ | 公共不变量的内部实现，不是公共入口。 |
 
 ## 公共 actions
@@ -35,9 +35,9 @@
 | [docs-pages](../actions/docs-pages/action.yml) | 必填 expected-sha；artifact-name 默认 documentation；验证后部署，返回 page-url，不需要检出或 npm 依赖。 |
 | [docs-cloudflare](../actions/docs-cloudflare/action.yml) | 必填 expected-sha、site-directory、deploy-command；可选 artifact-name、working-directory；调用方检出该提交、安装锁定的部署工具，并通过步骤环境提供凭证。 |
 | [release-source](../actions/release-source/action.yml) | 前置检查原生标签/SHA 及平台/策略；恢复必须提供确认的 expected-sha，不替代最终包验证。 |
-| [latest-release](../actions/latest-release/action.yml) | 可选策略，必填 release-tag、expected-sha；精确匹配最新稳定 GitHub Release 时返回 eligible=true，其他版本返回 false；API 错误或来源不匹配则失败。 |
+| [latest-release](../actions/latest-release/action.yml) | 必填 release-tag、expected-sha。`latest-only=false` 接受已发布的稳定 Release，默认还要求它是最新稳定版。API 错误或来源不符则失败。 |
 
-操作类 composite 不安装项目工具与依赖；setup 是显式的安装 action。调用方提供 Node 24、Bash；npm 发布还要求 tar、锁定的 release-it 21.1.1、npm 11.5.1+、公开仓库和 Trusted Publishing。release-it 要求 Node ^22.22.2、^24.15.0 或 >=26.0.0。latest-release 和 checked-ci 还需要 gh；checked-ci 的独立查询任务授予 actions:read。Pages 任务授予 pages:write、id-token:write，发布授予 id-token:write；Cloudflare 凭证通过步骤环境中的 CLOUDFLARE_API_TOKEN、CLOUDFLARE_ACCOUNT_ID 显式提供。
+操作类 composite 不安装项目工具与依赖；setup 是显式的安装 action。调用方提供 Node 24、Bash；npm 发布还要求 tar、锁定的 release-it 21.1.1、npm 11.5.1+、公开仓库和 Trusted Publishing。release-it 要求 Node ^22.22.2、^24.15.0 或 >=26.0.0。latest-release 和 checked-ci 使用 gh。Pages 调用仅授予 contents:read、pages:write、id-token:write。Cloudflare 凭证通过部署步骤中的 CLOUDFLARE_API_TOKEN、CLOUDFLARE_ACCOUNT_ID 显式提供。
 
 没有跳过校验的开关。检查失败会阻止打包、上传或部署。验证命令明确完成必要生成与构建；package-manager 选择 npm 或 pnpm，两者打包时均禁用生命周期脚本，npm 发布使用 --ignore-scripts。默认 npm 打包器拒绝 catalog:/workspace: 依赖，pnpm 项目显式选择 pnpm；测试覆盖原生 npm 和 pnpm 12 打包。可选 package-verify-command 通过绝对路径 TARBALL 检查该文件。发布前再次检查源码、暂存区、HEAD 和原始 tarball SHA-256，直接发布同一文件，不重新打包。未提供该可选命令时，包身份和一致性校验不代表产品兼容性。原生 GITHUB_SHA/GITHUB_REF 必须对应标签候选，不改写 provenance 上下文。预发布默认进入 next，不能进入 latest；稳定版本默认进入 latest，允许哪个版本推进渠道仍由调用方决定。
 
@@ -47,7 +47,7 @@
 
 发布 composite 先执行候选预检，再运行使用 --no-increment 和工具库隔离发布 configDir 的原生 release-it。候选插件补充包检查，release-it 内置 npm 插件发布文件；本 CI 入口不加载消费方 release-it hooks/plugins，不进行 Git 交付或版本修改。npm 成功后才生成 publication-result.json 和任务摘要，再将该 JSON 上传为产物。公开输出包括 source-sha/version、tarball-sha256 和 publication-artifact，详见[结果契约](publication-results.zh-CN.md)。
 
-预检与后续候选检查读取 npm 生效的 dry-run 配置，要求为 false。从环境或 .npmrc 继承的预演不能产生发布成功输出；action 直接拒绝，不强制覆盖成真实发布。需要预演时使用 release-it 准备入口的 dry run。
+预检与后续候选检查读取 npm 生效的 dry-run 配置，要求为 false。从环境或 .npmrc 继承的预演不能产生发布成功输出；action 直接拒绝，不强制覆盖成真实发布。需要预演时使用消费方 release-it CLI。
 
 provenance 要求 package.json 的 repository 标识调用方公开的 GitHub.com 仓库，owner/name 与 GITHUB_REPOSITORY 大小写一致。支持字符串或带 url 的对象，接受 owner/repo、github:owner/repo、HTTP(S)、git、SSH 和 git+ URL，包括 git@github.com:owner/repo.git。可选的 .git 后缀和 URL 末尾斜杠会归一化；子包 directory 不参与仓库身份比较。不接受密码、git 以外的用户名、查询参数或片段。缺失或不匹配时在候选输出前失败，打包前再次检查；本地 origin 不能替代该元数据。
 
@@ -55,7 +55,7 @@ provenance 要求 package.json 的 repository 标识调用方公开的 GitHub.co
 
 ## 工作流与策略
 
-[项目工作流](project-workflows.zh-CN.md) 统一维护配置、阶段顺序、权限、策略。四个标准工作流调用操作 composite，自定义任务直接组合 composite。check(kind=docs) 是独立检查、发布和恢复共用的唯一 reusable 文档检查/构建路径。npm 发布隔离在 release 中，恢复无法到达它。
+[项目工作流](project-workflows.zh-CN.md) 统一维护配置、阶段顺序、权限和策略。[GitHub Release action](../actions/github-release/action.yml) 在 npm 前验证标签中的说明，发布成功后在独立任务中创建公告。文档恢复不会调用 npm 发布器。check(kind=docs) 仍是共享的文档检查/构建路径。
 
 内部同提交 $/actions/... 与嵌套工作流引用跟随固定的工具库仓库/提交，契约面向 GitHub.com，不覆盖 GHES。actionlint 1.7.12 尚不支持该语法，仅排除对应 missing-ref 诊断，由测试验证引用和输入；其他诊断继续启用。
 
@@ -84,4 +84,4 @@ semver/配置运行时 bundle 及可见许可证保留在 Git，下载的 action
 
 输入、输出、默认行为、失败与跳过语义、产物格式都是公共边界，lib 模块不是。草稿 v1 尚未发布；稳定接口的破坏性修改需要新的主版本。消费方固定完整 SHA，升级时验证独立 fixture 和受影响的项目样例。
 
-只提供当前配置式工作流与操作 composite，不保留弃用入口、别名或兼容包装。准备继续使用原生 release-it 和消费方 hooks，见 [release-it 指南](release-it.zh-CN.md)。
+只提供当前配置式工作流与操作 composite，不保留弃用入口、别名或兼容包装。原生 release-it 和消费方 hooks 的用法见 [release-it 指南](release-it.zh-CN.md)。

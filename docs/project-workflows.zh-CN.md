@@ -8,11 +8,11 @@
 | --- | --- | --- |
 | 代码检查 | `check.yml`，kind=code | 安装依赖并检查源码，不发布、不部署。 |
 | 文档检查 | `check.yml`，kind=docs | 检查、构建并上传绑定来源的站点，不部署。 |
-| 代码发布 | `release.yml`，config-file | 校验原生 tag/SHA、构建文档、验证/构建/打包/测试/发布 npm，可选部署文档。 |
+| 包发布 | `release.yml`，config-file | 校验 tag/SHA/changelog、构建文档、发布 npm、创建 GitHub Release；独立部署任务可使用 `docs-source-sha`。 |
 | 独立文档发布 | `docs-deploy.yml`，config-file | 验证并部署同次运行中已检查的站点，没有 npm 路径。 |
 | 文档恢复 | `docs-recover.yml`，config-file | 校验已确认的 tag/SHA，重建并部署文档，没有 npm 路径。 |
 
-这些入口保留独立权限边界，PR 检查只需 contents:read。所有标准工作流使用 config-file（默认 .github/xova.json），显式空值或文件缺失均失败。命令、setup 和部署参数以该文件为准，不提供工作流输入覆盖或回退；自定义任务/runner 直接组合底层操作 actions。运行时标签、预期 SHA、deploy-docs、产物名称和保留天数继续使用显式输入。
+这些入口保留独立权限边界，PR 检查只需 contents:read。所有标准工作流使用 config-file（默认 .github/xova.json），显式空值或文件缺失均失败。命令、setup 和部署参数以该文件为准，不提供工作流输入覆盖或回退；自定义任务/runner 直接组合底层操作 actions。运行时标签、预期 SHA、产物名称和保留天数继续使用显式输入。
 
 ```json
 {
@@ -99,33 +99,35 @@ PENDING_ACTIONS_SHA 是显式本地草稿标记。消费方交付前，必须替
 
 ### 复用同一候选的完整 CI
 
-[Matrix](../examples/matrix/publish.yml) 和 [RSP](../examples/rsp/publish.yml) 的 Publish 先调用 [checked-ci](../actions/checked-ci/action.yml)。普通 push/PR CI 保持不变；不按 chore(release) 标题跳过检查。复用判断只需要 Node 24、gh 和独立任务中的 contents:read/actions:read，无需检出或安装项目依赖，不扩大源码检查、npm 或文档恢复的权限。
+纯文档变更可以跳过哪些产品任务，由消费仓库决定；精简运行不算完整检查。依赖和工具缓存只做加速，命中不代表测试通过。检查偶发失败时用 GitHub 的 **Re-run failed jobs**，不重新启动整个矩阵。
 
-默认查询当前仓库的 .github/workflows/ci.yml，选择精确原生 SHA 的最新 push/workflow_dispatch 运行，拒绝 PR、其他仓库和父提交。待运行或运行中的 CI 最多等待 1800 秒；wait-seconds 可设为 0–1800。整次运行必须成功，包括消费方产品矩阵；同时，所选 attempt 的任务必须完成且没有失败，并包含同一 config-file/SHA 的成功完整代码检查标记。check.yml 仅在完整代码命令通过后的最终来源校验步骤使用该标记，纯文档精简路径不生成标记。分页读取任务，返回前再次核对 run/attempt/状态，避免混用重新运行前后的证据。
+[Matrix](../examples/matrix/publish.yml) 和 [RSP](../examples/rsp/publish.yml) 样例在发布时通过 [checked-ci](../actions/checked-ci/action.yml) 判断：
 
-合格时返回 source-sha/run-id，Publish 跳过重复的前置源码检查；没有合格运行、失败或取消、等待超时、旧版 CI 没有标记、API/权限不可用时返回空来源输出，执行原有完整检查（Matrix 包括产品矩阵）。参数或原生 SHA 无效时先输出 input-error=true，再使查询失败；该致命标记禁止回退和发布。普通结果的 input-error 为 false；查询任务未执行到 action 时可能没有输出。
+- **复用：** 在当前仓库的可信 CI 工作流中，选取候选 SHA 对应的最新一次 `push` 或 `workflow_dispatch` 运行。只有整次 CI 成功（含必需的产品矩阵），且所选运行尝试中有同一配置文件、同一 SHA 的完整代码检查成功标记，才跳过源码检查。PR、父提交或发布提交标题都不能作为依据。
+- **回退：** 没有合格运行、查询故障或等待超时，就在候选 SHA 上运行消费方的完整检查。允许等待且首次查询无匹配时，最多等 5 秒，只再查一次。查找运行和等待 CI 完成共用 `wait-seconds` 预算；设为 `0` 则都不等待。
+- **阻止发布：** 查询输入无效，或查询任务被意外跳过，都不能发布。需要回退时，只有完整检查成功并返回候选 SHA 才能发布。取消发布工作流会终止本次发布。
 
-查询 job 初始化失败、中断或超时时，只要没有致命输入标记且整次工作流未被取消，也必须执行完整回退；失败查询留下的来源输出不能授权复用。查询 job 是可选优化，使用 job 级 continue-on-error，不让可恢复故障拖红完整回退成功的工作流；source-sha 只从 outcome=success 的查询步骤导出，不依据被容错后的 conclusion。API 查询故障和等待超时输出 warning；ci-status 对不可复用结果输出警告，对 input-error=true 则明确报错且不允许容错，保证致命输入错误仍使工作流失败并阻断发布。非致命的状态报告也允许容错，避免报告故障代替产品结果决定成败。
-
-回退与发布条件显式使用 !cancelled()，避免 GitHub 隐式 success() 跳过失败依赖后的完整检查。只有查询成功且复用到精确 SHA，或回退检查成功并返回精确 SHA，才能进入 release.yml；回退失败、取消、SHA 缺失/不匹配或意外跳过都不能发布，查询 job 意外跳过也会阻断。完整回退和发布任务不设置 continue-on-error；CI 工作流自身仍须强制必要产品检查，不能用容错或无关任务上的伪造标记代替产品门禁。工作流状态不能替代独立的 npm 发布结果证明。
-
-这只复用源码检查结果。发布仍构建包、测试实际 TARBALL、重验来源与 tarball 摘要，并重建同次运行的文档产物；不跨运行晋级文档。自定义项目保留自己的完整回退检查；workflow-file/config-file 必须与其可信 CI 入口和受跟踪项目配置一致。自定义代码检查未使用 check.yml 时，不具备上述最终来源标记，应继续执行完整检查。
-
-发布和恢复从标签 SHA 读取相同文档配置，共用环境、锁，以及进入这些门禁后的 latest-stable 判断。恢复仍要求操作者确认 npm 已发布；标签存在、工作流总体状态或结果 JSON 都不是独立的 registry 证明。
+只复用源码检查。发布仍校验实际 tarball 及其来源；需要文档产物时，在本次运行中构建。
 
 ## 统一阶段与运行时输入
 
-标准入口只有 check、release、docs-deploy、docs-recover，均接受 config-file。check 还接受 kind/source-sha/detect-changes；release 接受 release-tag/expected-sha/deploy-docs；恢复要求 release-tag/published-sha；部署要求 expected-sha，latest-stable 还要求 release-tag。检查/发布/恢复接受 artifact-name/retention-days（documentation/7），部署选择 artifact-name；产物参数仅用于文档。输入输出说明以 workflow_call 为准。
+各入口均接受 config-file。check 还接受 kind/source-sha/detect-changes；release 接受 release-tag/expected-sha。文档恢复要求 release-tag/published-sha；部署要求 expected-sha，latest-stable 还要求 release-tag。文档产物设置不影响 npm 发布回执。
 
-独立文档、发布和恢复统一使用 check(kind=docs)，传递同一 config-file 与精确来源。发布先构建文档，再发布 npm，成功后部署同次运行产物；恢复重建新产物，不调用 npm。来源/构建仅使用 contents:read，npm 拥有独立环境/并发组及 id-token:write。Pages 调用方授予 pages:write/id-token:write；Cloudflare 恢复使用 contents:read 与显式平台 secrets，不申请 npm OIDC。部署和恢复复用配置中的环境/锁。
+发布先构建文档。需要自动部署时，单独调用 `docs-deploy.yml`，依赖**成功的 release** 且 `docs-source-sha` 非空，沿用同一产物名和配置；不需要部署就省略该任务。不要给 `release.yml` 传平台密钥或 Pages 权限。发布调用方的 `id-token: write` 用于 npm，`contents: write` 只供独立公告任务使用。部署调用方对 Pages **只授予** `contents: read`、`pages: write`、`id-token: write`；Cloudflare 只需 `contents: read` 和平台密钥。
 
 配置统一维护 setup、命令、平台、环境和策略。多站点分别选择受 Git 跟踪的配置文件，以及独立产物名称和 site-id，见[多站点蓝图](../examples/multi-site/docs.yml)。[接入指南](adoption.zh-CN.md)维护管理员配置，[发布指南](releasing.zh-CN.md)维护操作，[验证指南](verification.zh-CN.md)定义测试边界。
 
 ## 部署策略
 
-共享部署配方在部署任务通过环境门禁、取得并发锁后执行选定的 latest-stable 策略，再以 eligible=true 控制平台 action。标准工作流默认 latest-stable，纯文档项目在配置中显式选择 always；concurrency-group 可绑定项目已有的部署锁。独立的前置策略任务可能在部署等待期间过期。Matrix/RSP 样例选择共享流程执行此顺序；docs-only 则按项目策略直接部署 main。这不构成阻止部署期间新版本创建的原子锁。
+部署任务通过环境门禁、取得并发锁后，再按下表判断是否部署：
 
-策略首先按标签查询所选 Release。预发布或草稿直接返回 eligible=false，不请求 releases/latest，因此尚无稳定版本时的首个预发布也会正常跳过。稳定版本再查询最新 Release；匹配最新版本时，标签还须解析为预期的精确提交。所选 Release 不存在、认证或权限错误、服务或传输错误，以及选择稳定版本时缺少 latest，仍然失败；不把 API 错误转换为跳过。
+| 策略 | 发布标签 | 文档部署条件 |
+| --- | --- | --- |
+| `latest-stable`（默认） | 必填 | 标签对应最新已发布的稳定 GitHub Release，且指向 `expected-sha`。较早的稳定版跳过。 |
+| `always` | 已提供 | 标签对应已发布的稳定 GitHub Release，且指向 `expected-sha`；不要求是最新版本。 |
+| `always` | 未提供 | 不查询 Release，部署 `expected-sha` 对应的产物，例如从 `main` 独立部署纯文档站点。 |
+
+带标签时，草稿和预发布直接跳过，不查询最新 Release。必需的查询失败或标签与 SHA 不匹配时，任务失败，不按跳过处理。恢复文档还需操作者确认 npm 已发布，见[发布与恢复](releasing.zh-CN.md)。
 
 ## 上游参考
 

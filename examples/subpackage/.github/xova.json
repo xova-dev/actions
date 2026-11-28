@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "setup": { "working-directory": "packages/widget" },
+  "npm": {
+    "tag-prefix": "widget@",
+    "verify-command": "npm test && npm run build",
+    "environment-name": "widget-npm"
+  }
+}

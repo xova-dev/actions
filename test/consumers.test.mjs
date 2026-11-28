@@ -9,6 +9,30 @@ import { composite } from './composite.mjs'
 
 const example = (directory, file) => parse(readFileSync(join(root, 'examples', directory, file), 'utf8'))
 
+test('package examples publish only on matching tag pushes with separate deployment grants', () => {
+  for (const directory of ['matrix', 'rsp', 'npm-package', 'subpackage']) {
+    const entry = example(directory, 'publish.yml')
+    assert.deepEqual(entry.on, { push: { tags: [directory === 'subpackage' ? 'widget@*' : 'v*'] } })
+    const job = entry.jobs.release || entry.jobs.publish
+    assert.deepEqual(job.permissions, { contents: 'write', 'id-token': 'write' })
+    assert.equal(job.with['release-tag'], '${{ github.ref_name }}')
+    if (directory === 'matrix' || directory === 'rsp') {
+      const deploy = entry.jobs.deploy
+      assert.equal(deploy.needs, 'release')
+      assert.match(deploy.if, /!cancelled\(\).*needs.release.result == 'success'.*needs.release.outputs.docs-source-sha != ''/)
+      const provider = directory === 'matrix' ? 'pages' : 'cloudflare'
+      const grants = provider === 'pages' ? { contents: 'read', pages: 'write', 'id-token': 'write' } : { contents: 'read' }
+      const deployment = workflow('docs-deploy')
+      const recoveryCall = example(directory, 'docs-recover.yml').jobs.recover
+      const recoveryDeploy = workflow('docs-recover').jobs.deploy
+      for (const caller of [deploy.permissions, recoveryDeploy.permissions ?? recoveryCall.permissions]) {
+        assert.deepEqual(caller, grants)
+        assert.deepEqual(deployment.jobs[provider].permissions ?? deployment.permissions ?? caller, grants)
+      }
+    }
+  }
+})
+
 test('a downloaded toolkit verifies and publishes with bundled semver and no toolkit node_modules', t => {
   const project = fixture(t, '0.2.0')
   const toolkit = join(project.cwd, 'downloaded-toolkit')
@@ -43,17 +67,18 @@ for (const [directory, packageDirectory, tag] of [
     const sha = project.commit('feat: independent consumer')
     project.git('tag', tag)
     const document = example(directory, 'publish.yml')
-    const resolved = directory === 'npm-package' ? composite('project-config', project.cwd, { task: 'release', 'expected-sha': sha }) : null
-    if (resolved) assert.equal(resolved.status, 0, resolved.logs)
-    const config = resolved && JSON.parse(resolved.outputs.config)
-    const call = directory === 'npm-package' ? { with: config.npm } : document.jobs.publish.steps.at(-1)
-    const install = config ? config.setup['install-command'] : document.jobs.publish.steps.find(item => item.run).run
+    const resolved = composite('project-config', project.cwd, { task: 'release', 'expected-sha': sha })
+    assert.equal(resolved.status, 0, resolved.logs)
+    const config = JSON.parse(resolved.outputs.config)
+    assert.equal(document.jobs.publish.uses, 'xova-dev/actions/.github/workflows/release.yml@v1')
+    const install = config.setup['install-command']
     const env = { npm_config_cache: join(project.cwd, '.cache'), npm_config_audit: 'false', npm_config_fund: 'false', npm_config_userconfig: '/dev/null' }
     // Exercise source installation offline; CI separately installs all locked dev tools.
     const installed = runStep(install + ' --omit=dev', join(project.cwd, packageDirectory), env)
     assert.equal(installed.status, 0, output(installed))
     linkReleaseIt(join(project.cwd, packageDirectory))
-    const supplied = Object.fromEntries(Object.entries(call.with).filter(([key]) => key in action('npm-publish').inputs))
+    const supplied = Object.fromEntries(Object.entries(config.npm).filter(([key]) => key in action('npm-publish').inputs))
+    supplied['working-directory'] = config.setup['working-directory']
     supplied['release-tag'] = tag
     const result = composite('npm-publish', project.cwd, supplied, {
       ...env, GITHUB_SHA: sha, GITHUB_REF: 'refs/tags/' + tag, GITHUB_REPOSITORY: 'example/project',

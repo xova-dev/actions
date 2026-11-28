@@ -1,14 +1,7 @@
 name: Publish
 on:
-  release:
-    types:
-      - published
-  workflow_dispatch:
-    inputs:
-      release-tag:
-        description: Existing release tag; run this workflow at the same tag
-        type: string
-        required: true
+  push:
+    tags: ['v*']
 permissions:
   contents: read
 jobs:
@@ -59,12 +52,20 @@ jobs:
     if: ${{ !cancelled() && needs.ci.result != 'skipped' && needs.ci.outputs.input-error != 'true' && ((needs.check.result == 'success' && needs.check.outputs.source-sha == github.sha) || (needs.ci.result == 'success' && needs.check.result == 'skipped' && needs.ci.outputs.source-sha == github.sha)) }}
     uses: xova-dev/actions/.github/workflows/release.yml@v1
     permissions:
-      contents: read
+      contents: write
       id-token: write
     with:
-      release-tag: ${{ github.event.release.tag_name || inputs.release-tag }}
+      release-tag: ${{ github.ref_name }}
       expected-sha: ${{ needs.check.outputs.source-sha || needs.ci.outputs.source-sha }}
-      deploy-docs: ${{ github.event_name == 'release' && !github.event.release.prerelease }}
+  deploy:
+    needs: release
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.release.outputs.docs-source-sha != '' }}
+    uses: xova-dev/actions/.github/workflows/docs-deploy.yml@v1
+    permissions:
+      contents: read
+    with:
+      expected-sha: ${{ needs.release.outputs.docs-source-sha }}
+      release-tag: ${{ github.ref_name }}
     secrets:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

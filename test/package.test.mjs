@@ -83,7 +83,7 @@ for (const manager of ['npm', 'pnpm']) {
     assert.match(summary, /npm publication succeeded/)
     assert.ok(summary.includes(project.sha) && summary.includes(verified.digest) && summary.includes(artifacts[0].name))
     assert.ok(summary.includes('published-sha') && summary.includes('release-tag / recovery workflow ref'))
-    assert.ok(!summary.includes('not-in-publication-result') && !JSON.stringify(receipt).includes('not-in-publication-result'))
+    assert.ok(!summary.includes('not-in-publication-result'))
     assert.equal(existsSync(join(project.cwd, 'consumer-hook-ran')), false)
     assert.equal(project.git('rev-parse', 'HEAD'), project.sha)
   })

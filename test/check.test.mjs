@@ -115,7 +115,7 @@ test('independent source guards reject installation and command mutations before
 test('standard workflows expose only configuration and runtime selectors', () => {
   const contracts = {
     check: ['kind', 'config-file', 'source-sha', 'detect-changes', 'artifact-name', 'retention-days'],
-    release: ['config-file', 'release-tag', 'expected-sha', 'artifact-name', 'retention-days', 'deploy-docs'],
+    release: ['config-file', 'release-tag', 'expected-sha', 'artifact-name', 'retention-days'],
     'docs-recover': ['config-file', 'release-tag', 'published-sha', 'artifact-name', 'retention-days'],
     'docs-deploy': ['config-file', 'expected-sha', 'release-tag', 'artifact-name'],
   }
@@ -126,6 +126,7 @@ test('standard workflows expose only configuration and runtime selectors', () =>
   assert.deepEqual(readdirSync(join(root, '.github/workflows')).filter(name => /\.ya?ml$/.test(name)).sort(), [...Object.keys(contracts).map(name => name + '.yml'), 'ci.yml'].sort())
   const publish = workflow('release').jobs.publish
   assert.deepEqual(publish.permissions, { contents: 'read', 'id-token': 'write' })
+  assert.deepEqual(workflow('release').jobs.announce.permissions, { contents: 'write' })
   assert.match(publish.environment, /config\).npm.environment-name/)
   assert.equal(publish.concurrency['cancel-in-progress'], false)
   for (const name of ['release', 'docs-recover']) {

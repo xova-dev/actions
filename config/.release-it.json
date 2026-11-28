@@ -1,11 +1,11 @@
 {
   "git": {
-    "requireUpstream": false,
-    "commit": false,
+    "requireUpstream": true,
+    "commit": true,
     "commitMessage": "chore(release): v${version}",
-    "tag": false,
+    "tag": true,
     "tagName": "v${version}",
-    "push": false
+    "push": true
   },
   "npm": {
     "publish": false,

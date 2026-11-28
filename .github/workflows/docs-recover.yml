@@ -54,6 +54,7 @@ jobs:
         uses: $/actions/release-source
         with:
           mode: recovery
+          tag-prefix: ${{ fromJSON(steps.config.outputs.config).npm.tag-prefix }}
           release-tag: ${{ inputs.release-tag }}
           expected-sha: ${{ inputs.published-sha }}
           docs-provider: ${{ fromJSON(steps.config.outputs.config).docs.provider }}

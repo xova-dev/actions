@@ -14,7 +14,7 @@ are placeholders; replace them with the same verified full SHA throughout a flow
 The consumer's Actions policy must allow this repository and referenced actions.
 
 The toolkit package.json is private and manages development dependencies only.
-Public interfaces are action.yml, workflow_call and the release-it preparation
+Public interfaces are action.yml, workflow_call and the consumer release-it
 preset, not an npm package or lib CLI.
 Same-commit `$/actions/...` references inside recipes follow the pinned workflow
 revision automatically and require GitHub.com.
@@ -47,6 +47,12 @@ Start with [project configuration and runtime inputs](project-workflows.md); tha
 
 ## Independent examples
 
+Before switching pins, replace any `release.published` publisher with the
+tag-push caller and remove local GitHub Release overrides. Grant the release call
+`contents: write` for announcement and `id-token: write` for npm.
+Move optional docs deployment into its own `needs: release` call with read-only
+contents; provider credentials and Pages grants belong there.
+
 npm-package and subpackage include package-lock.json and no mise/pnpm dependency.
 Copy each example's source tree, including hidden .github configuration, to a consumer root and place its workflow under
 .github/workflows/. Their package names and repository example/project are
@@ -76,11 +82,11 @@ Product package tests consume TARBALL for the final published file. Their fallba
 
 Only the Matrix blueprint's Electron jobs filter root installation to `@xova/matrix`, retaining development build tools and failing if the selector matches nothing. The acceptance script independently installs the tarball and the example's complete locked dependencies, so documentation and example workspaces need not be installed at the root of those jobs. Quality and compatibility jobs still install the full workspace. Keep per-file isolation enabled. Retain Vitest's default worker concurrency unless repeated target-runner measurements justify changing concurrency without removing cases.
 
-Uncommitted orchestration cannot be referenced through an older verified toolkit SHA. Use PENDING_ACTIONS_SHA only in local consumer drafts until authorized toolkit delivery and CI verification, then replace every pending workflow reference with the same verified full SHA before consumer delivery. An existing preparation preset pin can remain independent. Toolkit CI does not validate consumer-hosted calls or nested required-check names.
+Uncommitted orchestration cannot be referenced through an older verified toolkit SHA. Use PENDING_ACTIONS_SHA only in local consumer drafts until authorized toolkit delivery and CI verification, then replace every pending workflow reference with the same verified full SHA before consumer delivery. The consumer preset pin can remain independent; review the [change in release defaults](release-it.md) before upgrading it. Toolkit CI does not validate consumer-hosted calls or nested required-check names.
 
 ## RSP
 
-Copy examples/rsp/xova.json to .github/xova.json and its CI/Publish/recovery entries to .github/workflows. CI runs code/docs in parallel. Publish always runs complete checks on the native final candidate before release.yml and passes its checked SHA; docs-only optimization never applies to that release gate.
+Copy examples/rsp/xova.json to .github/xova.json and its CI/Publish/recovery entries to .github/workflows. CI runs code/docs in parallel. Publish reuses complete CI for the tagged SHA or runs full checks before passing that SHA to release.yml. A reduced docs-only run never satisfies the release gate.
 
 The code command explicitly installs the locked uv environment and runs `RSP_INSTALL_ALLOW_NETWORK=1 pnpm release:check` for offline Skill schemas and product checks. setup.cache selects pnpm/npm/uv downloads; docs.cache selects only pnpm. Installed-package tests honor the selected npm cache through NPM_CONFIG_CACHE, retaining .cache/rsp-package-install when no explicit cache is supplied. Network permission permits filling a cold download cache; it does not skip installed-package checks or authorize models, publication or deployment.
 

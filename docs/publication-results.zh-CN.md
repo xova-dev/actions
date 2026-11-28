@@ -12,10 +12,12 @@ JSON 使用 schemaVersion=1、status=published，记录 repository、packageName
 
 ## 文档恢复
 
+缺少 GitHub Release 时按[公告失败](releasing.zh-CN.md#失败恢复)处理，不为补回执重跑 npm。
+
 1. 即使整个发布工作流失败，也先查看 npm 发布任务的摘要；需要时下载 publication-artifact，读取 publication-result.json。
 2. 从任务日志和 provenance 确认原生 npm 发布操作；报告或上传失败可能让 npm 任务本身在发布后失败。检查 repository、packageName、version、runId/runAttempt 及准确来源。JSON 是该任务生成的诊断记录，不是独立的 registry 证明，也不表示文档已部署。
 3. 在消费方文档恢复入口中，将 releaseTag 同时用作工作流 ref 和 release-tag 输入，将 sourceSha 用作 published-sha。所选标签必须包含该入口。
-4. 恢复从已确认来源重建、上传新的文档产物，并执行已有部署策略和并发锁；不重复发布 npm，也不重标旧产物。
+4. 恢复要求稳定版标签，且该 SHA 已有非草稿的稳定 GitHub Release，即便策略是 `always` 也不例外。`latest-stable` 还要求它是最新稳定版。恢复重建文档，不重复发 npm。
 
 Matrix 的 Recover documentation 入口已经接收这两个 release-tag/published-sha 字段，不需要项目专属恢复脚本或新增共享工作流输入。
 

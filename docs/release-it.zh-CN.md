@@ -4,7 +4,7 @@
 
 使用 release-it 原生 CLI、官方 Conventional Changelog 插件和内置 npm 发布器。消费方负责产品检查与发布内容，无须复制准备包装器或独立发布 CLI。
 
-## 准备版本
+## 发布版本
 
 消费方开发依赖锁定 release-it 21.1.1 和 @release-it/conventional-changelog 12.0.2；两者要求 Node ^22.22.2、^24.15.0 或 >=26.0.0。按消费方包管理器选择对应命令：
 
@@ -16,7 +16,7 @@ npm install --save-dev --save-exact release-it@21.1.1 @release-it/conventional-c
 pnpm add --save-dev --save-exact release-it@21.1.1 @release-it/conventional-changelog@12.0.2
 ```
 
-当前工具库修订发布并验证后，在消费方 .release-it.json 中继承固定完整 SHA 的准备预设：
+当前工具库修订发布并验证后，在消费方 .release-it.json 中继承固定完整 SHA 的发布预设：
 
 ```json
 {
@@ -24,23 +24,21 @@ pnpm add --save-dev --save-exact release-it@21.1.1 @release-it/conventional-chan
 }
 ```
 
-占位符不能直接使用。本地评估时改为本检出目录下 config 目录的绝对路径。自动化 fixture 使用本地继承；消费方准备版本前应验证固定预设的远端下载。工具库 package.json 保持 private。
+占位符不能直接使用。本地评估时改为本检出目录下 config 目录的绝对路径。自动化 fixture 使用本地继承；消费方发布前应验证固定预设的远端下载。工具库 package.json 保持 private。
 
-[预设](../config/.release-it.json)关闭提交、标签、推送、npm 发布、GitHub/GitLab Release，以及 npm version 生命周期脚本；根据显式版本写入 CHANGELOG.md。在干净工作区使用已安装的 CLI：
+**从旧的只准备版本升级时注意：**同一[预设](../config/.release-it.json)现在会推送发布提交和标签。已固定的旧 SHA 不受影响。升级前先把发布入口切到标签推送，并移除消费方本地创建 GitHub Release 的覆盖配置和凭据 hook。先预览：
 
 ```sh
 npm exec -- release-it 0.4.0 --ci --dry-run
-npm exec -- release-it 0.4.0 --ci
 ```
 
 pnpm 对应命令：
 
 ```sh
 pnpm exec release-it 0.4.0 --ci --dry-run
-pnpm exec release-it 0.4.0 --ci
 ```
 
-版本校验与更新交给原生 release-it。它加载消费方插件和 hooks，需要时用它们调用已有项目命令。Dry run 跳过写入命令及普通 hooks，预览成功不等于测试通过。审查差异与暂存区：即使 git.commit=false，官方插件仍会暂存新建的 CHANGELOG.md。失败时保留部分修改，准备不是事务；补充迁移说明等材料后，仍须检查最终候选。
+交付前检查生成的说明，将必要的迁移材料纳入提交。预览跳过写入和普通 hooks，不替代项目检查。正式发布需要干净且跟踪预期远端的分支，以及能推送提交和标签的 Git 凭据。仅在获准后去掉 `--dry-run`：本地 release-it 提交版本与 `CHANGELOG.md`、打标签、推送，不需要 GitHub API token。消费方 hooks 继续生效；npm version 生命周期脚本及本地 npm/GitHub/GitLab 发布均关闭。标签触发 CI，先发布 npm，再用对应 changelog 章节创建 Release。重试前先看[失败恢复](releasing.zh-CN.md#失败恢复)。
 
 子目录单包从对应目录执行，覆盖 git.tagName，例如 widget@${version}，由原生配置处理，无须另一套驱动。多包版本和依赖规划仍不属于工具库契约。
 
@@ -56,7 +54,7 @@ Action 记录各校验阶段及耗时，两条校验命令写出的 stdout 和 s
 
 来源版本与发布标签保留构建元数据；pnpm 可能从包内 manifest 去掉它，npm registry 元数据也会去掉它，因此公开的 version 输出使用 registry 版本。完整源码版本与原始 tarball 字节仍受校验，构建元数据不同不代表新的 npm 版本。
 
-发布预检与后续候选检查要求 npm 生效的 dry-run 配置为 false，包括环境及 .npmrc 设置。继承的预演会被拒绝，既不报告为发布成功，也不强制变为真实发布。预览使用上文准备入口的 --dry-run。
+发布预检与后续候选检查要求 npm 生效的 dry-run 配置为 false，包括环境及 .npmrc 设置。继承的预演会被拒绝，既不报告为发布成功，也不强制变为真实发布。预览使用消费方 CLI 的 --dry-run。
 
 package-manager 默认 npm；catalog:/workspace: 依赖显式选择 pnpm。两者打包时均禁用生命周期脚本，verify-command 必须显式构建。package-verify-command 在包目录接收绝对路径 TARBALL，消费该文件，不重新打包。[npm 样例](../examples/npm-package/publish.yml)离线安装并检查导出行为；省略该可选命令只检查身份和一致性，不代表产品兼容性。内置 npm 发布器将同一文件交给 OIDC/provenance，包括由 pnpm 打包的文件。
 

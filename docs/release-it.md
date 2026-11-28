@@ -6,7 +6,7 @@ Use release-it's native CLI, official Conventional Changelog plugin and built-in
 npm publisher. Consumers own their product checks and release content. There is
 no preparation wrapper or separate publication CLI to copy.
 
-## Prepare a version
+## Release a version
 
 Use release-it 21.1.1 and @release-it/conventional-changelog 12.0.2 in the consumer's
 locked development dependencies. Both require Node ^22.22.2, ^24.15.0 or >=26.0.0.
@@ -20,7 +20,7 @@ npm install --save-dev --save-exact release-it@21.1.1 @release-it/conventional-c
 pnpm add --save-dev --save-exact release-it@21.1.1 @release-it/conventional-changelog@12.0.2
 ```
 
-After this toolkit revision is published and verified, inherit its preparation
+After this toolkit revision is published and verified, inherit its release
 preset from a pinned full SHA in the consumer's .release-it.json:
 
 ```json
@@ -30,30 +30,32 @@ preset from a pinned full SHA in the consumer's .release-it.json:
 ```
 
 The placeholder is not usable. For local evaluation, inherit this checkout's
-absolute config directory instead. Automated fixtures use local inheritance; validate remote retrieval of the pinned preset in the consumer before preparation. The toolkit package.json stays private.
+absolute config directory instead. Automated fixtures use local inheritance; validate remote retrieval of the pinned preset before release. The toolkit package.json stays private.
 
-The [preset](../config/.release-it.json) disables commit/tag/push, npm publication,
-GitHub/GitLab Releases and npm version lifecycle scripts. It writes CHANGELOG.md
-for the explicit version. In a clean worktree, use the installed CLI:
+**When upgrading from the preparation-only pin:** the same [preset](../config/.release-it.json)
+now pushes a release commit and tag. Existing full-SHA pins do not change. Switch
+the publish trigger to tag push and remove local GitHub delivery overrides or
+credential hooks before adopting this pin. Preview first:
 
 ```sh
 npm exec -- release-it 0.4.0 --ci --dry-run
-npm exec -- release-it 0.4.0 --ci
 ```
 
 For pnpm:
 
 ```sh
 pnpm exec release-it 0.4.0 --ci --dry-run
-pnpm exec release-it 0.4.0 --ci
 ```
 
-Native release-it validates and updates the version. It loads consumer plugins
-and hooks; add existing project commands there when needed. Dry runs skip write
-commands and ordinary hooks, so preview success is not a test result. Inspect
-the diff and index: the official plugin stages a newly created CHANGELOG.md even
-with git.commit=false. Retain partial work on failure; preparation is not transactional.
-Run required checks again on the final candidate, including later migration notes.
+Review the generated notes and commit any necessary migration materials before
+delivery. Dry runs skip writes and ordinary hooks; they do not prove GitHub access
+or replace project checks. For a real release, use a clean branch tracking the
+intended remote and Git credentials allowed to push the commit and tag.
+Only when authorized, omit `--dry-run`. Local release-it needs no GitHub API
+token: it commits the version and `CHANGELOG.md`, tags and pushes. Consumer hooks
+remain active; npm version scripts and local npm/GitHub/GitLab publication stay off.
+Tag CI publishes npm before announcing the matching changelog section. See
+[failure recovery](releasing.md#failure-recovery) before retrying.
 
 For a subdirectory package, run there and override git.tagName, for example
 widget@${version}. Native configuration handles this without another driver.
@@ -85,7 +87,7 @@ tarball bytes remain checked. Different build metadata is not a new npm version.
 Publication preflight and later candidate checks require npm's effective dry-run
 configuration to be false, including environment and .npmrc settings. An inherited
 dry run is rejected rather than reported as publication or forced into a real
-publish. Use the preparation --dry-run entry above for previews.
+publish. Use the consumer CLI with --dry-run for previews.
 
 package-manager defaults to npm; select pnpm for catalog:/workspace: dependencies.
 Both packers disable lifecycle scripts. verify-command must build explicitly.

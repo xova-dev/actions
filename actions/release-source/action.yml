@@ -10,6 +10,9 @@ inputs:
   mode:
     default: release
     description: release or recovery; recovery never publishes npm.
+  tag-prefix:
+    default: v
+    description: Package tag prefix for stable documentation recovery.
   docs-provider:
     default: none
     description: none, pages or cloudflare; recovery requires a provider.
@@ -30,6 +33,7 @@ runs:
         RELEASE_TAG: ${{ inputs.release-tag }}
         EXPECTED_SHA: ${{ inputs.expected-sha }}
         RELEASE_MODE: ${{ inputs.mode }}
+        TAG_PREFIX: ${{ inputs.tag-prefix }}
         DOCS_PROVIDER: ${{ inputs.docs-provider }}
         DEPLOYMENT_POLICY: ${{ inputs.deployment-policy }}
       run: node "$XOVA_ACTION_PATH/../../lib/cli.mjs" release-source

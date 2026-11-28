@@ -11,7 +11,7 @@ inputs:
     description: Project configuration used by the complete code check.
     default: .github/xova.json
   wait-seconds:
-    description: Maximum wait for pending CI before requiring fresh checks; 0 disables waiting.
+    description: Wait budget for discovering and awaiting CI; 0 disables waiting.
     default: '1800'
 outputs:
   source-sha:

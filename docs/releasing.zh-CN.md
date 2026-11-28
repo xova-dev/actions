@@ -8,28 +8,20 @@
 
 ## 包发布
 
-1. 使用消费方 release-it 入口和共享[准备预设](release-it.zh-CN.md)预览显式版本，再在干净工作区准备。审查消费方 hooks 和结果暂存区，官方插件可能暂存新建的 changelog。
-2. 检查完整差异，补充版本说明、迁移或示例。
-3. 执行项目检查，获得授权后提交。允许包含全部必要发布材料，不要求文件白名单、父提交数量或特殊标题。
-4. 获得授权后，创建匹配包版本和 tag-prefix 的标签，推送候选；项目使用 GitHub Release 时再创建 Release。
-5. 在该标签调用 release.yml；只有自定义组合才直接使用 npm-publish。通过显式检查、构建和原生 npm/pnpm 打包验证最终候选。package-verify-command 可以通过 TARBALL 检查同一文件；发布前再次检查源码及字节，以 npm OIDC 发布，不执行生命周期脚本、不重新打包。必需前置任务检查同一个 expected-sha。
-6. 按项目站点策略部署。与包发布关联的站点等待 npm 成功，使用其 source-sha 和匹配的文档产物；docs-only 可以独立部署。latest-release 是可选策略，不是平台规则。
+1. 检查固定的 [release-it 预设](release-it.zh-CN.md)、消费方覆盖项和目标分支。用 `--dry-run` 预览显式版本；将必要的发布说明、迁移或示例纳入源码，执行项目检查。
+2. 获准正式发布后，在干净且有上游的分支运行同一命令，去掉 `--dry-run`。release-it 更新版本与 changelog、提交、打标签并推送。
+3. 只有标签推送触发自动发布；保护发布标签，禁止未经授权的创建、移动或删除，不再同时监听 GitHub Release。CI 对最终候选执行检查、构建、原生 npm/pnpm 打包，通过 TARBALL 测试同一份文件，再用 OIDC 发布，不执行生命周期脚本、不重新打包。必需前置任务检查同一个 expected-sha。
+4. npm 成功后，CI 用发布标签下包目录 `CHANGELOG.md` 对应版本的章节（包括迁移说明）创建 GitHub Release。章节缺失、为空或重复会在发 npm 前失败。仅稳定版使用同一 SHA 与产物部署文档；docs-only 可以独立部署。
 
 要求操作系统/Node 矩阵时，应对精确候选完成检查，或将它们放入发布图。共享 action 不猜测必需任务，跳过或缺失不能当作成功。
 
-对已确认的 v0.4.0 候选手动发布：
-
-```sh
-gh workflow run publish.yml --ref v0.4.0 -f release-tag=v0.4.0
-```
-
-调用入口必须存在于该标签，GitHub 还要求默认分支中存在支持 dispatch 的工作流。原生 GITHUB_SHA/GITHUB_REF 必须匹配候选和标签；从 main 输入另一个标签会在验证或发布前失败。子目录调用方使用自己的匹配标签前缀，子目录样例通过推送标签触发，不使用 workflow_dispatch。
-
 ## 失败恢复
 
-- **准备失败**：检查并保留部分修改，再决定是否重试。
+- **release-it 中途失败**：重试前检查工作区、本地与远端 Git 引用和 CI。正确标签已推送但 Release 缺失时，先检查标签工作流和 npm 发布结果；不要再次升版、移动标签或重复发包。
 - **检查、打包或 tarball 校验失败**：修正并重新验证候选；修改标签仍遵循项目授权。
-- **npm 失败**：重试前检查日志与 registry 状态，保留失败事实；立即缺失元数据可能是传播延迟。
+- **检查偶发失败**：用 GitHub 的 **Re-run failed jobs**，不要重跑全部任务。
+- **npm 任务成功，公告失败**：只重跑失败的公告任务。不能重跑时，先核对已发布包名、版本和原标签 SHA，再用该标签的 changelog 人工补建缺失的 Release，保留预发布标志。不覆盖冲突的 Release，也不靠重发 npm 修复公告。
+- **npm 结果不明或回执失败**：不要重跑发布任务。先核对 npm 日志、registry 和 provenance；缺少回执或暂时的 404 都不能证明发布失败。确认已发包后按上条人工补公告。
 - **仓库预检失败**：修正 package.json 的 repository，使其与消费项目 GitHub 仓库大小写一致，再重新验证候选。Git remote 或 Trusted Publisher 配置不能补足缺失的包元数据。
 - **npm 成功、文档失败**：不重复发布不可变版本；即使 npm 任务本身或整个工作流失败，也应通过日志、[保存的结果/摘要](publication-results.zh-CN.md)及 provenance 确认原生 npm 发布操作。通过薄入口在已确认发布标签上调用 docs-recover.yml，传入 published-sha；共享恢复重建该来源，将其作为 expected-sha 传给部署，不调用 npm。
 - **产物过期或验证失败**：从已确认源码使用当前构建器重新构建；恢复流程在自己的运行中上传并部署新产物，不能替换为更新的 main 内容或补写虚构元数据。

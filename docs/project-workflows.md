@@ -8,11 +8,11 @@ Declare commands once in `.github/xova.json`. Shared workflows own setup, source
 | --- | --- | --- |
 | Code checks | `check.yml`, kind=code | Install and check source; no publication/deployment. |
 | Documentation checks | `check.yml`, kind=docs | Check, build and upload a source-bound site; no deployment. |
-| Package release | `release.yml`, config-file | Validate native tag/SHA, build docs, verify/build/package/test/publish npm, optionally deploy docs. |
+| Package release | `release.yml`, config-file | Validate tag/SHA/changelog, build docs, publish npm and announce on GitHub. A separate deployment caller can consume `docs-source-sha`. |
 | Independent documentation delivery | `docs-deploy.yml`, config-file | Validate and deploy the already checked site from the same run; no npm path. |
 | Documentation recovery | `docs-recover.yml`, config-file | Validate confirmed tag/SHA, rebuild and deploy docs; no npm path. |
 
-These are separate permission boundaries: PR checks need contents:read only. All standard workflows use config-file (default .github/xova.json). Empty selections and missing files fail. Commands/setup/deployment come from that file without workflow-input overrides or fallback. Custom jobs/runners compose the operation actions directly. Runtime release tag, expected SHA, deploy-docs, artifact name and retention remain explicit inputs.
+These are separate permission boundaries: PR checks need contents:read only. All standard workflows use config-file (default .github/xova.json). Empty selections and missing files fail. Commands/setup/deployment come from that file without workflow-input overrides or fallback. Custom jobs/runners compose the operation actions directly. Runtime release tag, expected SHA, artifact name and retention remain explicit inputs.
 
 ```json
 {
@@ -99,42 +99,35 @@ Release must depend on the consumer's complete checks for that exact SHA. With t
 
 ### Reuse complete CI for the same candidate
 
-The [Matrix](../examples/matrix/publish.yml) and [RSP](../examples/rsp/publish.yml) Publish entries first call [checked-ci](../actions/checked-ci/action.yml). Ordinary push/PR CI remains enabled, including chore(release) commits. The lookup needs Node 24, gh and contents:read/actions:read in its own job, without checkout or project installation. Code checks, npm and documentation recovery retain their existing permissions.
+Consumers decide which product jobs a docs-only diff can skip. A reduced run is not a full check. Dependency and tool caches only speed up jobs; a cache hit never passes a test. For transient failures use GitHub's **Re-run failed jobs**, not a new run of the entire matrix.
 
-By default, it selects the newest push/workflow_dispatch run of .github/workflows/ci.yml in the current repository for the exact native SHA. PRs, other repositories and parent commits cannot supply evidence. Pending/running CI is awaited for at most 1800 seconds; wait-seconds accepts 0–1800. The entire run must succeed, including caller-owned product matrices. All jobs in the selected attempt must finish without failures, and a successful full-code marker must identify the same config-file/SHA. check.yml uses that name only on the final source guard after complete code checks, never on the reduced docs-only path. Jobs are paginated; run identity, attempt and success are rechecked before reuse.
+The [Matrix](../examples/matrix/publish.yml) and [RSP](../examples/rsp/publish.yml) examples use [checked-ci](../actions/checked-ci/action.yml) at publication time:
 
-A qualifying result returns source-sha/run-id and Publish skips duplicate source checks. Missing runs, failure/cancellation, timeouts, older CI without the marker and API/permission errors return empty source outputs, triggering the original complete checks, including Matrix's product matrices. Invalid selectors or native SHAs emit input-error=true before failing; that fatal marker blocks both fallback and publication. Ordinary results expose input-error=false; a lookup job failing before the action runs may have no outputs.
+- **Reuse:** Select the newest `push` or `workflow_dispatch` run of the trusted CI workflow in this repository for the exact candidate SHA. Skip source checks only if that run succeeded (including required product matrices) and its selected attempt has a successful full-code check for the same config file and SHA. A PR, parent commit or release commit title is not evidence.
+- **Fall back:** If there is no qualifying run, the lookup fails, or waiting times out, run the consumer's complete checks on the candidate. When waiting is enabled and the first lookup finds nothing, wait up to 5 seconds and check once more. Discovery and pending CI share the `wait-seconds` budget; `0` disables both waits.
+- **Block:** Invalid lookup inputs or an unexpectedly skipped lookup block publication. When fallback is required, publish only if it succeeds and returns the exact candidate SHA. Cancelling the publication workflow stops it.
 
-Lookup job initialization failures, interruption and timeouts also require complete fallback unless the fatal marker is present or the publication workflow was cancelled. Source outputs left by a failed lookup never authorize reuse. The lookup is an optional optimization with job-level continue-on-error, so recoverable faults do not fail the workflow after complete fallback succeeds. Its source-sha output requires the lookup step's outcome=success, never a tolerated conclusion. API lookup faults and wait timeouts emit warnings. ci-status warns about unavailable reuse, but explicitly fails without tolerance for input-error=true, keeping fatal input errors both visible and blocking. Nonfatal status reporting is also tolerated so a reporting fault cannot override product results.
-
-Fallback and publication explicitly use !cancelled() to override GitHub's implicit success() gate after failed dependencies. Publication requires either a successful lookup reusing the exact SHA or successful complete fallback checks returning that SHA. Failed/cancelled fallback, missing/mismatched SHA and unexpected skips cannot publish; an unexpectedly skipped lookup also blocks. Complete fallback and publication do not use continue-on-error. The trusted CI workflow must still enforce required product checks without substituting tolerated failures or fabricated markers on unrelated jobs for product gates. Workflow status does not replace independent npm publication evidence.
-
-Only source checks are reused. Publication still builds the package, tests the actual TARBALL, rechecks source/tarball identity and rebuilds documentation in the publication run. Documentation artifacts are not promoted across runs. Custom consumers retain their complete fallback checks and select workflow-file/config-file matching their trusted CI entry and tracked configuration. Custom checks without check.yml lack its final-source marker and continue to run complete checks.
-
-Release and recovery read the same docs settings at the tagged SHA, with shared environments/locks and latest-stable evaluation after those gates. Recovery still requires operator confirmation of npm publication. A tag, overall workflow status or result JSON is not independent registry proof.
+Only source checks are reused. Publication still verifies the actual tarball and its source, and builds any docs artifact in the same run.
 
 ## Standard stages and runtime inputs
 
-The four entries are check, release, docs-deploy and docs-recover. All accept config-file. check also accepts kind/source-sha/detect-changes; release accepts release-tag/expected-sha/deploy-docs; recovery requires release-tag/published-sha; delivery requires expected-sha and a release-tag for latest-stable. Check/release/recovery accept artifact-name/retention-days (documentation/7); delivery selects artifact-name. Artifact settings apply only to documentation. Input/output descriptions in workflow_call are authoritative.
+All entries accept config-file. check also accepts kind/source-sha/detect-changes; release accepts release-tag/expected-sha. Docs recovery requires release-tag/published-sha; delivery requires expected-sha and a release-tag for latest-stable. Documentation artifact settings do not affect the npm publication receipt.
 
-Standalone docs, release and recovery all use check(kind=docs) with the same config-file and exact source. Release builds docs before npm, then deploys the same-run artifact after npm succeeds. Recovery rebuilds a new artifact without npm. Source/build jobs use contents:read only; npm has its own environment/concurrency and id-token:write. Pages callers grant pages:write/id-token:write; Cloudflare recovery needs contents:read and explicit provider secrets, without npm OIDC. Both paths reuse configured environments/locks.
+Release builds docs before npm. For automatic deployment use a sibling `docs-deploy.yml` job **after successful release**, only if `docs-source-sha` is nonempty, with the same artifact name and config. Omit the job to skip deployment. Do not pass provider secrets or Pages grants into `release.yml`. Its caller grants `id-token: write` for npm and `contents: write` for the isolated announcement. At the deployment call boundary grant Pages **only** `contents: read`, `pages: write`, `id-token: write`; Cloudflare needs only `contents: read` and its provider secrets.
 
 Configuration owns setup, commands, providers, environments and policies. Multiple sites select separate tracked configuration files with distinct artifact names and site IDs; see the [multi-site blueprint](../examples/multi-site/docs.yml). [Adoption](adoption.md) covers administrator setup, [releasing](releasing.md) covers operations, and [verification](verification.md) defines test limits.
 
 ## Deployment policy
 
-Shared provider workflows evaluate an opted-in latest-stable policy inside the deployment job after its environment gate and
-concurrency acquisition; condition the provider action on eligible=true. An early
-separate policy job could become stale while deployment waits. Matrix/RSP examples
-select the shared flow enforcing this ordering; docs-only deliberately deploys main without release policy.
-This is not an atomic lock against creation of a new release during deployment.
+The deployment job evaluates the policy after passing its environment gate and acquiring its concurrency lock:
 
-The policy queries the selected release by tag first. A prerelease or draft
-returns eligible=false without calling releases/latest, including the first
-prerelease before any stable release exists. Stable selections then query latest;
-matching releases must resolve to the exact expected tag commit. Missing selected releases, authentication,
-permission, service/transport errors and missing latest for a stable selection
-remain failures; no API error is converted to a skip.
+| Policy | Release tag | When docs can deploy |
+| --- | --- | --- |
+| `latest-stable` (default) | Required | The tag identifies the latest published stable GitHub Release and resolves to `expected-sha`. An older stable release is skipped. |
+| `always` | Supplied | The tag identifies a published stable GitHub Release and resolves to `expected-sha`. It need not be the latest. |
+| `always` | Omitted | No Release lookup; deploy the artifact for `expected-sha` (for example, a docs-only deployment from `main`). |
+
+For tagged deployments, drafts and prereleases are skipped without querying the latest release. A failed required lookup or a tag/SHA mismatch fails the job rather than skipping it. Docs recovery also requires operator confirmation that npm publication succeeded; see [releasing and recovery](releasing.md).
 
 ## Upstream references
 

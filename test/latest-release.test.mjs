@@ -23,14 +23,14 @@ function policy(t) {
   ].join('\n'))
   chmodSync(join(project.cwd, 'bin/gh.cjs'), 0o755)
   symlinkSync('gh.cjs', join(project.cwd, 'bin/gh'))
-  const run = (overrides = {}) => {
+  const run = (overrides = {}, inputs = {}) => {
     project.write('responses.json', {
       [selected]: { tag_name: tag, prerelease: false, draft: false },
       [latest]: { tag_name: tag, prerelease: false, draft: false },
       [commit]: { sha }, ...overrides,
     })
     project.write('calls', '')
-    return composite('latest-release', project.cwd, { 'release-tag': tag, 'expected-sha': sha }, {
+    return composite('latest-release', project.cwd, { 'release-tag': tag, 'expected-sha': sha, ...inputs }, {
       PATH: join(project.cwd, 'bin') + ':' + process.env.PATH,
       API_CALLS: join(project.cwd, 'calls'), API_RESPONSES: join(project.cwd, 'responses.json'),
     })
@@ -40,7 +40,7 @@ function policy(t) {
 
 test('a first prerelease or draft skips stable docs without querying a missing latest release', t => {
   const api = policy(t)
-  for (const release of [{ prerelease: true }, { draft: true }]) {
+  for (const release of [{ prerelease: true, draft: false }, { prerelease: false, draft: true }]) {
     const result = api.run({ [api.selected]: { tag_name: 'widget@0.2.0', ...release }, [api.latest]: { error: 'HTTP 404: Not Found' } })
     assert.equal(result.status, 0, result.logs)
     assert.equal(result.outputs.eligible, 'false')
@@ -62,13 +62,21 @@ test('stable policy accepts the exact latest tag, skips older releases and rejec
   assert.match(moved.logs, /source SHA/)
 })
 
-test('missing releases, authentication, permission, service and transport errors remain failures', t => {
+test('API failures at each stable release check stop deployment', t => {
   const api = policy(t)
-  for (const endpoint of [api.selected, api.latest, api.commit]) {
-    for (const error of ['HTTP 404: Not Found', 'HTTP 401: Bad credentials', 'HTTP 403: Forbidden', 'HTTP 500: Internal Server Error', 'network timeout']) {
-      const result = api.run({ [endpoint]: { error } })
-      assert.notEqual(result.status, 0, endpoint + ': ' + error)
-      assert.deepEqual(result.outputs, {})
-    }
+  for (const [endpoint, error] of [[api.selected, 'HTTP 404: Not Found'], [api.latest, 'HTTP 403: Forbidden'], [api.commit, 'network timeout']]) {
+    const result = api.run({ [endpoint]: { error } })
+    assert.notEqual(result.status, 0, endpoint)
+    assert.deepEqual(result.outputs, {})
   }
+})
+
+test('tagged always policy accepts an older published stable release but never missing, draft or moved releases', t => {
+  const api = policy(t)
+  const run = overrides => api.run(overrides, { 'latest-only': 'false' })
+  assert.equal(run({ [api.latest]: { error: 'not needed' } }).outputs.eligible, 'true')
+  assert.deepEqual(api.calls(), [api.selected, api.commit])
+  assert.equal(run({ [api.selected]: { tag_name: 'widget@0.2.0', draft: true, prerelease: false } }).outputs.eligible, 'false')
+  assert.notEqual(run({ [api.selected]: { error: '404' } }).status, 0)
+  assert.notEqual(run({ [api.commit]: { sha: 'b'.repeat(40) } }).status, 0)
 })

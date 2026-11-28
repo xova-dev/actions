@@ -108,7 +108,21 @@ test('the newest matching CI run must succeed; old successful attempts do not ov
     assert.deepEqual(await checkedCI(env, source), fresh, conclusion)
     assert.equal(source.calls.some(call => call.path.includes('/jobs')), false)
   }
-  assert.deepEqual(await checkedCI(env, responses({ [runsPath]: [{ workflow_runs: [] }] })), fresh)
+})
+
+test('a late CI run gets one brief discovery retry within the existing wait budget', async () => {
+  for (const [seconds, appears, expectedWait, expectedReads] of [
+    [2, true, 2000, 2], [60, false, 5000, 2], [0, false, 0, 1],
+  ]) {
+    let elapsed = 0, reads = 0
+    const source = responses({ [runsPath]: () => [{ workflow_runs: ++reads === 2 && appears ? [passedRun()] : [] }] })
+    const result = await checkedCI({ ...env, CI_WAIT_SECONDS: String(seconds) }, {
+      ...source, now: () => elapsed, sleep: async delay => { elapsed += delay },
+    })
+    assert.deepEqual(result, appears ? { 'source-sha': sha, 'run-id': '42' } : fresh)
+    assert.equal(elapsed, expectedWait)
+    assert.equal(reads, expectedReads)
+  }
 })
 
 test('run-attempt evidence is checked again before reuse and cannot survive a concurrent rerun', async () => {
@@ -278,10 +292,9 @@ test('consumer publication uses complete CI or successful full fallback and pres
     const config = JSON.parse(readFileSync(join(root, 'examples', directory, 'xova.json')))
     assert.match(config.npm['package-verify-command'], /test:pack/)
   }
-  const publish = workflow('release').jobs.publish.steps.at(-1)
+  const publish = workflow('release').jobs.publish.steps.find(step => step.id === 'publish')
   assert.equal(publish.uses, '$/actions/npm-publish')
   assert.match(publish.with['package-verify-command'], /npm.package-verify-command/)
-  assert.ok(action('npm-publish').runs.steps.some(step => step.name === 'Verify and publish with release-it'))
 })
 
 test('failed lookup outcomes never export reusable SHA even if their conclusion was tolerated', () => {

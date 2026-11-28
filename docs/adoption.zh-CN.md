@@ -8,7 +8,7 @@
 
 获得授权后连接远端、提交、推送并运行 CI，完成远端接口验证后再发布稳定版本。所有 `@v1` 都是占位引用；同一流程应替换为同一个已核实的完整 SHA。消费方的 Actions 策略需要允许此仓库及其引用的 actions。
 
-工具库的私有 package.json 仅管理开发依赖。公共接口是 action.yml、workflow_call 和 release-it 准备预设，不是 npm 包或 lib CLI。工作流内部的同提交 `$/actions/...` 会自动跟随固定的工作流版本，要求 GitHub.com。
+工具库的私有 package.json 仅管理开发依赖。公共接口是 action.yml、workflow_call 和消费方 release-it 预设，不是 npm 包或 lib CLI。工作流内部的同提交 `$/actions/...` 会自动跟随固定的工作流版本，要求 GitHub.com。
 
 ## 从其他仓库复用
 
@@ -27,6 +27,8 @@
 
 ## 独立样例
 
+切换固定版本前，将 `release.published` 改为标签推送，删除本地创建 GitHub Release 的覆盖配置。发布调用授予 `contents: write` 用于公告、`id-token: write` 用于 npm。将可选文档部署移到单独的 `needs: release` 调用，仓库内容只读，平台密钥和 Pages 权限只给部署。
+
 npm-package 与 subpackage 提供 package-lock.json，不依赖 mise/pnpm。将各样例源码树（包含隐藏 .github 配置）复制到消费仓库根目录，把工作流放入 .github/workflows/。包名与仓库 example/project 仅作示例：发布前替换为自己拥有的包，将 repository.url 改为消费项目的实际 GitHub 仓库，并配置 Trusted Publishing。使用子目录样例时，repository.directory 须与 packages/widget 的实际路径一致。子目录样例按明确标签发布单个包，不自动规划 workspace 发布；消费方使用共享 [release-it 配置](release-it.zh-CN.md)及原生 CLI/hooks，也可为单包配置命名空间标签。npm 样例还在发布前安装并检查同一 tarball；通用 pnpm fixture 验证 catalog/workspace 版本展开。
 
 docs-only 提供不需要 package.json 的最小构建器，并包含 .well-known 文件，演示隐藏内容传递到 Pages 上传入口。multi-site 是工作流蓝图，不是完整应用：需提供名为 handbook/api 的 npm workspace、匹配的脚本与输出路径、根锁文件中的 Wrangler，以及各站点的 wrangler.jsonc。本地测试覆盖双产物与恢复路径，不验证缺省的消费应用或真实 Cloudflare 部署。
@@ -41,11 +43,11 @@ docs-only 提供不需要 package.json 的最小构建器，并包含 .well-know
 
 Matrix 样例仅在 Electron 任务中将根安装过滤到 `@xova/matrix`，保留开发构建工具，选择器无匹配时直接失败。验收脚本独立安装 tarball 和示例的完整锁定依赖，因此这些任务无需在根安装中安装文档与示例 workspace。质量与兼容性任务仍完整安装 workspace。文件隔离必须保持开启。Vitest 保持默认 worker 并发；只有目标 runner 上的重复测量证实收益、且不删除用例时才调整并发。
 
-未提交的编排不能通过旧的已验证 SHA 引用。PENDING_ACTIONS_SHA 仅用于消费方本地草稿；待工具库获得交付授权并通过 CI 后，须在交付消费项目之前，将所有占位工作流引用统一替换为已验证完整 SHA。原有准备预设的固定引用可独立保留。工具库 CI 不代表消费项目的托管调用或嵌套必需检查名称已经验收。
+未提交的编排不能通过旧的已验证 SHA 引用。PENDING_ACTIONS_SHA 仅用于消费方本地草稿；待工具库获得交付授权并通过 CI 后，须在交付消费项目之前，将所有占位工作流引用统一替换为已验证完整 SHA。消费方预设的固定引用可独立保留；升级前请检查[发布默认行为的变化](release-it.zh-CN.md)。工具库 CI 不代表消费项目的托管调用或嵌套必需检查名称已经验收。
 
 ## RSP
 
-将 examples/rsp/xova.json 放到 .github/xova.json，将 CI/Publish/恢复入口放入 .github/workflows。CI 并行运行 code、docs。Publish 始终对原生最终候选执行完整检查，再将已检查 SHA 传给 release.yml；发布门禁不使用纯文档优化。
+将 examples/rsp/xova.json 放到 .github/xova.json，将 CI/Publish/恢复入口放入 .github/workflows。CI 并行运行 code、docs。Publish 优先复用标签 SHA 的完整 CI，否则执行完整检查，再将已检查 SHA 传给 release.yml；纯文档精简运行不满足发布门禁。
 
 代码命令显式安装锁定的 uv 环境，并通过 `RSP_INSTALL_ALLOW_NETWORK=1 pnpm release:check` 执行离线 Skill schema 和产品检查。setup.cache 选择 pnpm/npm/uv 下载缓存，docs.cache 只选择 pnpm。安装包测试通过 NPM_CONFIG_CACHE 接受选定 npm 缓存，未显式指定时保留 .cache/rsp-package-install。网络许可只允许填充冷下载缓存，不跳过安装包检查，也不授权模型执行、发布或部署。
 

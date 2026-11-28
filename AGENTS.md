@@ -9,7 +9,8 @@ deployment configuration. Organization defaults and workflow templates belong to
   config/.release-it.json; do not rebuild their version/changelog lifecycle.
 - Use release-it's native CLI and npm publisher. Keep custom code limited to
   candidate, tarball and deployment invariants absent from upstream tools.
-- Keep preparation separate from Git delivery and publication. Package tests
+- The default release-it run owns version/changelog and Git delivery through tag push.
+  CI publishes npm, announces the tagged changelog, then deploys stable docs. Package tests
   consume TARBALL; publish the same bytes using the selected npm/pnpm packer.
 - Use `mise exec -- pnpm install --frozen-lockfile` and `mise exec -- pnpm check`;
   check regenerates distribution files, then runs tests and lint.
@@ -37,6 +38,8 @@ deployment configuration. Organization defaults and workflow templates belong to
   keep thin event entries, product commands and their required product matrices;
   do not copy generic composite runners or upstream regression suites into them.
 - Evaluate deployment policy inside the provider environment/concurrency gate.
-  Recovery rebuilds confirmed sources and must never invoke npm publication.
+  Scope deployment grants at a separate caller boundary. Recover tagged docs only
+  from published stable Releases. Use native job reruns, not publisher retry logic.
+  If npm publication is uncertain, stop for manual verification.
 - Preserve existing authorization. Implementation does not authorize committing,
   pushing, tagging, publication, deployment or installing the Skill globally.

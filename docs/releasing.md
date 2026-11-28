@@ -11,45 +11,43 @@ Standard callers use [shared release/recovery orchestration](project-workflows.m
 
 ## Package release
 
-1. Preview an explicit version with the consumer's release-it entry and the shared
-   [preparation preset](release-it.md), then prepare in a clean worktree. Inspect
-   consumer hooks and the resulting index; the official plugin may stage a new changelog.
-2. Review the full diff and add release notes, migrations or examples.
-3. Run project checks and commit when authorized. All necessary release materials
-   may be included; no file allowlist, parent-count or special title is required.
-4. With authorization, create a tag matching the package version and tag-prefix,
-   push the candidate and create a GitHub Release if the project uses one.
-5. Invoke release.yml at that tag; use npm-publish only for custom composition. Its explicit checks/builds and native npm/pnpm
+1. Check the pinned [release-it preset](release-it.md), consumer overrides and target
+   branch. Preview the explicit version with `--dry-run`. Include necessary release
+   notes, migrations or examples in the source and run the project's checks.
+2. Once authorized, run the same command without `--dry-run` from a clean tracking
+   branch. release-it updates the version and changelog, commits, tags and pushes.
+3. Use only tag push to start publication. Protect the release tag pattern from
+   unauthorized creation, movement or deletion. Do not also trigger on GitHub Release.
+   The explicit checks/builds and native npm/pnpm
    packing verify the final candidate. package-verify-command can test that same
    file via TARBALL. Source and bytes are rechecked before npm OIDC publication,
    without lifecycle scripts or repacking. Required upstream jobs check the same expected-sha.
-6. Apply the project's site policy. Publication-coupled sites deploy only after npm
-   succeeds, using its source-sha and the matching documentation artifact. docs-only
+4. CI creates the GitHub Release after npm succeeds, using the matching version
+   section of the tagged package's `CHANGELOG.md` (including migration notes).
+   Missing, empty or ambiguous sections fail before npm. Only stable versions
+   reach documentation deployment, using the matching source and artifact. docs-only
    sites can deploy independently. latest-release is optional, not a provider rule.
 
 If OS/Node matrices are required, complete them for the exact candidate or include
 them in the release graph. Shared actions do not guess required jobs; skipped or
 missing checks do not become successful checks.
 
-For manual publication at an already-confirmed v0.4.0 candidate:
-
-```sh
-gh workflow run publish.yml --ref v0.4.0 -f release-tag=v0.4.0
-```
-
-The caller entry must exist at that tag, and GitHub requires its dispatch-enabled
-workflow on the default branch too. Native GITHUB_SHA/GITHUB_REF must match the
-candidate and tag. Dispatching from main with another tag input fails before
-verification or publication. Subpackage callers use their own matching tag prefix;
-the example subpackage workflow uses a tag push instead of workflow_dispatch.
-
 ## Failure recovery
 
-- **Preparation fails:** inspect and retain partial work before retrying.
+- **release-it stops partway:** inspect the worktree, local and remote refs, GitHub
+  Release and CI before retrying. If the correct tag is already pushed but the
+  Release is missing, check the tag workflow and confirm npm publication first.
+  Do not bump again, move the tag or start a second tag-triggered publication.
 - **Checks/packing/tarball verification fail:** correct and reverify the candidate. Changing tags still
   follows project authorization.
-- **npm fails:** inspect logs and registry state before replaying; retain the
-  failure. Immediate missing metadata can be propagation delay.
+- **Transient check failure:** use GitHub's **Re-run failed jobs**, not **Re-run all jobs**.
+- **npm job succeeded, announcement failed:** rerun only the failed announcement job.
+  If that is not possible, confirm the published package/version and original tag SHA,
+  then manually create the missing Release from that tag's changelog, preserving its prerelease status.
+  Never overwrite a conflicting Release or republish npm to repair reporting.
+- **npm outcome unclear or receipt failed:** do not rerun the publisher. Check the npm logs,
+  registry and provenance first; a missing receipt or temporary 404 is not proof of failure.
+  If publication is confirmed, use the manual announcement procedure above.
 - **Repository preflight fails:** correct package.json repository to match the
   consumer GitHub repository, including case, then reverify the candidate.
   A Git remote or a Trusted Publisher entry does not fill missing package metadata.

@@ -5,7 +5,7 @@ import { composite } from './composite.mjs'
 import { action, fixture, output, runStep, workflow } from './helpers.mjs'
 
 const e = value => '$' + '{{ ' + value + ' }}'
-const eligible = "fromJSON(needs.validate.outputs.config).docs.deployment-policy == 'always' || steps.policy.outputs.eligible == 'true'"
+const eligible = "inputs.release-tag == '' || steps.policy.outputs.eligible == 'true'"
 
 test('source preflight rejects wrong native identity and invalid recovery settings before emitting outputs', t => {
   const project = fixture(t)
@@ -23,6 +23,7 @@ test('source preflight rejects wrong native identity and invalid recovery settin
     [{ 'expected-sha': 'b'.repeat(40) }, {}],
     [{ mode: 'recovery', 'expected-sha': '' }, {}],
     [{ mode: 'recovery', 'docs-provider': 'none' }, {}],
+    [{ mode: 'recovery', 'release-tag': 'v1.0.0-beta.1' }, { GITHUB_REF: 'refs/tags/v1.0.0-beta.1' }],
     [{ 'docs-provider': 'typo' }, {}],
     [{ 'deployment-policy': 'typo' }, {}],
     [{ mode: 'typo' }, {}],
@@ -45,9 +46,12 @@ test('publication waits for successful source and documentation while supporting
   for (const args of [['failure', 'skipped', 'none'], ['cancelled', 'success', 'pages'], ['success', 'failure', 'pages'], ['success', 'skipped', 'pages'], ['success', 'success', 'pages', true]])
     assert.equal(check(...args), false, args.join('/'))
   assert.equal(release.jobs.documentation.with['source-sha'], e('needs.source.outputs.source-sha'))
-  assert.equal(release.jobs.publish.steps.at(-1).with['expected-sha'], e('needs.source.outputs.source-sha'))
-  assert.deepEqual(release.jobs.deploy.needs, ['source', 'documentation', 'publish'])
-  assert.equal(release.jobs.deploy.with['expected-sha'], e('needs.source.outputs.source-sha'))
+  assert.equal(release.jobs.publish.steps.find(step => step.uses?.startsWith('actions/checkout@')).with.ref, e('needs.source.outputs.source-sha'))
+  assert.equal(release.jobs.publish.steps.find(step => step.id === 'publish').with['expected-sha'], e('needs.source.outputs.source-sha'))
+  assert.ok(release.jobs.announce.needs.includes('publish'))
+  assert.match(release.jobs.announce.if, /needs.publish.result == 'success'/)
+  assert.equal(release.jobs.announce.steps.find(step => step.uses === '$/actions/github-release').with['expected-sha'], e('needs.publish.outputs.source-sha'))
+  assert.match(release.on.workflow_call.outputs['docs-source-sha'].value, /prerelease == 'false'.*jobs.publish.outputs.source-sha/)
 })
 
 function recoveryGraph() {
@@ -101,7 +105,6 @@ test('the recovery graph rebuilds the confirmed source without reaching publicat
   assert.equal(recovery.jobs.source.steps.at(-1).with['expected-sha'], e('inputs.published-sha'))
   assert.equal(recovery.jobs.documentation.needs, 'source')
   assert.equal(recovery.jobs.documentation.with['source-sha'], e('needs.source.outputs.source-sha'))
-  assert.equal(recovery.jobs.deploy.uses, workflow('release').jobs.deploy.uses)
 })
 
 test('recovery boundary rejects hidden publishers and elevated build/source grants', () => {
@@ -138,7 +141,6 @@ test('deployment requires a tracked valid provider and a tag for stable policy b
 
 test('both providers evaluate latest-stable after their shared environment and concurrency gate', () => {
   const deployment = workflow('docs-deploy')
-  assert.equal(deployment.jobs.pages.permissions, undefined, 'Pages must inherit caller grants without requiring them for Cloudflare calls')
   assert.deepEqual(deployment.jobs.cloudflare.permissions, { contents: 'read' })
   for (const provider of ['pages', 'cloudflare']) {
     const name = 'docs-' + provider
@@ -149,7 +151,8 @@ test('both providers evaluate latest-stable after their shared environment and c
     const policy = job.steps.findIndex(step => step.id === 'policy')
     const adapter = job.steps.findIndex(step => step.uses === '$/actions/' + name)
     assert.ok(policy >= 0 && adapter > policy)
-    assert.equal(job.steps[policy].if, "fromJSON(needs.validate.outputs.config).docs.deployment-policy == 'latest-stable'")
+    assert.equal(job.steps[policy].if, "inputs.release-tag != ''")
+    assert.equal(job.steps[policy].with['latest-only'], e("fromJSON(needs.validate.outputs.config).docs.deployment-policy == 'latest-stable'"))
     assert.equal(job.steps[adapter].if, eligible)
     for (const step of job.steps.filter(step => step.uses?.startsWith('actions/checkout@') || step.uses === '$/actions/setup'))
       assert.equal(step.if, eligible)
@@ -160,8 +163,8 @@ test('a recovery source builds one new artifact and restores its bytes without a
   const project = fixture(t)
   project.git('rm', 'package.json')
   const sha = project.commit('docs: documentation-only source')
-  project.git('tag', 'docs@1')
-  const gated = composite('release-source', project.cwd, { mode: 'recovery', 'release-tag': 'docs@1', 'expected-sha': sha, 'docs-provider': 'pages' }, { GITHUB_SHA: sha, GITHUB_REF: 'refs/tags/docs@1' })
+  project.git('tag', 'docs@1.0.0')
+  const gated = composite('release-source', project.cwd, { mode: 'recovery', 'tag-prefix': 'docs@', 'release-tag': 'docs@1.0.0', 'expected-sha': sha, 'docs-provider': 'pages' }, { GITHUB_SHA: sha, GITHUB_REF: 'refs/tags/docs@1.0.0' })
   assert.equal(gated.status, 0, gated.logs)
   project.write('site/index.html', '<h1>Recovered</h1>')
   let artifact

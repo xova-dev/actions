@@ -23,7 +23,7 @@ configure maintainers only.
 | Consumer job | Events, checkout, tools, dependencies, checks, environments, permissions, concurrency, required upstream jobs and deployment eligibility. |
 | Composite action | Operation ordering, source validation, native packing/publication or artifact validation/provider invocation. |
 | Reusable workflow | Standard release/recovery orchestration and composable Ubuntu recipes; product checks and policy choices remain caller-owned. |
-| release-it presets | Preparation defaults/official changelog integration; the publication preset uses the built-in npm publisher with a small candidate plugin. |
+| release-it presets | The consumer preset stops at tag push; the isolated CI preset publishes the checked tarball. A separate CI job announces the tagged changelog. |
 | lib/ | Internal implementation of shared invariants, not public entry points. |
 
 ## Public actions
@@ -43,12 +43,12 @@ Each action.yml owns the authoritative input/output descriptions.
 | [docs-pages](../actions/docs-pages/action.yml) | Requires expected-sha; optional artifact-name (documentation). Validates then deploys, returning page-url. Does not need checkout or npm dependencies. |
 | [docs-cloudflare](../actions/docs-cloudflare/action.yml) | Requires expected-sha, site-directory, deploy-command; optional artifact-name and working-directory. Caller checks out that commit, installs locked deployment tools and provides credentials in the step environment. |
 | [release-source](../actions/release-source/action.yml) | Early native tag/SHA and provider/policy validation; recovery requires a confirmed expected-sha. Does not replace final package verification. |
-| [latest-release](../actions/latest-release/action.yml) | Optional policy requiring release-tag and expected-sha. Returns eligible=true for the exact latest stable GitHub Release, false for other releases; API errors/source mismatches fail. |
+| [latest-release](../actions/latest-release/action.yml) | Requires release-tag and expected-sha. `latest-only=false` accepts an already published stable Release; the default additionally requires it to be latest. API errors/source mismatches fail. |
 
 Operation composites install no project tools/dependencies; setup is the explicit installation action. Supply Node 24 and Bash; npm
 publication also needs tar, locked release-it 21.1.1, npm 11.5.1+, a public repository
 and Trusted Publishing. release-it requires Node ^22.22.2, ^24.15.0 or >=26.0.0.
-latest-release and checked-ci also need gh; the separate checked-ci lookup job grants actions:read. Pages jobs grant pages:write and id-token:write;
+Latest-release and checked-ci need gh. Pages callers grant contents:read, pages:write and id-token:write;
 publication grants id-token:write. Cloudflare credentials are explicit step
 environment variables CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.
 
@@ -80,7 +80,7 @@ excluded from this CI entry. After npm succeeds, it writes publication-result.js
 Preflight and subsequent candidate checks read npm's effective dry-run configuration
 and require false. A dry run inherited from environment or .npmrc must not produce
 successful publication outputs. The action rejects it rather than overriding it
-into a real publication. Use release-it's preparation preview for dry runs.
+into a real publication. Use the consumer release-it CLI for dry runs.
 Native GITHUB_SHA/GITHUB_REF must identify the tagged publication candidate; the
 action does not rewrite provenance context. Prereleases default to next and cannot
 use latest. Stable versions default to latest; which versions may advance a
@@ -105,7 +105,7 @@ create a separate npm registry version.
 
 ## Reusable workflows and policy
 
-[Project workflows](project-workflows.md) are the single reference for configuration, stage ordering, permissions, policy. Four standard workflows call operation composites; custom jobs call those composites directly. check(kind=docs) is the sole reusable documentation check/build path for standalone checks, release and recovery. npm publication is isolated in release; recovery cannot reach it.
+[Project workflows](project-workflows.md) define configuration, stage ordering, permissions and policy. The [GitHub Release action](../actions/github-release/action.yml) validates the tagged notes before npm and announces them in a separate job after publication. Documentation recovery cannot invoke the npm publisher. check(kind=docs) remains the shared documentation check/build path.
 
 Internal same-commit $/actions/... and nested workflow references follow the pinned toolkit repository/commit on GitHub.com; GHES is outside this workflow contract. actionlint 1.7.12 predates that syntax: only its specific missing-ref diagnostic is excluded, while tests validate targets and inputs. Other diagnostics remain enabled.
 
@@ -148,4 +148,4 @@ boundaries; lib modules are not. The draft v1 is unpublished. Stable-interface
 breaking changes require a new major version. Pin full SHAs and validate upgrades
 against independent fixtures and affected project examples.
 
-Only the current configuration-based workflows and operation composites are exposed; no deprecated entries, aliases or compatibility wrappers are retained. Preparation uses native release-it and consumer hooks; see the [release-it guide](release-it.md).
+Only the current configuration-based workflows and operation composites are exposed; no deprecated entries, aliases or compatibility wrappers are retained. For native release-it and consumer hooks, see the [release-it guide](release-it.md).

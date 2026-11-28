@@ -1,0 +1,35 @@
+name: Check or announce a published version
+description: Check the tagged changelog or announce it after a successful npm job.
+inputs:
+  mode:
+    description: check or announce
+    required: true
+  release-tag:
+    description: Existing native release tag
+    required: true
+  expected-sha:
+    description: Exact tagged source commit
+    required: true
+  tag-prefix:
+    description: Package tag prefix
+    default: v
+  working-directory:
+    description: Tagged package and changelog directory
+    default: .
+outputs:
+  prerelease:
+    description: Whether the tagged package version is a prerelease
+    value: ${{ steps.release.outputs.prerelease }}
+runs:
+  using: composite
+  steps:
+    - id: release
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        XOVA_ACTION_PATH: ${{ github.action_path }}
+        RELEASE_MODE: ${{ inputs.mode }}
+        EXPECTED_SHA: ${{ inputs.expected-sha }}
+        RELEASE_TAG: ${{ inputs.release-tag }}
+        TAG_PREFIX: ${{ inputs.tag-prefix }}
+      run: node "$XOVA_ACTION_PATH/../../lib/cli.mjs" github-release

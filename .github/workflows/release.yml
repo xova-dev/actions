@@ -19,15 +19,10 @@ on:
       retention-days:
         type: number
         default: 7
-      deploy-docs:
-        type: boolean
-        default: true
-    secrets:
-      CLOUDFLARE_API_TOKEN:
-        required: false
-      CLOUDFLARE_ACCOUNT_ID:
-        required: false
     outputs:
+      docs-source-sha:
+        value: ${{ jobs.source.outputs.docs-provider != 'none' && jobs.source.outputs.prerelease == 'false' && jobs.publish.outputs.source-sha || '' }}
+        description: Same-run stable documentation source. Deploy only after this workflow succeeds.
       source-sha:
         value: ${{ jobs.publish.outputs.source-sha }}
         description: Verified and published source commit.
@@ -50,10 +45,11 @@ jobs:
       config: ${{ steps.config.outputs.config }}
       docs-provider: ${{ fromJSON(steps.config.outputs.config).docs.provider }}
       source-sha: ${{ steps.source.outputs.source-sha }}
+      prerelease: ${{ steps.notes.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.expected-sha || github.sha }}
+          ref: refs/tags/${{ inputs.release-tag }}
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
@@ -73,6 +69,14 @@ jobs:
           expected-sha: ${{ inputs.expected-sha }}
           docs-provider: ${{ fromJSON(steps.config.outputs.config).docs.provider }}
           deployment-policy: ${{ fromJSON(steps.config.outputs.config).docs.deployment-policy }}
+      - id: notes
+        uses: $/actions/github-release
+        with:
+          mode: check
+          release-tag: ${{ inputs.release-tag }}
+          expected-sha: ${{ steps.source.outputs.source-sha }}
+          working-directory: ${{ fromJSON(steps.config.outputs.config).setup.working-directory }}
+          tag-prefix: ${{ fromJSON(steps.config.outputs.config).npm.tag-prefix }}
   documentation:
     uses: ./.github/workflows/check.yml
     permissions:
@@ -86,6 +90,7 @@ jobs:
     needs: source
     if: needs.source.outputs.docs-provider != 'none'
   publish:
+    name: npm ${{ inputs.release-tag }} (${{ inputs.config-file }})
     needs:
       - source
       - documentation
@@ -107,7 +112,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.release-tag }}
+          ref: ${{ needs.source.outputs.source-sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: $/actions/setup
@@ -128,18 +133,28 @@ jobs:
           package-manager: ${{ fromJSON(needs.source.outputs.config).npm.package-manager }}
           package-verify-command: ${{ fromJSON(needs.source.outputs.config).npm.package-verify-command }}
           npm-tag: ${{ fromJSON(needs.source.outputs.config).npm.npm-tag }}
-  deploy:
-    uses: ./.github/workflows/docs-deploy.yml
-    with:
-      config-file: ${{ inputs.config-file }}
-      expected-sha: ${{ needs.source.outputs.source-sha }}
-      release-tag: ${{ inputs.release-tag }}
-      artifact-name: ${{ inputs.artifact-name }}
-    secrets:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-    needs:
-      - source
-      - documentation
-      - publish
-    if: needs.source.outputs.docs-provider != 'none' && inputs.deploy-docs
+  announce:
+    needs: [source, publish]
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ inputs.release-tag }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: $/actions/github-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          mode: announce
+          release-tag: ${{ inputs.release-tag }}
+          expected-sha: ${{ needs.publish.outputs.source-sha }}
+          working-directory: ${{ fromJSON(needs.source.outputs.config).setup.working-directory }}
+          tag-prefix: ${{ fromJSON(needs.source.outputs.config).npm.tag-prefix }}

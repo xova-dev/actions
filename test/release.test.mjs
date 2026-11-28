@@ -4,9 +4,15 @@ import { chmodSync, existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fixture, output, root } from './helpers.mjs'
+import { releaseNotes } from '../lib/github-release.mjs'
 
 function consumer(t, overrides = {}) {
   const project = fixture(t)
+  const remote = join(project.cwd, '.git', 'fixture', 'project.git')
+  project.git('init', '--bare', remote)
+  project.git('remote', 'add', 'origin', remote)
+  project.git('push', '--set-upstream', 'origin', 'main', '--tags')
+  project.git('config', 'commit.gpgSign', 'false')
   project.write('.release-it.json', { extends: [join(root, 'config')], ...overrides })
   project.commit('chore: inherit shared release-it configuration')
   return project
@@ -15,7 +21,7 @@ function consumer(t, overrides = {}) {
 function release(project, version, ...args) {
   return spawnSync(process.execPath, [join(root, 'node_modules/release-it/bin/release-it.js'), version, '--ci', ...args], {
     cwd: project.cwd, encoding: 'utf8', timeout: 30000,
-    env: { ...process.env, CI: '1', NO_COLOR: '1', npm_config_registry: 'http://127.0.0.1:9', npm_config_userconfig: '/dev/null' },
+    env: { ...process.env, CI: '1', NO_COLOR: '1', GITHUB_ACTIONS: '', GITHUB_TOKEN: '', npm_config_registry: 'http://127.0.0.1:9', npm_config_userconfig: '/dev/null' },
   })
 }
 
@@ -23,6 +29,7 @@ test('native preview leaves files, index, commits and tags unchanged', t => {
   const project = consumer(t)
   project.write('source.js', 'export const answer = 2\n')
   const head = project.commit('feat: add answer')
+  const remote = project.git('ls-remote', 'origin')
   const result = release(project, '0.2.0', '--dry-run')
   assert.equal(result.status, 0, output(result))
   assert.match(result.stdout, /0\.2\.0/)
@@ -31,23 +38,35 @@ test('native preview leaves files, index, commits and tags unchanged', t => {
   assert.equal(project.git('status', '--porcelain=v1'), '')
   assert.equal(project.git('rev-parse', 'HEAD'), head)
   assert.equal(project.git('tag'), 'v0.1.0')
+  assert.equal(project.git('ls-remote', 'origin'), remote)
 })
 
-test('native preparation updates version/changelog, runs consumer hooks and skips version lifecycle scripts', t => {
+test('native delivery pushes the release commit and annotated tag without GitHub credentials', t => {
   const project = consumer(t, { hooks: { 'after:bump': 'node -e "require(\'node:fs\').writeFileSync(\'prepared-version\', require(\'./package.json\').version)"' } })
   const pkg = JSON.parse(readFileSync(join(project.cwd, 'package.json')))
   project.write('package.json', { ...pkg, scripts: { preversion: 'touch lifecycle-ran', version: 'exit 17', postversion: 'exit 18' } })
-  const head = project.commit('feat: prepare with native hooks')
+  project.commit('feat: prepare with native hooks')
   const result = release(project, '0.2.0-beta.1')
   assert.equal(result.status, 0, output(result))
   assert.equal(JSON.parse(readFileSync(join(project.cwd, 'package.json'))).version, '0.2.0-beta.1')
   assert.equal(readFileSync(join(project.cwd, 'prepared-version'), 'utf8'), '0.2.0-beta.1')
-  assert.match(readFileSync(join(project.cwd, 'CHANGELOG.md'), 'utf8'), /prepare with native hooks/)
   assert.equal(existsSync(join(project.cwd, 'lifecycle-ran')), false)
-  assert.equal(project.git('rev-parse', 'HEAD'), head)
-  assert.equal(project.git('tag'), 'v0.1.0')
-  assert.equal(project.git('diff', '--cached', '--name-only'), '')
-  assert.deepEqual(project.git('diff', '--name-only').split('\n').sort(), ['CHANGELOG.md', 'package.json'])
+  const tag = 'v0.2.0-beta.1'
+  const head = project.git('rev-parse', 'HEAD')
+  assert.deepEqual(project.git('diff', '--name-only', 'HEAD^', 'HEAD').split('\n'), ['CHANGELOG.md', 'package.json'])
+  assert.match(releaseNotes(project.git('show', `${tag}:CHANGELOG.md`), '0.2.0-beta.1'), /prepare with native hooks/)
+  assert.equal(project.git('ls-remote', 'origin', 'refs/heads/main', `refs/tags/${tag}^{}`),
+    `${head}\trefs/heads/main\n${head}\trefs/tags/${tag}^{}`)
+})
+
+test('an unreachable push destination does not deliver the candidate', t => {
+  const project = consumer(t)
+  const before = project.git('ls-remote', 'origin')
+  project.git('remote', 'set-url', '--push', 'origin', join(project.cwd, '.git', 'unavailable.git'))
+  const result = release(project, '0.2.0')
+  assert.notEqual(result.status, 0)
+  assert.match(output(result), /unavailable\.git/)
+  assert.equal(project.git('ls-remote', 'origin'), before)
 })
 
 test('native dirty-worktree validation preserves staged and untracked work', t => {
@@ -62,18 +81,16 @@ test('native dirty-worktree validation preserves staged and untracked work', t =
   assert.equal(readFileSync(join(project.cwd, 'notes.txt'), 'utf8'), 'keep me')
 })
 
-test('first native release creates and stages the changelog without committing or tagging', t => {
+test('first release commits the newly created changelog', t => {
   const project = consumer(t)
+  project.git('push', 'origin', '--delete', 'v0.1.0')
   project.git('tag', '-d', 'v0.1.0')
   project.git('rm', 'CHANGELOG.md')
-  const head = project.commit('feat: first release without a changelog')
+  project.commit('feat: first release without a changelog')
   const result = release(project, '1.0.0')
   assert.equal(result.status, 0, output(result))
   assert.equal(JSON.parse(readFileSync(join(project.cwd, 'package.json'))).version, '1.0.0')
-  assert.match(readFileSync(join(project.cwd, 'CHANGELOG.md'), 'utf8'), /first release/)
-  assert.equal(project.git('diff', '--cached', '--name-only'), 'CHANGELOG.md')
-  assert.equal(project.git('rev-parse', 'HEAD'), head)
-  assert.equal(project.git('tag'), '')
+  assert.match(project.git('show', 'v1.0.0:CHANGELOG.md'), /first release/)
 })
 
 test('changelog write errors exit nonzero and retain the failed work for inspection', t => {
@@ -90,23 +107,22 @@ test('changelog write errors exit nonzero and retain the failed work for inspect
   assert.equal(project.git('tag'), 'v0.1.0')
 })
 
-test('native configuration prepares a subdirectory package with a namespaced tag independently of the root', t => {
+test('native delivery releases a subdirectory package with its own tag independently of the root', t => {
   const project = consumer(t)
   project.write('packages/widget/package.json', { name: 'xova-widget-release-fixture', version: '1.0.0', repository: 'github:fixture/project' })
   project.write('packages/widget/CHANGELOG.md', '# Changelog\n')
   project.write('packages/widget/.release-it.json', { extends: [join(root, 'config')], git: { tagName: 'widget@${version}' } })
-  const head = project.commit('feat: add workspace widget')
+  project.commit('feat: add workspace widget')
   project.git('tag', 'widget@1.0.0')
-  const result = release({ cwd: join(project.cwd, 'packages/widget') }, '1.1.0')
+  const result = release({ ...project, cwd: join(project.cwd, 'packages/widget') }, '1.1.0')
   assert.equal(result.status, 0, output(result))
   assert.equal(JSON.parse(readFileSync(join(project.cwd, 'packages/widget/package.json'))).version, '1.1.0')
   assert.match(readFileSync(join(project.cwd, 'packages/widget/CHANGELOG.md'), 'utf8'), /1\.1\.0/)
   assert.equal(JSON.parse(readFileSync(join(project.cwd, 'package.json'))).version, '0.1.0')
-  assert.equal(project.git('rev-parse', 'HEAD'), head)
-  assert.equal(project.git('tag'), 'v0.1.0\nwidget@1.0.0')
+  assert.equal(project.git('rev-parse', 'widget@1.1.0^{commit}'), project.git('rev-parse', 'HEAD'))
 })
 
-test('native preparation keeps pnpm catalogs, lockfiles and private workspace versions intact', t => {
+test('releasing keeps pnpm catalogs, lockfiles and private workspace versions intact', t => {
   const project = consumer(t)
   const pkg = JSON.parse(readFileSync(join(project.cwd, 'package.json')))
   project.write('package.json', { ...pkg, dependencies: { 'xova-dependency': 'catalog:' } })
@@ -118,5 +134,5 @@ test('native preparation keeps pnpm catalogs, lockfiles and private workspace ve
   assert.equal(result.status, 0, output(result))
   assert.deepEqual(JSON.parse(readFileSync(join(project.cwd, 'package.json'))).dependencies, { 'xova-dependency': 'catalog:' })
   assert.equal(JSON.parse(readFileSync(join(project.cwd, 'docs/package.json'))).version, '1.0.0')
-  assert.deepEqual(project.git('diff', '--name-only').split('\n').sort(), ['CHANGELOG.md', 'package.json'])
+  assert.deepEqual(project.git('diff', '--name-only', 'HEAD^', 'HEAD').split('\n'), ['CHANGELOG.md', 'package.json'])
 })
