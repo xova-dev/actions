@@ -1,5 +1,5 @@
 name: Verify and publish a public npm package
-description: Verify and publish through release-it's npm plugin. Requires the caller's locked release-it 21.1.1 installation.
+description: Verify and publish through release-it's npm plugin. Requires the caller's locked release-it 21.1.3 installation.
 inputs:
   release-tag:
     description: Existing tag at the native workflow event commit.

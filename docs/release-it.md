@@ -8,16 +8,16 @@ no preparation wrapper or separate publication CLI to copy.
 
 ## Release a version
 
-Use release-it 21.1.1 and @release-it/conventional-changelog 12.0.2 in the consumer's
+Use release-it 21.1.3 and @release-it/conventional-changelog 12.0.2 in the consumer's
 locked development dependencies. Both require Node ^22.22.2, ^24.15.0 or >=26.0.0.
 Choose the command matching the consumer's package manager:
 
 ```sh
-npm install --save-dev --save-exact release-it@21.1.1 @release-it/conventional-changelog@12.0.2
+npm install --save-dev --save-exact release-it@21.1.3 @release-it/conventional-changelog@12.0.2
 ```
 
 ```sh
-pnpm add --save-dev --save-exact release-it@21.1.1 @release-it/conventional-changelog@12.0.2
+pnpm add --save-dev --save-exact release-it@21.1.3 @release-it/conventional-changelog@12.0.2
 ```
 
 After this toolkit revision is published and verified, inherit its release
@@ -63,7 +63,7 @@ Multi-package version/dependency planning remains outside the toolkit contract.
 
 ## Publish the verified candidate
 
-Publication requires the consumer's locked release-it 21.1.1 installation and npm
+Publication requires the consumer's locked release-it 21.1.3 installation and npm
 11.5.1+ for OIDC. The action performs candidate preflight, then the
 native release-it CLI with the isolated [publication preset](../config/npm-publish.mjs), followed by upload of the successful [publication result](publication-results.md).
 Git, version bumps, GitHub/GitLab Releases and consumer release-it hooks/plugins
@@ -76,7 +76,7 @@ through package-verify-command, then revalidate source and tarball SHA-256 befor
 the built-in publisher runs. Outputs are written only after publication succeeds.
 The action logs each verification stage and its duration. Both verification commands stream their stdout and stderr as they emit it; the handoff to npm is not confirmation of publication.
 There is no separate publishing engine or npm authentication implementation.
-Candidate preflight uses the toolkit's bundled semver 7.8.5 to reject invalid or
+Candidate preflight uses the toolkit's bundled semver 7.8.6 to reject invalid or
 noncanonical package versions and dist-tags that are SemVer ranges before checks.
 Consumers install neither semver nor the toolkit's build tool.
 The source version and release tag retain build metadata. pnpm may omit it from

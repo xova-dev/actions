@@ -6,14 +6,14 @@
 
 ## 发布版本
 
-消费方开发依赖锁定 release-it 21.1.1 和 @release-it/conventional-changelog 12.0.2；两者要求 Node ^22.22.2、^24.15.0 或 >=26.0.0。按消费方包管理器选择对应命令：
+消费方开发依赖锁定 release-it 21.1.3 和 @release-it/conventional-changelog 12.0.2；两者要求 Node ^22.22.2、^24.15.0 或 >=26.0.0。按消费方包管理器选择对应命令：
 
 ```sh
-npm install --save-dev --save-exact release-it@21.1.1 @release-it/conventional-changelog@12.0.2
+npm install --save-dev --save-exact release-it@21.1.3 @release-it/conventional-changelog@12.0.2
 ```
 
 ```sh
-pnpm add --save-dev --save-exact release-it@21.1.1 @release-it/conventional-changelog@12.0.2
+pnpm add --save-dev --save-exact release-it@21.1.3 @release-it/conventional-changelog@12.0.2
 ```
 
 当前工具库修订发布并验证后，在消费方 .release-it.json 中继承固定完整 SHA 的发布预设：
@@ -44,13 +44,13 @@ pnpm exec release-it 0.4.0 --ci --dry-run
 
 ## 发布已验证候选
 
-发布要求消费方锁定 release-it 21.1.1，并提供支持 OIDC 的 npm 11.5.1+。Action 先执行候选预检，再运行加载隔离[发布预设](../config/npm-publish.mjs)的原生 release-it CLI，随后上传成功的[发布结果](publication-results.zh-CN.md)。Git、版本更新、GitHub/GitLab Release 和消费方 release-it hooks/plugins 均不参与，由内置 npm 插件完成发布并报告失败。
+发布要求消费方锁定 release-it 21.1.3，并提供支持 OIDC 的 npm 11.5.1+。Action 先执行候选预检，再运行加载隔离[发布预设](../config/npm-publish.mjs)的原生 release-it CLI，随后上传成功的[发布结果](publication-results.zh-CN.md)。Git、版本更新、GitHub/GitLab Release 和消费方 release-it hooks/plugins 均不参与，由内置 npm 插件完成发布并报告失败。
 
 简短的[候选插件](../lib/npm-release.mjs)只补充工具库不变量：执行 verify-command 前拒绝脏的受跟踪源码或暂存区、使用所选原生工具打包、通过 tar 验证归档内的 manifest、按需通过 package-verify-command 检查文件，然后在内置发布器执行前复核源码及 tarball SHA-256。发布成功后才写入输出，不再维护独立发布引擎或 npm 认证实现。
 
 Action 记录各校验阶段及耗时，两条校验命令写出的 stdout 和 stderr 会实时显示。日志中的「交给 npm 发布器」不代表 npm 已确认发布成功。
 
-候选预检使用工具库预打包的 semver 7.8.5，在检查前拒绝无效或非规范包版本，以及可解释为 SemVer 范围的 dist-tag。消费方不安装 semver 或工具库的构建工具。
+候选预检使用工具库预打包的 semver 7.8.6，在检查前拒绝无效或非规范包版本，以及可解释为 SemVer 范围的 dist-tag。消费方不安装 semver 或工具库的构建工具。
 
 来源版本与发布标签保留构建元数据；pnpm 可能从包内 manifest 去掉它，npm registry 元数据也会去掉它，因此公开的 version 输出使用 registry 版本。完整源码版本与原始 tarball 字节仍受校验，构建元数据不同不代表新的 npm 版本。
 

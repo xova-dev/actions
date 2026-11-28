@@ -37,13 +37,13 @@
 | [release-source](../actions/release-source/action.yml) | 前置检查原生标签/SHA 及平台/策略；恢复必须提供确认的 expected-sha，不替代最终包验证。 |
 | [latest-release](../actions/latest-release/action.yml) | 必填 release-tag、expected-sha。`latest-only=false` 接受已发布的稳定 Release，默认还要求它是最新稳定版。API 错误或来源不符则失败。 |
 
-操作类 composite 不安装项目工具与依赖；setup 是显式的安装 action。调用方提供 Node 24、Bash；npm 发布还要求 tar、锁定的 release-it 21.1.1、npm 11.5.1+、公开仓库和 Trusted Publishing。release-it 要求 Node ^22.22.2、^24.15.0 或 >=26.0.0。latest-release 和 checked-ci 使用 gh。Pages 调用仅授予 contents:read、pages:write、id-token:write。Cloudflare 凭证通过部署步骤中的 CLOUDFLARE_API_TOKEN、CLOUDFLARE_ACCOUNT_ID 显式提供。
+操作类 composite 不安装项目工具与依赖；setup 是显式的安装 action。调用方提供 Node 24、Bash；npm 发布还要求 tar、锁定的 release-it 21.1.3、npm 11.5.1+、公开仓库和 Trusted Publishing。release-it 要求 Node ^22.22.2、^24.15.0 或 >=26.0.0。latest-release 和 checked-ci 使用 gh。Pages 调用仅授予 contents:read、pages:write、id-token:write。Cloudflare 凭证通过部署步骤中的 CLOUDFLARE_API_TOKEN、CLOUDFLARE_ACCOUNT_ID 显式提供。
 
 没有跳过校验的开关。检查失败会阻止打包、上传或部署。验证命令明确完成必要生成与构建；package-manager 选择 npm 或 pnpm，两者打包时均禁用生命周期脚本，npm 发布使用 --ignore-scripts。默认 npm 打包器拒绝 catalog:/workspace: 依赖，pnpm 项目显式选择 pnpm；测试覆盖原生 npm 和 pnpm 12 打包。可选 package-verify-command 通过绝对路径 TARBALL 检查该文件。发布前再次检查源码、暂存区、HEAD 和原始 tarball SHA-256，直接发布同一文件，不重新打包。未提供该可选命令时，包身份和一致性校验不代表产品兼容性。原生 GITHUB_SHA/GITHUB_REF 必须对应标签候选，不改写 provenance 上下文。预发布默认进入 next，不能进入 latest；稳定版本默认进入 latest，允许哪个版本推进渠道仍由调用方决定。
 
 包验证与文档构建在执行消费方命令前要求受跟踪文件和暂存区干净，执行后再次检查。允许未跟踪或被忽略的构建输出；命令和生成输入仍由消费方负责并信任。
 
-候选预检使用随包分发的 semver 7.8.5。package.json 的 version 必须是规范 SemVer，拒绝 v 等前缀，以及版本号、预发布数字标识中的前导零；有效的预发布和构建元数据保留在来源版本、发布标签中。npm registry 身份及公开的 version 输出不含构建元数据，例如 0.2.0+build.007 发布为 0.2.0。Dist-tag 保留 action 既有字符规则，同时不得解析为 SemVer 范围：v1、v1.4、x 和 X 都会在项目检查及候选输出前失败。
+候选预检使用随包分发的 semver 7.8.6。package.json 的 version 必须是规范 SemVer，拒绝 v 等前缀，以及版本号、预发布数字标识中的前导零；有效的预发布和构建元数据保留在来源版本、发布标签中。npm registry 身份及公开的 version 输出不含构建元数据，例如 0.2.0+build.007 发布为 0.2.0。Dist-tag 保留 action 既有字符规则，同时不得解析为 SemVer 范围：v1、v1.4、x 和 X 都会在项目检查及候选输出前失败。
 
 发布 composite 先执行候选预检，再运行使用 --no-increment 和工具库隔离发布 configDir 的原生 release-it。候选插件补充包检查，release-it 内置 npm 插件发布文件；本 CI 入口不加载消费方 release-it hooks/plugins，不进行 Git 交付或版本修改。npm 成功后才生成 publication-result.json 和任务摘要，再将该 JSON 上传为产物。公开输出包括 source-sha/version、tarball-sha256 和 publication-artifact，详见[结果契约](publication-results.zh-CN.md)。
 

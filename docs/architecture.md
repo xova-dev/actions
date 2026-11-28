@@ -46,7 +46,7 @@ Each action.yml owns the authoritative input/output descriptions.
 | [latest-release](../actions/latest-release/action.yml) | Requires release-tag and expected-sha. `latest-only=false` accepts an already published stable Release; the default additionally requires it to be latest. API errors/source mismatches fail. |
 
 Operation composites install no project tools/dependencies; setup is the explicit installation action. Supply Node 24 and Bash; npm
-publication also needs tar, locked release-it 21.1.1, npm 11.5.1+, a public repository
+publication also needs tar, locked release-it 21.1.3, npm 11.5.1+, a public repository
 and Trusted Publishing. release-it requires Node ^22.22.2, ^24.15.0 or >=26.0.0.
 Latest-release and checked-ci need gh. Pages callers grant contents:read, pages:write and id-token:write;
 publication grants id-token:write. Cloudflare credentials are explicit step
@@ -57,7 +57,7 @@ Package verification and documentation builds require clean tracked files and
 index before running consumer commands, then recheck afterward. Untracked or
 ignored build outputs are allowed; commands and generated inputs remain trusted
 consumer responsibilities.
-Candidate preflight uses bundled semver 7.8.5. package.json version must be a
+Candidate preflight uses bundled semver 7.8.6. package.json version must be a
 canonical SemVer; prefixes such as v and leading-zero numeric version/prerelease
 identifiers are rejected. Valid prerelease and build metadata remain in the source
 version and release tag. npm registry identity and the public version output omit
