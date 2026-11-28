@@ -74,7 +74,7 @@ runs:
         npm exec --no -- release-it --ci --no-increment --verbose \
           --configDir "$XOVA_ACTION_PATH/../../config" \
           --config "$XOVA_ACTION_PATH/../../config/npm-publish.mjs"
-    - name: Save npm publication result
+    - name: Upload npm publication receipt
       uses: actions/upload-artifact@v6
       with:
         name: ${{ steps.publish.outputs.publication-artifact }}

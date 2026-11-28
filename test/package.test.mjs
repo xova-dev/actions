@@ -89,6 +89,49 @@ for (const manager of ['npm', 'pnpm']) {
   })
 }
 
+test('both verification commands stream stdout and stderr before they finish', t => {
+  const project = publicationFixture(t)
+  mkdirSync(join(project.cwd, 'runner'))
+  project.write('progress.sh', [
+    'echo "$1-stdout"; echo "$1-stderr" >&2',
+    'for ((attempt=0; attempt<100; attempt++)); do',
+    '  if [[ -f "$RUNNER_TEMP/$1-stdout" && -f "$RUNNER_TEMP/$1-stderr" ]]; then exit 0; fi',
+    '  sleep 0.05',
+    'done',
+    'echo "Progress was not visible before exit" >&2; exit 23',
+  ].join('\n'))
+  const script = `{\n${actionStep('npm-publish', 'publish').run}\n} 2>&1 | while IFS= read -r line; do
+    printf '%s\\n' "$line"
+    case "$line" in
+      build-stdout|build-stderr|package-stdout|package-stderr) touch "$RUNNER_TEMP/$line";;
+    esac
+  done`
+  const result = runStep(script, project.cwd, {
+    ...project.publisher, RELEASE_TAG: 'v0.2.0', NPM_TAG: 'latest', EXPECTED_SHA: project.sha,
+    VERIFY_COMMAND: 'bash progress.sh build && node build.cjs',
+    PACKAGE_VERIFY_COMMAND: 'bash progress.sh package && node verify-package.cjs',
+    GITHUB_SHA: project.sha, GITHUB_REF: 'refs/tags/v0.2.0',
+  })
+  assert.equal(result.status, 0, output(result))
+  assert.deepEqual(output(result).split('\n').filter(line => /^(build|package)-(stdout|stderr)$/.test(line)).sort(),
+    ['build-stderr', 'build-stdout', 'package-stderr', 'package-stdout'])
+  assert.match(output(result), /Pack candidate: completed .*Verify packed tarball: completed .*Recheck source and tarball SHA-256: completed .*Handing verified tarball to npm publisher.*npm publication succeeded \(/s)
+  assert.ok(existsSync(join(project.cwd, 'publication.json')))
+})
+
+for (const [reason, stop] of [['nonzero exit', 'exit 23'], ['interruption', 'kill -TERM $$']]) {
+  test(`package verification ${reason} reports the failed stage and stops before publication`, t => {
+    const project = publicationFixture(t)
+    const result = project.publish({ 'package-verify-command': `echo test-diagnostic >&2; ${stop}` })
+    assert.ok(Number.isInteger(result.status) && result.status !== 0, `Expected a nonzero exit status, got ${result.status}\n${result.logs}`)
+    assert.match(result.logs, /^test-diagnostic$/m)
+    assert.match(result.logs, /Verify packed tarball: failed/)
+    if (reason === 'nonzero exit') assert.match(result.logs, /code 23/)
+    assert.ok(!existsSync(join(project.cwd, 'publication.json')))
+    assert.ok(!existsSync(join(project.cwd, 'job-summary')))
+  })
+}
+
 test('release-it publishes prereleases to the selected channel without bumping or Git delivery', t => {
   const project = publicationFixture(t, 'npm', '0.2.0-beta.1')
   const result = project.publish()
@@ -131,6 +174,7 @@ test('an npm publication failure exits nonzero and exports no successful publica
   const uploaded = []
   const result = project.publish({}, { PUBLISH_FAILURE: '1' }, uses => { uploaded.push(uses); return {} })
   assert.notEqual(result.status, 0)
+  assert.doesNotMatch(result.logs, /npm publication succeeded/)
   assert.equal(existsSync(join(project.cwd, 'publication.json')), false)
   assert.equal(readFileSync(join(project.cwd, 'runner/output-npm-publish-1'), 'utf8'), '')
   assert.equal(existsSync(join(project.cwd, 'job-summary')), false)
@@ -182,6 +226,19 @@ test('a JSON-writing failure after npm succeeds remains fatal and explicitly war
   assert.equal(existsSync(join(project.cwd, 'publication.json')), true)
   assert.equal(existsSync(join(project.cwd, 'job-summary')), false)
   assert.deepEqual(uploaded, [])
+})
+
+test('a GITHUB_OUTPUT failure after npm succeeds retains the receipt and warns against republishing', t => {
+  const project = publicationFixture(t)
+  const result = project.publish({
+    'package-verify-command': 'node verify-package.cjs && rm "$GITHUB_OUTPUT" && mkdir "$GITHUB_OUTPUT"',
+  }, {}, () => assert.fail('Upload must not run without publication outputs'))
+  assert.notEqual(result.status, 0)
+  assert.match(result.logs, /npm publication succeeded, but writing GITHUB_OUTPUT failed \(EISDIR\)\. Do not republish/)
+  const published = JSON.parse(readFileSync(join(project.cwd, 'publication.json')))
+  const receipt = JSON.parse(readFileSync(join(dirname(published.args[1]), 'publication-result.json')))
+  assert.equal(receipt.tarballSha256, published.digest)
+  assert.match(readFileSync(join(project.cwd, 'job-summary'), 'utf8'), /npm publication succeeded/)
 })
 
 test('an artifact upload failure retains the successful npm summary and result bytes', t => {

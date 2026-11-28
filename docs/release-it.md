@@ -72,6 +72,7 @@ reject dirty tracked sources/index before verify-command, pack with the selected
 native tool, validate the archived manifest with tar, optionally test the file
 through package-verify-command, then revalidate source and tarball SHA-256 before
 the built-in publisher runs. Outputs are written only after publication succeeds.
+The action logs each verification stage and its duration. Both verification commands stream their stdout and stderr as they emit it; the handoff to npm is not confirmation of publication.
 There is no separate publishing engine or npm authentication implementation.
 Candidate preflight uses the toolkit's bundled semver 7.8.5 to reject invalid or
 noncanonical package versions and dist-tags that are SemVer ranges before checks.

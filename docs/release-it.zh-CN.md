@@ -50,6 +50,8 @@ pnpm exec release-it 0.4.0 --ci
 
 简短的[候选插件](../lib/npm-release.mjs)只补充工具库不变量：执行 verify-command 前拒绝脏的受跟踪源码或暂存区、使用所选原生工具打包、通过 tar 验证归档内的 manifest、按需通过 package-verify-command 检查文件，然后在内置发布器执行前复核源码及 tarball SHA-256。发布成功后才写入输出，不再维护独立发布引擎或 npm 认证实现。
 
+Action 记录各校验阶段及耗时，两条校验命令写出的 stdout 和 stderr 会实时显示。日志中的「交给 npm 发布器」不代表 npm 已确认发布成功。
+
 候选预检使用工具库预打包的 semver 7.8.5，在检查前拒绝无效或非规范包版本，以及可解释为 SemVer 范围的 dist-tag。消费方不安装 semver 或工具库的构建工具。
 
 来源版本与发布标签保留构建元数据；pnpm 可能从包内 manifest 去掉它，npm registry 元数据也会去掉它，因此公开的 version 输出使用 registry 版本。完整源码版本与原始 tarball 字节仍受校验，构建元数据不同不代表新的 npm 版本。

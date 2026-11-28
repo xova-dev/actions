@@ -25,4 +25,4 @@ Matrix 的 Recover documentation 入口已经接收这两个 release-tag/publish
 
 Markdown 摘要无法写入时，会发出可见警告，继续上传已保存的 JSON，并保留发布输出；若结果上传成功，这种展示失败不会把成功发布变成失败任务。
 
-JSON 写入失败仍会使任务失败，错误信息明确指出 npm 已成功、不能重发。产物上传失败同样会使任务失败，通常仍可查看摘要。这两类失败均不保证存在可下载结果，runner 本地文件也不会持久保留。应核对原生 npm 日志、registry 状态及 provenance，不能自动重复发布不可变版本。产物过期后同样需要任务记录及 provenance。
+JSON 或 `GITHUB_OUTPUT` 写入失败时，任务会在上传回执前失败，并明确提示 npm 已成功、不能重发。若失败的是 `GITHUB_OUTPUT`，JSON 已写入 runner 本地。回执上传失败同样会使任务失败，通常仍可查看摘要。这些情况下均不能依赖可下载的回执，runner 本地文件也不会持久保留。应核对原生 npm 日志、registry 状态及 provenance，不能自动重复发布不可变版本。产物过期后同样需要任务记录及 provenance。
