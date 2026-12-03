@@ -26,7 +26,7 @@ runs:
         ARTIFACT_NAME: ${{ inputs.artifact-name }}
       run: node "$XOVA_ACTION_PATH/../../lib/cli.mjs" docs-download-directory
     - id: download
-      uses: actions/download-artifact@v7
+      uses: actions/download-artifact@v8
       with:
         artifact-ids: ${{ inputs.artifact-id }}
         name: ${{ inputs.artifact-name }}

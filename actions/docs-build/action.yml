@@ -63,7 +63,7 @@ runs:
         SITE_ID: ${{ inputs.site-id }}
       run: node "$XOVA_ACTION_PATH/../../lib/cli.mjs" docs-bundle
     - id: upload
-      uses: actions/upload-artifact@v6
+      uses: actions/upload-artifact@v7
       with:
         name: ${{ inputs.artifact-name || format('documentation-{0}', job.check_run_id) }}
         path: ${{ steps.bundle.outputs.artifact-directory }}

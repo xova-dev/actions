@@ -29,7 +29,7 @@ runs:
       with:
         node-version: ${{ inputs.node-version }}
         package-manager-cache: false
-    - uses: jdx/mise-action@v4.3.0
+    - uses: jdx/mise-action@v5
       if: inputs.toolchain == 'mise'
       with:
         cache: true

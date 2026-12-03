@@ -75,7 +75,7 @@ runs:
           --configDir "$XOVA_ACTION_PATH/../../config" \
           --config "$XOVA_ACTION_PATH/../../config/npm-publish.mjs"
     - name: Upload npm publication receipt
-      uses: actions/upload-artifact@v6
+      uses: actions/upload-artifact@v7
       with:
         name: ${{ steps.publish.outputs.publication-artifact }}
         path: ${{ steps.publish.outputs.publication-result-path }}
