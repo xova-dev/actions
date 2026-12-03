@@ -14,7 +14,7 @@ export function check(project, supplied = {}, hosted = () => ({}), context = {})
   const evaluate = expression => Function('inputs', 'steps', 'github', 'fromJSON', 'toJSON', 'format', 'return (' + expression.replace(/'[^']*'|"[^"]*"|\.([\w-]+)/g, (match, key) => key ? '["' + key + '"]' : match) + ')')(inputs, steps, github, JSON.parse, JSON.stringify, format)
   const interpolate = value => String(value).replace(/\$\{\{\s*([\s\S]+?)\s*\}\}/g, (_, expression) => evaluate(expression))
   const resolve = fields => Object.fromEntries(Object.entries(fields || {}).map(([key, value]) => [key, interpolate(value)]))
-  const environment = { GITHUB_SHA: sha, GITHUB_EVENT_NAME: github.event_name, GITHUB_REF: github.ref }
+  const environment = { GITHUB_SHA: sha, GITHUB_EVENT_NAME: github.event_name, GITHUB_REF: github.ref, FIXTURE_CHECK_RUN_ID: context.check_run_id }
   const executedSteps = []
   for (const step of definition.jobs.check.steps) {
     if (step.if && !evaluate(step.if)) continue

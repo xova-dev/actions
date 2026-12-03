@@ -23,7 +23,7 @@ deployment configuration. Organization defaults and workflow templates belong to
   licenses and reject unsupported JSON Schema conversion. check.yml is the
   read-only code/docs entry and the sole reusable docs builder. Standard workflows
   accept tracked project JSON and runtime selectors; custom jobs use composites.
-  release/recovery remain separate permission graphs. Do not retain deprecated
+  release and deployment remain separate permission graphs. Do not retain deprecated
   entries, input aliases or compatibility wrappers for this unreleased interface.
 - Use `mise exec -- pnpm lint`: actionlint 1.7.12 checks workflows/examples;
   action-validator 0.9.0 checks action metadata recursively under actions/.
@@ -34,11 +34,11 @@ deployment configuration. Organization defaults and workflow templates belong to
   substitute parent CI for candidate verification.
 - Keep scripts deterministic and the Skill short. Project commands belong to the
   consumer; do not add Matrix- or RSP-specific branches to shared workflows.
-- Standard release, deployment and recovery orchestration belongs here. Consumers
+- Standard release and deployment orchestration belongs here. Consumers
   keep thin event entries, product commands and their required product matrices;
   do not copy generic composite runners or upstream regression suites into them.
 - Evaluate deployment policy inside the provider environment/concurrency gate.
-  Scope deployment grants at a separate caller boundary. Recover tagged docs only
+  Scope deployment grants at a separate caller boundary. Deploy tagged docs only
   from published stable Releases. Use native job reruns, not publisher retry logic.
   If npm publication is uncertain, stop for manual verification.
 - Preserve existing authorization. Implementation does not authorize committing,

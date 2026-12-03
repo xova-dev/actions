@@ -1,4 +1,4 @@
-name: CI
+name: Toolkit CI
 on:
   push:
     branches: [main]
@@ -63,9 +63,10 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - id: download
+        if: needs.docs.outputs.artifact-id != ''
         uses: actions/download-artifact@v7
         with:
-          name: documentation
+          artifact-ids: ${{ needs.docs.outputs.artifact-id }}
           path: ${{ runner.temp }}/documentation
       - name: Verify workflow outputs and documentation artifact
         env:

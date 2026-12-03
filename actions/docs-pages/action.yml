@@ -4,9 +4,10 @@ inputs:
   expected-sha:
     description: Exact source commit approved by the caller for deployment.
     required: true
+  artifact-id:
+    description: ID of one documentation artifact from this run.
   artifact-name:
-    description: Documentation artifact from this workflow run.
-    default: documentation
+    description: Explicit site artifact name for matrix consumers. Supply exactly one selector.
   site-id:
     description: Expected site identity in the documentation artifact.
     default: documentation
@@ -19,12 +20,15 @@ runs:
   steps:
     - id: directory
       shell: bash
-      run: |
-        directory=$(mktemp -d "$RUNNER_TEMP/xova-pages.XXXXXX")
-        echo "path=$directory" >> "$GITHUB_OUTPUT"
+      env:
+        XOVA_ACTION_PATH: ${{ github.action_path }}
+        ARTIFACT_ID: ${{ inputs.artifact-id }}
+        ARTIFACT_NAME: ${{ inputs.artifact-name }}
+      run: node "$XOVA_ACTION_PATH/../../lib/cli.mjs" docs-download-directory
     - id: download
       uses: actions/download-artifact@v7
       with:
+        artifact-ids: ${{ inputs.artifact-id }}
         name: ${{ inputs.artifact-name }}
         path: ${{ steps.directory.outputs.path }}
     - name: Validate documentation artifact
@@ -38,7 +42,10 @@ runs:
     - uses: actions/configure-pages@v6
     - uses: actions/upload-pages-artifact@v5
       with:
+        name: github-pages-${{ job.check_run_id }}
         include-hidden-files: true
         path: ${{ steps.download.outputs.download-path }}/site
     - id: deploy
       uses: actions/deploy-pages@v5
+      with:
+        artifact_name: github-pages-${{ job.check_run_id }}

@@ -235,14 +235,14 @@ test('the public action awaits the CLI result without toolkit dependencies or re
 
 // Model the shipped jobs' direct dependencies and GitHub's implicit success().
 // Host cancellation/results remain an external scheduling boundary.
-function jobExpression(job, value, results, cancelled = false, source = sha, steps = {}) {
+function jobExpression(job, value, results, cancelled = false, source = sha, steps = {}, status = 'success') {
   if (typeof value !== 'string') return value
   const needs = Object.fromEntries([job.needs || []].flat().map(id => [id, results[id]]))
   const expression = value.replace(/^\$\{\{\s*|\s*\}\}$/g, '')
   const success = () => Object.values(needs).every(job => job.result === 'success')
-  return Function('needs', 'github', 'cancelled', 'success', 'failure', 'always', 'steps', 'return (' + expression
+  return Function('needs', 'github', 'cancelled', 'success', 'failure', 'always', 'steps', 'job', 'return (' + expression
     .replace(/'[^']*'|\.([\w-]+)/g, (match, key) => key ? '["' + key + '"]' : match) + ')')(
-    needs, { sha: source }, () => cancelled, success, () => Object.values(needs).some(job => job.result === 'failure'), () => true, steps)
+    needs, { sha: source }, () => cancelled, success, () => Object.values(needs).some(job => job.result === 'failure'), () => true, steps, { status })
 }
 
 function jobAllowed(job, results, cancelled = false, source = sha) {
@@ -264,10 +264,8 @@ test('consumer publication uses complete CI or successful full fallback and pres
     const { ci, release } = definition.jobs
     const fallback = definition.jobs[id]
     assert.deepEqual(ci.permissions, { contents: 'read', actions: 'read' })
-    assert.equal(ci['continue-on-error'], true)
-    assert.equal(ci.steps.at(-1).uses, 'xova-dev/actions/actions/checked-ci@v1')
-    assert.equal(ci.steps.at(-1).with['expected-sha'], '$' + '{{ github.sha }}')
-    assert.equal(ci.outputs['input-error'], '$' + '{{ steps.ci.outputs.input-error }}')
+    assert.equal(ci.uses, 'xova-dev/actions/.github/workflows/ci-lookup.yml@v1')
+    assert.equal(ci['continue-on-error'], undefined)
     assert.equal(fallback.needs, 'ci')
     assert.equal(fallback.with['detect-changes'], undefined)
     assert.deepEqual(release.needs, ['ci', id])
@@ -298,18 +296,29 @@ test('consumer publication uses complete CI or successful full fallback and pres
 })
 
 test('failed lookup outcomes never export reusable SHA even if their conclusion was tolerated', () => {
-  for (const directory of ['rsp', 'matrix']) {
-    const definition = parse(readFileSync(join(root, 'examples', directory, 'publish.yml'), 'utf8'))
-    const ci = definition.jobs.ci
-    for (const outcome of ['success', 'failure', 'cancelled', 'skipped']) {
-      const steps = { ci: { outcome, conclusion: 'success', outputs: { 'source-sha': sha, 'input-error': 'true' } } }
-      assert.equal(jobExpression(ci, ci.outputs['source-sha'], {}, false, sha, steps), outcome === 'success' ? sha : '')
-      assert.equal(jobExpression(ci, ci.outputs['input-error'], {}, false, sha, steps), 'true')
-    }
+  const shared = workflow('ci-lookup')
+  const lookup = shared.jobs.lookup
+  assert.deepEqual(shared.permissions, { contents: 'read', actions: 'read' })
+  assert.equal(lookup['continue-on-error'], true)
+  const step = lookup.steps.at(-1)
+  assert.equal(step.uses, '$/actions/checked-ci')
+  assert.equal(step.with['expected-sha'], '${{ github.sha }}')
+  for (const key of Object.keys(shared.on.workflow_call.inputs)) assert.equal(step.with[key], '${{ inputs.' + key + ' }}')
+  for (const outcome of ['success', 'failure', 'cancelled', 'skipped']) {
+    const steps = { ci: { outcome, conclusion: 'success', outputs: { 'source-sha': sha, 'input-error': 'true' } } }
+    assert.equal(jobExpression(lookup, lookup.outputs['source-sha'], {}, false, sha, steps), outcome === 'success' ? sha : '')
+    assert.equal(jobExpression(lookup, lookup.outputs['input-error'], {}, false, sha, steps), 'true')
   }
 })
 
-test('fatal input errors retain their marker through a failed lookup and block both paths', t => {
+function lookupOutput(status, outputs) {
+  const shared = workflow('ci-lookup')
+  assert.equal(shared.on.workflow_call.outputs['source-sha'].value, '${{ jobs.lookup.outputs.source-sha }}')
+  const job = shared.jobs.lookup
+  return jobExpression(job, job.outputs['source-sha'], {}, false, sha, { ci: { outcome: 'success', outputs } }, status)
+}
+
+test('fatal lookup inputs block the caller while ordinary misses need no reporting job', t => {
   const project = fixture(t)
   const result = runStep(actionStep('checked-ci', 'ci').run, project.cwd, {
     ...env, EXPECTED_SHA: 'b'.repeat(40), XOVA_ACTION_PATH: join(root, 'actions/checked-ci'),
@@ -318,27 +327,24 @@ test('fatal input errors retain their marker through a failed lookup and block b
   const outputs = Object.fromEntries(readFileSync(join(project.cwd, 'step-output'), 'utf8').trim().split('\n').map(line => line.split('=')))
   assert.deepEqual(outputs, { 'input-error': 'true' })
   assert.match(action('checked-ci').outputs['input-error'].value, /steps.ci.outputs.input-error/)
+  const shared = workflow('ci-lookup')
+  const reject = shared.jobs.reject
+  const reported = runStep(reject.steps[0].run, project.cwd)
+  assert.notEqual(reported.status, 0)
+  assert.match(output(reported), /::error::/)
+  for (const result of ['success', 'failure', 'cancelled']) {
+    assert.equal(jobAllowed(reject, { lookup: { result, outputs } }), true)
+    assert.equal(jobAllowed(reject, { lookup: { result, outputs: {} } }), false)
+  }
+  assert.equal(jobAllowed(reject, { lookup: { result: 'skipped', outputs: {} } }), true)
+  assert.equal(hasUntoleratedFailure(shared, { lookup: { result: 'failure' }, reject: { result: 'failure' } }), true)
+  assert.equal(hasUntoleratedFailure(shared, { lookup: { result: 'failure' }, reject: { result: 'skipped' } }), false)
   for (const [directory, id] of [['rsp', 'check'], ['matrix', 'checks']]) {
-    const definition = parse(readFileSync(join(root, 'examples', directory, 'publish.yml'), 'utf8'))
-    const { jobs } = definition
-    const report = jobs['ci-status']
-    const reported = runStep(report.steps[0].run, project.cwd, { INPUT_ERROR: outputs['input-error'] })
-    assert.notEqual(reported.status, 0)
-    assert.match(output(reported), /::error::/)
-    for (const result of ['success', 'failure', 'cancelled']) {
-      const needs = {
-        ci: { result, outputs: { ...outputs, 'source-sha': sha } },
-        [id]: { result: 'success', outputs: { 'source-sha': sha } },
-      }
+    const { jobs } = parse(readFileSync(join(root, 'examples', directory, 'publish.yml'), 'utf8'))
+    for (const result of ['failure', 'skipped', 'cancelled']) {
+      const needs = { ci: { result, outputs: { 'source-sha': sha } }, [id]: { result: 'success', outputs: { 'source-sha': sha } } }
       assert.equal(jobAllowed(jobs[id], needs), false)
       assert.equal(jobAllowed(jobs.release, needs), false)
-      assert.equal(jobAllowed(report, needs), true)
-      assert.equal(jobExpression(report, report['continue-on-error'], needs), false)
-      const blocked = { ...needs, [id]: { result: 'skipped' }, release: { result: 'skipped' }, 'ci-status': { result: 'failure' } }
-      assert.equal(hasUntoleratedFailure(definition, blocked), true, 'Fatal input errors left a successful workflow')
-      const swallowed = structuredClone(definition)
-      swallowed.jobs['ci-status']['continue-on-error'] = true
-      assert.equal(hasUntoleratedFailure(swallowed, blocked), false, 'The fatal reporting gate is not covered')
     }
   }
 })
@@ -372,23 +378,13 @@ test('failed and timed-out lookup steps require full fallback despite implicit s
     for (const [directory, id] of [['rsp', 'check'], ['matrix', 'checks']]) {
       const definition = parse(readFileSync(join(root, 'examples', directory, 'publish.yml'), 'utf8'))
       const { jobs } = definition
-      const report = jobs['ci-status']
-      // A host timeout can arrive with no outputs. Also accept an interrupted
-      // lookup job while the publication workflow itself has not been cancelled.
       for (const result of ['failure', 'cancelled']) {
-        for (const outputs of [{}, { 'input-error': 'false', 'source-sha': source }]) {
-          const needs = { ci: { result, outputs }, [id]: { result: 'skipped', outputs: {} } }
-          assert.equal(jobAllowed(report, needs, false, source), true)
-          assert.equal(jobExpression(report, report['continue-on-error'], needs, false, source), true)
-          const reported = runStep(report.steps[0].run, project.cwd, { INPUT_ERROR: outputs['input-error'] || '' })
-          assert.equal(reported.status, 0, output(reported))
-          assert.match(output(reported), /::warning::/)
+        for (const outputs of [{}, { 'source-sha': source }]) {
+          const exported = lookupOutput(result, outputs)
+          assert.equal(exported, '')
+          const needs = { ci: { result: 'success', outputs: { 'source-sha': exported } }, [id]: { result: 'skipped', outputs: {} } }
           assert.equal(jobAllowed(jobs[id], needs, false, source), true)
-          assert.equal(jobAllowed(jobs.release, needs, false, source), false, 'Lookup failure alone authorized publication')
-          // The original predicate and removing the explicit status function
-          // both reproduce the implicit success() bug for failed dependencies.
-          assert.equal(jobAllowed({ ...jobs[id], if: "needs.ci.outputs.source-sha == ''" }, needs, false, source), false)
-          assert.equal(jobAllowed({ ...jobs[id], if: jobs[id].if.replace('!cancelled() && ', '') }, needs, false, source), false)
+          assert.equal(jobAllowed(jobs.release, needs, false, source), false)
           for (const checkedSHA of ['', 'b'.repeat(40), source]) {
             needs[id] = { result: 'success', outputs: { 'source-sha': checkedSHA } }
             assert.equal(jobAllowed(jobs.release, needs, false, source), checkedSHA === source)
@@ -396,21 +392,8 @@ test('failed and timed-out lookup steps require full fallback despite implicit s
           for (const checkedResult of ['failure', 'cancelled', 'skipped']) {
             needs[id] = { result: checkedResult, outputs: { 'source-sha': source } }
             assert.equal(jobAllowed(jobs.release, needs, false, source), false)
-            if (checkedResult === 'failure') assert.equal(hasUntoleratedFailure(definition, {
-              ...needs, release: { result: 'skipped' }, 'ci-status': { result: 'success' },
-            }, source), true, 'Complete fallback failure was tolerated')
           }
           needs[id] = { result: 'success', outputs: complete.outputs }
-          if (result === 'failure') {
-            const recovered = { ...needs, release: { result: 'success' }, 'ci-status': { result: 'success' } }
-            assert.equal(hasUntoleratedFailure(definition, recovered, source), false, 'Recovered lookup failure kept the workflow failed')
-            const strict = structuredClone(definition)
-            strict.jobs.ci['continue-on-error'] = false
-            assert.equal(hasUntoleratedFailure(strict, recovered, source), true)
-            recovered['ci-status'].result = 'failure'
-            assert.equal(hasUntoleratedFailure(definition, recovered, source), false, 'Optional warning reporting became fatal')
-          }
-          assert.equal(jobAllowed({ ...jobs.release, if: jobs.release.if.replace('!cancelled() && ', '') }, needs, false, source), false)
           assert.equal(jobAllowed(jobs[id], needs, true, source), false)
           assert.equal(jobAllowed(jobs.release, needs, true, source), false)
           needs.ci.result = 'skipped'
@@ -446,16 +429,8 @@ test('reused and fallback CI both require tests of the exact publication tarball
         return run
       } })
       if (!scenario.startsWith('job ')) assert.equal(ci['source-sha'], reuse ? source : '', JSON.stringify(console.log.mock.calls.map(call => call.arguments)))
-      // A timed-out host job is a failed dependency with potentially no outputs.
-      const needs = { ci: { result: scenario.startsWith('job ') ? 'failure' : 'success', outputs: ci }, check: { result: 'skipped', outputs: {} } }
-      const report = definition.jobs['ci-status']
-      let reportResult = 'skipped'
-      if (jobAllowed(report, needs, false, source)) {
-        const reported = runStep(report.steps[0].run, project.cwd, { INPUT_ERROR: ci['input-error'] || '' })
-        assert.equal(reported.status, 0, output(reported))
-        assert.match(output(reported), /::warning::/)
-        reportResult = 'success'
-      }
+      const exported = lookupOutput(scenario.startsWith('job ') ? 'failure' : 'success', ci)
+      const needs = { ci: { result: 'success', outputs: { 'source-sha': exported } }, check: { result: 'skipped', outputs: {} } }
       if (jobAllowed(definition.jobs.check, needs, false, source)) {
         const fallback = check(project)
         assert.equal(fallback.status, 0, fallback.logs)
@@ -474,7 +449,7 @@ test('reused and fallback CI both require tests of the exact publication tarball
       assert.equal(published.status === 0, packagePasses, published.logs)
       assert.equal(existsSync(join(project.cwd, 'checked.tgz')), true)
       assert.equal(existsSync(join(project.cwd, 'publication.json')), packagePasses)
-      assert.equal(hasUntoleratedFailure(definition, { ...needs, 'ci-status': { result: reportResult }, release: { result: packagePasses ? 'success' : 'failure' } }, source), !packagePasses)
+      assert.equal(hasUntoleratedFailure(definition, { ...needs, release: { result: packagePasses ? 'success' : 'failure' } }, source), !packagePasses)
       if (packagePasses) {
         const digest = createHash('sha256').update(readFileSync(join(project.cwd, 'checked.tgz'))).digest('hex')
         assert.equal(JSON.parse(readFileSync(join(project.cwd, 'publication.json'))).digest, digest)

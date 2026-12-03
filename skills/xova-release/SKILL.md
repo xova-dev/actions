@@ -1,6 +1,6 @@
 ---
 name: xova-release
-description: Preview, deliver or recover a consumer release using release-it and Xova Actions. Use when reviewing a version, releasing to GitHub or checking downstream npm and docs delivery.
+description: Preview, deliver or verify a consumer release using release-it and Xova Actions. Use when reviewing a version, releasing to GitHub or checking downstream npm and docs delivery.
 ---
 
 # Xova Release
@@ -29,11 +29,12 @@ the same `TARBALL`, announces that version's tagged changelog on GitHub, then
 deploys stable documentation under project policy.
 Keep paid or external checks within their authorized scope.
 
-**Recover only the missing step.** Inspect local and remote refs, the GitHub
+**Retry failed jobs.** Inspect local and remote refs, the GitHub
 Release, CI results, registry version/dist-tag and intended site. A GitHub Release
 is not proof of npm publication. If the tag was pushed, check its SHA and do not
 bump again or move it. If the npm job succeeded, rerun only the failed announcement.
 If npm may have published, stop; inspect logs and registry provenance before any retry.
 Once publication is confirmed, a maintainer can create a missing Release using the
 original tag's changelog and release type. Do not overwrite a conflicting Release.
-Recover docs only after a stable Release exists at that SHA; never republish npm for either repair.
+Rerun failed docs deployment with its original artifact. If it has expired, manually rebuild
+from the confirmed stable tag and SHA when needed.

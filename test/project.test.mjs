@@ -177,7 +177,7 @@ test('independent docs checks and delivery share configuration without an npm pa
   const selected = project.read('deploy')
   assert.equal(selected.status, 0, selected.logs)
   assert.deepEqual(JSON.parse(selected.outputs.config).docs, docs)
-  const deployed = composite('docs-pages', project.cwd, { 'expected-sha': sha }, {}, (uses, inputs) => {
+  const deployed = composite('docs-pages', project.cwd, { 'expected-sha': sha, 'artifact-id': built.outputs['artifact-id'] }, {}, (uses, inputs) => {
     if (uses.startsWith('actions/download-artifact@')) return { 'download-path': artifact }
     if (uses.startsWith('actions/upload-pages-artifact@'))
       assert.equal(readFileSync(join(inputs.path, 'index.html'), 'utf8'), readFileSync(join(project.cwd, 'source.js'), 'utf8'))
@@ -208,8 +208,6 @@ test('check receipts follow successful work and the final source guard', t => {
   const changed = composite('check-source', project.cwd, { 'expected-sha': project.sha })
   assert.notEqual(changed.status, 0, changed.logs)
   assert.deepEqual(changed.outputs, {})
-  for (const name of ['release', 'docs-recover']) {
-    for (const item of Object.values(workflow(name).jobs))
-      for (const value of Object.values(item.with || {})) assert.doesNotMatch(value, /code-changed|detect-changes/)
-  }
+  for (const item of Object.values(workflow('release').jobs))
+    for (const value of Object.values(item.with || {})) assert.doesNotMatch(value, /code-changed|detect-changes/)
 })

@@ -8,10 +8,10 @@
 | --- | --- | --- |
 | 代码检查 | `check.yml`，kind=code | 安装依赖并检查源码，不发布、不部署。 |
 | 文档检查 | `check.yml`，kind=docs | 检查、构建并上传绑定来源的站点，不部署。 |
+| 发布前复用 CI | `ci-lookup.yml` | 只读查询原生 SHA 的完整 CI，输出为空时由消费方运行产品检查。 |
 | 包发布 | `release.yml`，config-file | 校验 tag/SHA/changelog、构建文档、发布 npm、创建 GitHub Release；独立部署任务可使用 `docs-source-sha`。 |
 | 独立文档发布 | `docs-deploy.yml`，config-file | 验证并部署同次运行中已检查的站点，没有 npm 路径。 |
 | 手动 Cloudflare 预览 | `docs-preview.yml`，source-sha | 检查并构建一次，或复用同次运行的指定产物，返回预览部署 URL。 |
-| 文档恢复 | `docs-recover.yml`，config-file | 校验已确认的 tag/SHA，重建并部署文档，没有 npm 路径。 |
 
 这些入口保留独立权限边界，PR 检查只需 contents:read。所有标准工作流使用 config-file（默认 .github/xova.json），显式空值或文件缺失均失败。命令、setup 和部署参数以该文件为准，不提供工作流输入覆盖或回退；自定义任务/runner 直接组合底层操作 actions。运行时标签、预期 SHA、产物名称和保留天数继续使用显式输入。
 
@@ -64,14 +64,13 @@ Setup 先恢复选定工具链。原生 setup-node 缓存 npm/pnpm 下载存储�
 | code | code.check-command。 |
 | docs | docs.check-command、docs.build-command 和 docs.site-directory，provider=none 时也需要。 |
 | release | npm.verify-command；仅当 docs.provider 不是 none 时要求上述三项文档构建配置。 |
-| recovery | 上述三项文档构建配置，以及 pages/cloudflare 平台。 |
 | deploy | pages/cloudflare 平台。Cloudflare 从 `docs.working-directory` 读取受 Git 跟踪的 `docs.wrangler-config`，默认 `wrangler.jsonc`。 |
 
 未使用的区块可以省略其任务专属命令。任一区块的未知字段、错误类型和显式无效值仍会报错，默认值及文档继承不变。生成的 JSON Schema 描述结构规则；task 来自工作流输入，因此由解析器执行上表的任务规则。
 
 每个 check 任务仅在初始精确来源门禁中读取、归一化一次项目 JSON。安装后，代码命令前通过 check-source 检查来源；docs-build 保留检查/构建两侧的来源门禁。两条路径结束后，最终 check-source 步骤再次核对受跟踪文件、暂存区和 HEAD，成功后才提供输出，不重新读取 JSON。其他任务仍独立验证自己的检出与配置；最终包候选和同一 tarball 校验独立保留。
 
-独立文档发布在 kind=docs 检查成功后调用 docs-deploy.yml，传入 config-file，并将检查输出作为 expected-sha；只有发布调用授予平台写权限。从 main 发布的站点显式选择 docs.deployment-policy=always；跟随版本发布的站点保留 latest-stable 并传入 release-tag。适配器先校验同次运行的产物，再执行部署。
+独立文档发布在 kind=docs 检查成功后调用 docs-deploy.yml，传入 config-file，将检查输出 `source-sha` 作为 `expected-sha`，并传入同次构建输出的 `artifact-id`。原先依赖默认产物名 `documentation` 的调用方，升级时需传入构建输出。矩阵调用方可显式传入每个站点的 `artifact-name`。只有发布调用授予平台写权限。从 main 发布的站点显式选择 docs.deployment-policy=always；跟随版本发布的站点保留 latest-stable 并传入 release-tag。适配器先校验同次运行的产物，再执行部署。
 
 ```yaml
 jobs:
@@ -92,7 +91,7 @@ jobs:
 
 PENDING_ACTIONS_SHA 是显式本地草稿标记。消费方交付前，必须替换为工具库实际交付且远端 CI 通过的完整 SHA，旧 SHA 不提供新接口。config-file 默认是 .github/xova.json。产品矩阵可以在共享代码检查成功后消费 source-sha/code-changed，OS/Node profiles 和浏览器、硬件验收仍由项目决定。
 
-普通 CI 在一个工作流中并行安排 `code` 和 `docs`，两者没有先后依赖，使用相同的原生来源 SHA。每个选定的 CI 事件都运行文档检查，不再维护第二份带路径过滤的文档工作流。纯文档优化只影响代码任务；docs 仍检查、构建并上传产物。两条路径都只有 contents:read，不接收部署凭据。发布和恢复保留独立入口、权限和精确来源门禁。工具库自身的 `check`、`verify` 还负责测试工具库及核对两条可复用路径的输出、产物，消费方无需复制这些任务。
+普通 CI 在一个工作流中并行安排 `code` 和 `docs`，两者没有先后依赖，使用相同的原生来源 SHA。每个选定的 CI 事件都运行文档检查，不再维护第二份带路径过滤的文档工作流。纯文档优化只影响代码任务；docs 仍检查、构建并上传产物。两条路径都只有 contents:read，不接收部署凭据。工具库自身的 `check`、`verify` 还负责测试工具库及核对两条可复用路径的输出、产物，消费方无需复制这些任务。
 
 普通 CI 可显式开启 detect-changes，并同时声明 code.docs-only-command 和 code.docs-only-paths（Node path.matchesGlob 模式）。push 比较事件 before SHA，PR 比较合并基点。空差异、基点缺失/不可用、缺少优化配置时均完整检查。配置自身变化始终完整检查；没有基点的手动 CI 也完整执行。发布保持 detect-changes=false，提交标题或父提交 CI 成功都不豁免最终候选。输出只在检查成功后提供，代码命令后再次核对受跟踪源码、暂存区和 HEAD。
 
@@ -102,7 +101,7 @@ PENDING_ACTIONS_SHA 是显式本地草稿标记。消费方交付前，必须替
 
 纯文档变更可以跳过哪些产品任务，由消费仓库决定；精简运行不算完整检查。依赖和工具缓存只做加速，命中不代表测试通过。检查偶发失败时用 GitHub 的 **Re-run failed jobs**，不重新启动整个矩阵。
 
-[Matrix](../examples/matrix/publish.yml) 和 [RSP](../examples/rsp/publish.yml) 样例在发布时通过 [checked-ci](../actions/checked-ci/action.yml) 判断：
+[Matrix](../examples/matrix/publish.yml) 和 [RSP](../examples/rsp/publish.yml) 样例在发布时通过 [ci-lookup.yml](../.github/workflows/ci-lookup.yml) 判断：
 
 - **复用：** 在当前仓库的可信 CI 工作流中，选取候选 SHA 对应的最新一次 `push` 或 `workflow_dispatch` 运行。只有整次 CI 成功（含必需的产品矩阵），且所选运行尝试中有同一配置文件、同一 SHA 的完整代码检查成功标记，才跳过源码检查。PR、父提交或发布提交标题都不能作为依据。
 - **回退：** 没有合格运行、查询故障或等待超时，就在候选 SHA 上运行消费方的完整检查。允许等待且首次查询无匹配时，最多等 5 秒，只再查一次。查找运行和等待 CI 完成共用 `wait-seconds` 预算；设为 `0` 则都不等待。
@@ -112,9 +111,9 @@ PENDING_ACTIONS_SHA 是显式本地草稿标记。消费方交付前，必须替
 
 ## 统一阶段与运行时输入
 
-各入口均接受 config-file。check 还接受 kind/source-sha/detect-changes；release 接受 release-tag/expected-sha。文档恢复要求 release-tag/published-sha；部署要求 expected-sha，latest-stable 还要求 release-tag。文档产物设置不影响 npm 发布回执。
+各入口均接受 config-file。check 还接受 kind/source-sha/detect-changes；release 接受 release-tag/expected-sha。部署要求 expected-sha，latest-stable 还要求 release-tag。文档产物设置不影响 npm 发布回执。
 
-发布先构建文档。需要自动部署时，单独调用 `docs-deploy.yml`，依赖**成功的 release** 且 `docs-source-sha` 非空，沿用同一产物名和配置；不需要部署就省略该任务。不要给 `release.yml` 传平台密钥或 Pages 权限。发布调用方的 `id-token: write` 用于 npm，`contents: write` 只供独立公告任务使用。部署调用方对 Pages **只授予** `contents: read`、`pages: write`、`id-token: write`；Cloudflare 只需 `contents: read` 和平台密钥。
+发布先构建文档。稳定版公告成功后，构建器返回的 SHA 与已发布包来源一致时，通过 `docs-source-sha` 交给部署。需要自动部署时，单独调用 `docs-deploy.yml`，依赖**成功的 release** 且 `docs-source-sha` 非空，将 `docs-artifact-id` 作为 `artifact-id` 传入，并沿用同一配置；不需要部署就省略该任务。不要给 `release.yml` 传平台密钥或 Pages 权限。发布调用方的 `id-token: write` 用于 npm，`contents: write` 只供独立公告任务使用。部署调用方对 Pages **只授予** `contents: read`、`pages: write`、`id-token: write`；Cloudflare 只需 `contents: read` 和平台密钥。
 
 配置统一维护 setup、命令、平台、环境和策略。多站点分别选择受 Git 跟踪的配置文件，以及独立产物名称和 site-id，见[多站点蓝图](../examples/multi-site/docs.yml)。[接入指南](adoption.zh-CN.md)维护管理员配置，[发布指南](releasing.zh-CN.md)维护操作，[验证指南](verification.zh-CN.md)定义测试边界。
 
@@ -122,15 +121,15 @@ PENDING_ACTIONS_SHA 是显式本地草稿标记。消费方交付前，必须替
 
 `docs.site-directory` 指定构建输出。部署时校验本次运行产物的仓库、提交和摘要，再在独立目录按配置中的相对 `assets.directory` 还原站点，包含隐藏文件。使用独立 JSONC 配置，资产目录应为其子目录，省略 `main`、`build.command` 和继承配置。toolkit 通过官方 Wrangler Action 运行固定版本的 Wrangler，部署阶段无需安装或构建消费项目。
 
-升级时删除 `docs.deploy-command`。多站点通过 `docs.wrangler-config` 指定各自受 Git 跟踪的配置文件。历史 tag 使用与其配套的 workflow 和 toolkit 版本恢复。
+升级时移除消费方的 `docs-recover.yml` 入口，删除 `docs.deploy-command`。多站点通过 `docs.wrangler-config` 指定各自受 Git 跟踪的配置文件。
 
 ### 手动 Cloudflare 预览
 
-为每个站点设置唯一的 `docs.site-id`。[多站点示例](../examples/multi-site/docs.yml)的两个站点分别使用 `handbook` 和 `api`。在同一次手动运行中复用构建产物时，`check.yml` 的 `artifact-name` 和 `docs-preview.yml` 的 `checked-artifact` 都填写 `${{ format('docs-{0}', matrix.site) }}`。这样 `handbook` 预览读取 `docs-handbook`，`api` 预览读取 `docs-api`。省略 `checked-artifact` 时，预览工作流自行构建，并按 `docs.site-id` 生成产物名。
+为每个站点设置唯一的 `docs.site-id`。[多站点示例](../examples/multi-site/docs.yml)的两个站点分别使用 `handbook` 和 `api`。在同一次手动运行中复用构建产物时，`check.yml` 的 `artifact-name` 和 `docs-preview.yml` 的 `artifact-name` 都填写 `${{ format('docs-{0}', matrix.site) }}`。这样 `handbook` 预览读取 `docs-handbook`，`api` 预览读取 `docs-api`。预览的名称参数原名为 `checked-artifact`。两个产物选择器均省略时，预览工作流构建一次，通过返回的 ID 下载。
 
 各站点可以并行构建，同一仓库发往同一预览 Worker 的部署使用 `queue: max` 排队，逐个执行。
 
-消费仓库可采用[手动入口示例](../examples/rsp/docs-preview.yml)，固定到已验收的 toolkit SHA。操作者填写完整提交 SHA，该提交须能从本仓库分支或 tag 到达。[docs-preview.yml](../.github/workflows/docs-preview.yml) 对该提交执行一次文档检查和构建。如果同一手动 workflow 已用 `check.yml` 构建相同 SHA 和 `docs.site-id`，让预览任务依赖成功的文档任务，通过 `checked-artifact` 传入产物名。构建和预览调用应固定到同一 toolkit 版本。产物缺失或校验不符时运行失败。
+消费仓库可采用[手动入口示例](../examples/rsp/docs-preview.yml)，固定到已验收的 toolkit SHA。操作者填写完整提交 SHA，该提交须能从本仓库分支或 tag 到达。[docs-preview.yml](../.github/workflows/docs-preview.yml) 对该提交执行一次文档检查和构建。如果同一手动 workflow 已用 `check.yml` 构建相同 SHA 和 `docs.site-id`，让预览任务依赖成功的文档任务，传入其 `artifact-id` 输出。构建和预览调用应固定到同一 toolkit 版本。产物缺失或校验不符时运行失败。
 
 在独立的 Cloudflare 预览账号中准备专用父 Worker，启用 workers.dev 预览 URL。在消费仓库的 `docs-preview` GitHub environment 设置 `CLOUDFLARE_PREVIEW_ACCOUNT_ID` 和 `CLOUDFLARE_PREVIEW_API_TOKEN`。先在 Cloudflare 核实该 token 的 Worker 写权限**仅限预览账号**，并且对生产账号及域名区域没有授权，再将**仓库变量** `XOVA_DOCS_PREVIEW_WORKER` 设为预览父 Worker 名称。变量留空时连构建也会跳过。入口仅接受 `workflow_dispatch`。
 
@@ -148,7 +147,7 @@ PENDING_ACTIONS_SHA 是显式本地草稿标记。消费方交付前，必须替
 | `always` | 已提供 | 标签对应已发布的稳定 GitHub Release，且指向 `expected-sha`；不要求是最新版本。 |
 | `always` | 未提供 | 不查询 Release，部署 `expected-sha` 对应的产物，例如从 `main` 独立部署纯文档站点。 |
 
-带标签时，草稿和预发布直接跳过，不查询最新 Release。必需的查询失败或标签与 SHA 不匹配时，任务失败，不按跳过处理。恢复文档还需操作者确认 npm 已发布，见[发布与恢复](releasing.zh-CN.md)。
+带标签时，草稿和预发布直接跳过，不查询最新 Release。必需的查询失败或标签与 SHA 不匹配时，任务失败，不按跳过处理。
 
 ## 上游参考
 

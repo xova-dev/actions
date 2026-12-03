@@ -55,7 +55,7 @@ test('CI runs code/docs checks in parallel and verifies both outputs and the dow
   const verify = ci.jobs.verify
   assert.deepEqual(verify.needs, ['code', 'docs'])
   assert.equal(verify.if, undefined, 'Failed or skipped producers must not reach verification')
-  assert.equal(verify.steps.find(step => step.uses?.startsWith('actions/download-artifact@')).with.name, action('docs-build').inputs['artifact-name'].default)
+  assert.equal(verify.steps.find(step => step.uses?.startsWith('actions/download-artifact@')).with['artifact-ids'], e('needs.docs.outputs.artifact-id'))
   assert.deepEqual(verify.steps.at(-1).env, {
     CODE_SOURCE_SHA: e('needs.code.outputs.source-sha'), CODE_CHANGED: e('needs.code.outputs.code-changed'),
     DOCS_SOURCE_SHA: e('needs.docs.outputs.source-sha'), ARTIFACT_DIRECTORY: e('steps.download.outputs.download-path'),

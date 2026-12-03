@@ -18,14 +18,17 @@ on:
         type: boolean
         default: false
       artifact-name:
-        description: Documentation artifact name; used only for kind=docs.
+        description: Optional site-specific name for a docs artifact selected by name.
         type: string
-        default: documentation
+        default: ''
       retention-days:
         description: Documentation artifact retention; used only for kind=docs.
         type: number
         default: 7
     outputs:
+      artifact-id:
+        description: Uploaded artifact ID after a successful docs check.
+        value: ${{ jobs.check.outputs.artifact-id }}
       source-sha:
         description: Exact source after checks and final source validation.
         value: ${{ jobs.check.outputs.source-sha }}
@@ -39,6 +42,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
+      artifact-id: ${{ steps.checked.outputs.source-sha != '' && inputs.kind == 'docs' && steps.docs.outputs.artifact-id || '' }}
       source-sha: ${{ steps.checked.outputs.source-sha }}
       code-changed: ${{ steps.checked.outputs.source-sha != '' && steps.config.outputs.code-changed || '' }}
     steps:
@@ -81,7 +85,8 @@ jobs:
         env:
           COMMAND: ${{ steps.config.outputs.code-changed == 'true' && fromJSON(steps.config.outputs.config).code.check-command || fromJSON(steps.config.outputs.config).code.docs-only-command }}
         run: bash -e -o pipefail -c "$COMMAND"
-      - name: Check and build documentation
+      - id: docs
+        name: Check and build documentation
         if: inputs.kind == 'docs'
         uses: $/actions/docs-build
         with:

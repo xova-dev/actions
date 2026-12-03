@@ -43,7 +43,7 @@ Start with [project configuration and runtime inputs](project-workflows.md); tha
 1. Install the consumer's locked release-it 21.1.3, with Node ^22.22.2, ^24.15.0 or >=26.0.0, and npm 11.5.1+. Node 24 is the reference setup. Supply Bash/tar; select pnpm explicitly for catalog/workspace expansion. Lifecycle scripts are disabled during packing/publication; tests consume TARBALL. See the [candidate contract](architecture.md#public-actions).
 2. Configure npm Trusted Publishing for the consumer owner/repository, caller workflow filename (for example publish.yml), and npm.environment-name (default npm-publish; examples public-npm/widget-npm). npm authenticates the caller, not the toolkit filename. Allow direct publish, not stage publish or long-lived tokens. Public provenance requires matching public package.json repository metadata, including case; local origin is insufficient. See [Trusted Publishing](https://docs.npmjs.com/trusted-publishers/) and [provenance](https://docs.npmjs.com/generating-provenance-statements/).
 3. Configure Pages settings and production environments separately. Cloudflare needs a tracked static Wrangler configuration and explicit CLOUDFLARE_API_TOKEN/CLOUDFLARE_ACCOUNT_ID. Shared workflows read environments/locks from configuration; direct composite jobs set their own gates. Keep credentials separate from checks.
-4. On first use, verify the hosted run, registry version/dist-tag and deployed site separately. Local tests do not establish OIDC or provider acceptance. Recovery rebuilds from confirmed source in a new run; artifacts are not relabelled or fetched across runs.
+4. On first use, verify the hosted run, registry version/dist-tag and deployed site separately. Local tests do not establish OIDC or provider acceptance.
 
 ## Independent examples
 
@@ -74,9 +74,9 @@ consumer application or real Cloudflare deployment.
 
 ## Matrix
 
-The blueprint includes xova.json; place it at .github/xova.json and the YAML files under .github/workflows in the consumer. CI runs code/docs in parallel on one SHA and reads that configuration with publication/recovery; no standalone docs.yml is needed. Product matrices stay in checks.yml; the publisher builds after those exact-source checks rather than repeating lint/types/examples. setup.cache selects only pnpm and documentation inherits it, so pnpm-only quality checks cannot seed an empty npm cache. Product-specific npm/Electron caches remain in checks.yml. Product acceptance steps set TMPDIR/TEMP/TMP to runner.temp so isolated consumers use the checkout volume and cached pnpm store on Windows; they still install and verify fresh consumers.
+The blueprint includes xova.json; place it at .github/xova.json and the YAML files under .github/workflows in the consumer. CI runs code/docs in parallel on one SHA and reads that configuration with publication; no standalone docs.yml is needed. Product matrices stay in checks.yml; the publisher builds after those exact-source checks rather than repeating lint/types/examples. setup.cache selects only pnpm and documentation inherits it, so pnpm-only quality checks cannot seed an empty npm cache. Product-specific npm/Electron caches remain in checks.yml. Product acceptance steps set TMPDIR/TEMP/TMP to runner.temp so isolated consumers use the checkout volume and cached pnpm store on Windows; they still install and verify fresh consumers.
 
-The example uses one consumer-owned checks.yml for CI and publication. It preserves six OS/Node compatibility jobs and three Electron jobs on the exact native candidate. The publish entry waits for that product workflow, then calls release.yml; docs-recover is one shared recovery call. Keep the existing github-pages environment and concurrency group in configuration. Documentation checks, release and recovery use the same check(kind=docs) implementation.
+The example uses one consumer-owned checks.yml for CI and publication. It preserves six OS/Node compatibility jobs and three Electron jobs on the exact native candidate. The publish entry waits for that product workflow, then calls release.yml. Keep the existing github-pages environment and concurrency group in configuration. Documentation checks and release use the same check(kind=docs) implementation.
 
 Product package tests consume TARBALL for the final published file. Their fallback local packing remains available. Generic source, release-it, tarball and deployment regressions live in this toolkit; Matrix only tests its product matrix and workflow wiring.
 
@@ -86,7 +86,7 @@ Uncommitted orchestration cannot be referenced through an older verified toolkit
 
 ## RSP
 
-Copy examples/rsp/xova.json to .github/xova.json and its CI/Publish/recovery entries to .github/workflows. CI runs code/docs in parallel. Publish reuses complete CI for the tagged SHA or runs full checks before passing that SHA to release.yml. A reduced docs-only run never satisfies the release gate.
+Copy examples/rsp/xova.json to .github/xova.json and its CI and Publish entries to .github/workflows. CI runs code/docs in parallel. Publish reuses complete CI for the tagged SHA or runs full checks before passing that SHA to release.yml. A reduced docs-only run never satisfies the release gate.
 
 The code command explicitly installs the locked uv environment and runs `RSP_INSTALL_ALLOW_NETWORK=1 pnpm release:check` for offline Skill schemas and product checks. setup.cache selects pnpm/npm/uv downloads; docs.cache selects only pnpm. Installed-package tests honor the selected npm cache through NPM_CONFIG_CACHE, retaining .cache/rsp-package-install when no explicit cache is supplied. Network permission permits filling a cold download cache; it does not skip installed-package checks or authorize models, publication or deployment.
 

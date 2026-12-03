@@ -36,7 +36,7 @@ outputs:
     description: SHA-256 of the exact verified and published tarball.
     value: ${{ steps.publish.outputs.tarball-sha256 }}
   publication-artifact:
-    description: Same-run artifact containing publication-result.json for npm recovery evidence.
+    description: Same-run artifact containing publication-result.json for the confirmed npm publication.
     value: ${{ steps.publish.outputs.publication-artifact }}
 runs:
   using: composite

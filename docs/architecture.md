@@ -4,7 +4,7 @@ English | [简体中文](architecture.zh-CN.md)
 
 ## Scope and ownership
 
-[Project workflows](project-workflows.md) provide one configuration contract and shared setup for code/docs checks, release and recovery. Valibot owns definitions/defaults/task rules in config/project.mjs; the JSON Schema and runtime bundle are generated from it. Consumers install no validator dependencies.
+[Project workflows](project-workflows.md) provide one configuration contract and shared setup for code/docs checks, release and deployment. Valibot owns definitions/defaults/task rules in config/project.mjs; the JSON Schema and runtime bundle are generated from it. Consumers install no validator dependencies.
 
 Supported capabilities are public npm Trusted Publishing and static documentation
 with Pages/Cloudflare adapters. A single package in a subdirectory with an explicit
@@ -22,7 +22,7 @@ configure maintainers only.
 | --- | --- |
 | Consumer job | Events, checkout, tools, dependencies, checks, environments, permissions, concurrency, required upstream jobs and deployment eligibility. |
 | Composite action | Operation ordering, source validation, native packing/publication or artifact validation/provider invocation. |
-| Reusable workflow | Standard release/recovery orchestration and composable Ubuntu recipes; product checks and policy choices remain caller-owned. |
+| Reusable workflow | Standard release and deployment orchestration and composable Ubuntu recipes; product checks and policy choices remain caller-owned. |
 | release-it presets | The consumer preset stops at tag push; the isolated CI preset publishes the checked tarball. A separate CI job announces the tagged changelog. |
 | lib/ | Internal implementation of shared invariants, not public entry points. |
 
@@ -39,10 +39,9 @@ Each action.yml owns the authoritative input/output descriptions.
 | [check-source](../actions/check-source/action.yml) | Requires expected-sha; verifies HEAD and clean tracked files/index without reading configuration, then returns source-sha. |
 | [checked-ci](../actions/checked-ci/action.yml) | Requires expected-sha; workflow-file defaults to .github/workflows/ci.yml, config-file to .github/xova.json and wait-seconds to 1800. Returns source-sha/run-id only for reusable complete CI at the exact SHA; empty source outputs require complete fallback. Fatal input errors emit input-error=true and fail, blocking fallback and publication. |
 | [npm-publish](../actions/npm-publish/action.yml) | Requires release-tag and verify-command; optional expected-sha, tag-prefix (v), working-directory (.), npm-tag (auto), package-manager (npm) and package-verify-command. Returns source-sha/version, tarball-sha256 and publication-artifact after publication. |
-| [docs-build](../actions/docs-build/action.yml) | Requires expected-sha, check-command, build-command, site-directory; optional working-directory (.), artifact-name (documentation), retention-days (7). Uploads an artifact and returns source-sha. |
-| [docs-pages](../actions/docs-pages/action.yml) | Requires expected-sha; optional artifact-name (documentation). Validates then deploys, returning page-url. Does not need checkout or npm dependencies. |
-| [docs-cloudflare](../actions/docs-cloudflare/action.yml) | Requires expected-sha, api-token and account-id. Optional artifact-name, working-directory and wrangler-config. The caller checks out the exact commit. The adapter validates the artifact and runs the pinned Wrangler Action in a temporary directory. `target` defaults to `production`. `target: preview` requires `preview-worker` and returns `preview-url`. |
-| [release-source](../actions/release-source/action.yml) | Early native tag/SHA and provider/policy validation; recovery requires a confirmed expected-sha. Does not replace final package verification. |
+| [docs-build](../actions/docs-build/action.yml) | Requires expected-sha, check-command, build-command, site-directory; optional working-directory (.), artifact-name (defaults to `documentation-<check_run_id>`), retention-days (7). Returns `source-sha` and the upload’s `artifact-id`. |
+| [docs-pages](../actions/docs-pages/action.yml) | Requires expected-sha and either `artifact-id` or a site-specific `artifact-name`. Validates then deploys, returning page-url. Does not need checkout or npm dependencies. |
+| [docs-cloudflare](../actions/docs-cloudflare/action.yml) | Requires expected-sha, api-token and account-id. Select one artifact by `artifact-id` or `artifact-name`. Optional working-directory and wrangler-config. The caller checks out the exact commit. The adapter validates the artifact and runs the pinned Wrangler Action in a temporary directory. `target` defaults to `production`. `target: preview` requires `preview-worker` and returns `preview-url`. |
 | [latest-release](../actions/latest-release/action.yml) | Requires release-tag and expected-sha. `latest-only=false` accepts an already published stable Release; the default additionally requires it to be latest. API errors/source mismatches fail. |
 
 Operation composites install no project tools/dependencies; setup is the explicit installation action. Supply Node 24 and Bash; npm
@@ -104,7 +103,7 @@ create a separate npm registry version.
 
 ## Reusable workflows and policy
 
-[Project workflows](project-workflows.md) define configuration, stage ordering, permissions and policy. The [GitHub Release action](../actions/github-release/action.yml) validates the tagged notes before npm and announces them in a separate job after publication. Documentation recovery cannot invoke the npm publisher. check(kind=docs) remains the shared documentation check/build path.
+[Project workflows](project-workflows.md) define configuration, stage ordering, permissions and policy. The [GitHub Release action](../actions/github-release/action.yml) validates the tagged notes before npm and announces them in a separate job after publication. check(kind=docs) remains the shared documentation check/build path.
 
 Internal same-commit $/actions/... and nested workflow references follow the pinned toolkit repository/commit on GitHub.com; GHES is outside this workflow contract. Tests validate same-commit action references and inputs because actionlint 1.7.12 reports them as missing a ref. The preview workflow also filters the diagnostic for the newer `concurrency.queue` key. Its regression test checks the deployment group and queue setting.
 

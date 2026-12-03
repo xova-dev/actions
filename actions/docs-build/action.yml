@@ -20,12 +20,14 @@ inputs:
     description: Project directory in the checkout.
     default: '.'
   artifact-name:
-    description: Unique artifact name within the run.
-    default: documentation
+    description: Optional stable name for a site selected by name. Defaults to a name unique to this build job.
   retention-days:
     description: Artifact retention within repository limits.
     default: '7'
 outputs:
+  artifact-id:
+    description: ID of the uploaded documentation artifact.
+    value: ${{ steps.upload.outputs.artifact-id }}
   source-sha:
     description: Exact source commit of the artifact.
     value: ${{ steps.bundle.outputs.source-sha }}
@@ -60,9 +62,10 @@ runs:
         SITE_DIRECTORY: ${{ inputs.site-directory }}
         SITE_ID: ${{ inputs.site-id }}
       run: node "$XOVA_ACTION_PATH/../../lib/cli.mjs" docs-bundle
-    - uses: actions/upload-artifact@v6
+    - id: upload
+      uses: actions/upload-artifact@v6
       with:
-        name: ${{ inputs.artifact-name }}
+        name: ${{ inputs.artifact-name || format('documentation-{0}', job.check_run_id) }}
         path: ${{ steps.bundle.outputs.artifact-directory }}
         include-hidden-files: true
         if-no-files-found: error

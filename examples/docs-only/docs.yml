@@ -20,3 +20,4 @@ jobs:
       id-token: write
     with:
       expected-sha: ${{ needs.build.outputs.source-sha }}
+      artifact-id: ${{ needs.build.outputs.artifact-id }}

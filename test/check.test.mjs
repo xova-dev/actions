@@ -14,21 +14,23 @@ function configured(t, mutate = () => {}) {
   return project
 }
 
-test('release, recovery and standalone documentation use one config-driven build with explicit artifact settings', t => {
-  for (const name of ['release', 'docs-recover']) {
-    const call = workflow(name).jobs.documentation
-    assert.equal(call.uses, './.github/workflows/check.yml')
-    assert.equal(call.with.kind, 'docs')
-    for (const key of ['config-file', 'artifact-name', 'retention-days']) assert.match(call.with[key], new RegExp('inputs.' + key))
-  }
+test('release and standalone documentation use one config-driven build with explicit artifact settings', t => {
+  const call = workflow('release').jobs.documentation
+  assert.equal(call.uses, './.github/workflows/check.yml')
+  assert.equal(call.with.kind, 'docs')
+  for (const key of ['config-file', 'artifact-name', 'retention-days']) assert.match(call.with[key], new RegExp('inputs.' + key))
   const project = configured(t)
   const uploads = []
   const built = check(project, { kind: 'docs', 'artifact-name': 'docs-api', 'retention-days': 3 }, (uses, inputs) => {
-    if (uses.startsWith('actions/upload-artifact@')) uploads.push(inputs)
+    if (uses.startsWith('actions/upload-artifact@')) {
+      uploads.push(inputs)
+      return { 'artifact-id': '749' }
+    }
     return {}
   })
   assert.equal(built.status, 0, built.logs)
   assert.equal(built.outputs['source-sha'], project.git('rev-parse', 'HEAD'))
+  assert.equal(built.outputs['artifact-id'], '749')
   assert.equal(uploads.length, 1)
   assert.equal(uploads[0].name, 'docs-api')
   assert.equal(uploads[0]['retention-days'], '3')
@@ -116,9 +118,9 @@ test('standard workflows expose only configuration and runtime selectors', () =>
   const contracts = {
     check: ['kind', 'config-file', 'source-sha', 'detect-changes', 'artifact-name', 'retention-days'],
     release: ['config-file', 'release-tag', 'expected-sha', 'artifact-name', 'retention-days'],
-    'docs-recover': ['config-file', 'release-tag', 'published-sha', 'artifact-name', 'retention-days'],
-    'docs-deploy': ['config-file', 'expected-sha', 'release-tag', 'artifact-name'],
-    'docs-preview': ['config-file', 'source-sha', 'checked-artifact'],
+    'ci-lookup': ['config-file', 'workflow-file', 'wait-seconds'],
+    'docs-deploy': ['config-file', 'expected-sha', 'release-tag', 'artifact-id', 'artifact-name'],
+    'docs-preview': ['config-file', 'source-sha', 'artifact-id', 'artifact-name'],
   }
   for (const [name, keys] of Object.entries(contracts)) {
     assert.deepEqual(Object.keys(workflow(name).on.workflow_call.inputs), keys)
@@ -130,9 +132,7 @@ test('standard workflows expose only configuration and runtime selectors', () =>
   assert.deepEqual(workflow('release').jobs.announce.permissions, { contents: 'write' })
   assert.match(publish.environment, /config\).npm.environment-name/)
   assert.equal(publish.concurrency['cancel-in-progress'], false)
-  for (const name of ['release', 'docs-recover']) {
-    for (const id of ['source', 'documentation']) assert.deepEqual(workflow(name).jobs[id].permissions, { contents: 'read' })
-  }
+  for (const id of ['source', 'documentation']) assert.deepEqual(workflow('release').jobs[id].permissions, { contents: 'read' })
 })
 
 test('the shared check job applies setup caches to code and the documentation replacement to docs', t => {

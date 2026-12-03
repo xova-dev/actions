@@ -6,7 +6,7 @@
 
 当前尚未发布稳定接口，所有 `@v1` 都是占位引用。需要未提交接口的本地消费草稿使用 PENDING_ACTIONS_SHA；工具库交付且远端 CI 通过后，再固定到对应完整 SHA。代码和文档 CI 不代表 npm OIDC、发布或部署已经验收。
 
-优先使用[项目工作流](docs/project-workflows.zh-CN.md)：一份声明式配置覆盖代码检查、文档检查、发布与恢复。产品矩阵和事件策略留在消费方，setup 和通用校验留在本仓库；自定义任务直接组合[操作 actions](docs/architecture.zh-CN.md#公共-actions)。
+优先使用[项目工作流](docs/project-workflows.zh-CN.md)：一份声明式配置覆盖普通 CI、手动文档预览、纯文档部署和 tag 发布。产品矩阵和事件策略留在消费方，setup 和通用校验留在本仓库；自定义任务直接组合[操作 actions](docs/architecture.zh-CN.md#公共-actions)。
 
 普通 CI 并行运行 `code` 和 `docs`。可选的[依赖缓存](docs/project-workflows.zh-CN.md#依赖缓存)只加速安装，不替代检查。npm 发布成功后保存[发布结果](docs/publication-results.zh-CN.md)。
 
@@ -44,7 +44,7 @@
 pnpm exec release-it 0.4.0 --ci --dry-run
 ```
 
-确认正式发布时才去掉 `--dry-run`：release-it 更新版本和 changelog、提交、打标签并推送。标签推送触发 CI：校验提交、发布 npm，再用标签中的 changelog 创建 GitHub Release；稳定版随后部署文档。详见[发布与恢复](docs/releasing.zh-CN.md)。
+确认正式发布时才去掉 `--dry-run`：release-it 更新版本和 changelog、提交、打标签并推送。标签推送触发 CI：校验提交、发布 npm，再用标签中的 changelog 创建 GitHub Release；稳定版随后部署文档。详见[发布](docs/releasing.zh-CN.md)。
 
 ## 开发
 

@@ -23,7 +23,7 @@
 1. 消费方锁定 release-it 21.1.3，使用 Node ^22.22.2、^24.15.0 或 >=26.0.0，以及 npm 11.5.1+，参考环境为 Node 24。提供 Bash/tar，catalog/workspace 展开显式选择 pnpm。打包/发布关闭生命周期脚本，测试消费 TARBALL，见[候选契约](architecture.zh-CN.md#公共-actions)。
 2. npm Trusted Publishing 配置实际消费方 owner/repository、调用工作流文件名（如 publish.yml）和 npm.environment-name（默认 npm-publish，样例 public-npm/widget-npm）。npm 认证调用方，不是工具库文件名。允许直接 publish，不使用 stage publish 或长期 token。公开 provenance 要求 package.json 公共 repository 元数据匹配，包含大小写；本地 origin 不足以替代。见 [Trusted Publishing](https://docs.npmjs.com/trusted-publishers/) 和 [provenance](https://docs.npmjs.com/generating-provenance-statements/)。
 3. 单独配置 Pages 设置和生产环境。Cloudflare 使用受 Git 跟踪的静态 Wrangler 配置，以及显式 CLOUDFLARE_API_TOKEN/CLOUDFLARE_ACCOUNT_ID。共享工作流从配置读取环境/锁，直接 composite 任务自行设置门禁；检查不接触生产凭证。
-4. 首次使用后分别验收托管运行、registry 版本/dist-tag 和站点。本地测试不证明 OIDC 或平台验收。恢复在新运行中从已确认来源重建，不重标产物或跨运行取回。
+4. 首次使用后分别验收托管运行、registry 版本/dist-tag 和站点。本地测试不证明 OIDC 或平台验收。
 
 ## 独立样例
 
@@ -31,13 +31,13 @@
 
 npm-package 与 subpackage 提供 package-lock.json，不依赖 mise/pnpm。将各样例源码树（包含隐藏 .github 配置）复制到消费仓库根目录，把工作流放入 .github/workflows/。包名与仓库 example/project 仅作示例：发布前替换为自己拥有的包，将 repository.url 改为消费项目的实际 GitHub 仓库，并配置 Trusted Publishing。使用子目录样例时，repository.directory 须与 packages/widget 的实际路径一致。子目录样例按明确标签发布单个包，不自动规划 workspace 发布；消费方使用共享 [release-it 配置](release-it.zh-CN.md)及原生 CLI/hooks，也可为单包配置命名空间标签。npm 样例还在发布前安装并检查同一 tarball；通用 pnpm fixture 验证 catalog/workspace 版本展开。
 
-docs-only 提供不需要 package.json 的最小构建器，并包含 .well-known 文件，演示隐藏内容传递到 Pages 上传入口。multi-site 是工作流蓝图，不是完整应用：需提供名为 handbook/api 的 npm workspace、匹配的脚本与输出路径，以及各站点的 wrangler.jsonc。本地测试覆盖双产物与恢复路径，不验证缺省的消费应用或真实 Cloudflare 部署。
+docs-only 提供不需要 package.json 的最小构建器，并包含 .well-known 文件，演示隐藏内容传递到 Pages 上传入口。multi-site 是工作流蓝图，不是完整应用：需提供名为 handbook/api 的 npm workspace、匹配的脚本与输出路径，以及各站点的 wrangler.jsonc。本地测试覆盖双站点产物的构建与部署，不验证缺省的消费应用或真实 Cloudflare 部署。
 
 ## Matrix
 
-样例包含 xova.json，消费方将其放到 .github/xova.json，将 YAML 放入 .github/workflows。CI 在同一 SHA 上并行运行 code、docs，与发布和恢复读取同一配置，不再需要独立 docs.yml。产品矩阵保留在 checks.yml；发布器在精确来源检查通过后构建，不再重复 lint、类型和示例检查。setup.cache 仅选择 pnpm，文档直接继承，避免只跑 pnpm 的质量检查先写入空的 npm 缓存；checks.yml 保留产品专属 npm/Electron 缓存。产品验收步骤将 TMPDIR/TEMP/TMP 设为 runner.temp，让 Windows 隔离消费项目使用检出所在卷和已缓存的 pnpm store；仍重新安装并验证消费项目。
+样例包含 xova.json，消费方将其放到 .github/xova.json，将 YAML 放入 .github/workflows。CI 在同一 SHA 上并行运行 code、docs，与发布读取同一配置，不再需要独立 docs.yml。产品矩阵保留在 checks.yml；发布器在精确来源检查通过后构建，不再重复 lint、类型和示例检查。setup.cache 仅选择 pnpm，文档直接继承，避免只跑 pnpm 的质量检查先写入空的 npm 缓存；checks.yml 保留产品专属 npm/Electron 缓存。产品验收步骤将 TMPDIR/TEMP/TMP 设为 runner.temp，让 Windows 隔离消费项目使用检出所在卷和已缓存的 pnpm store；仍重新安装并验证消费项目。
 
-样例用消费方自己的 checks.yml 同时服务 CI 和发布，保留精确原生候选上的六个 OS/Node 兼容性任务与三个 Electron 任务。发布入口等待产品检查，再调用 release.yml；docs-recover 只保留一次共享恢复调用。配置中沿用 github-pages 环境与并发锁，文档检查、发布和恢复共用 check(kind=docs)。
+样例用消费方自己的 checks.yml 同时服务 CI 和发布，保留精确原生候选上的六个 OS/Node 兼容性任务与三个 Electron 任务。发布入口等待产品检查，再调用 release.yml。配置中沿用 github-pages 环境与并发锁，文档检查和发布共用 check(kind=docs)。
 
 产品包测试通过 TARBALL 消费最终发布文件，同时保留本地自行打包的入口。通用来源、release-it、tarball 与部署回归归本工具库维护，Matrix 仅检查产品矩阵和工作流接线。
 
@@ -47,7 +47,7 @@ Matrix 样例仅在 Electron 任务中将根安装过滤到 `@xova/matrix`，保
 
 ## RSP
 
-将 examples/rsp/xova.json 放到 .github/xova.json，将 CI/Publish/恢复入口放入 .github/workflows。CI 并行运行 code、docs。Publish 优先复用标签 SHA 的完整 CI，否则执行完整检查，再将已检查 SHA 传给 release.yml；纯文档精简运行不满足发布门禁。
+将 examples/rsp/xova.json 放到 .github/xova.json，将 CI、Publish 入口放入 .github/workflows。CI 并行运行 code、docs。Publish 优先复用标签 SHA 的完整 CI，否则执行完整检查，再将已检查 SHA 传给 release.yml；纯文档精简运行不满足发布门禁。
 
 代码命令显式安装锁定的 uv 环境，并通过 `RSP_INSTALL_ALLOW_NETWORK=1 pnpm release:check` 执行离线 Skill schema 和产品检查。setup.cache 选择 pnpm/npm/uv 下载缓存，docs.cache 只选择 pnpm。安装包测试通过 NPM_CONFIG_CACHE 接受选定 npm 缓存，未显式指定时保留 .cache/rsp-package-install。网络许可只允许填充冷下载缓存，不跳过安装包检查，也不授权模型执行、发布或部署。
 

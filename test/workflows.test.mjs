@@ -197,9 +197,23 @@ test('artifact directory allocation failures stop before provider download', t =
   project.write('not-a-directory', 'keep')
   for (const name of ['docs-pages', 'docs-cloudflare']) {
     project.write('step-output', '')
-    const result = runStep(actionStep(name, 'directory').run, project.cwd, { RUNNER_TEMP: join(project.cwd, 'not-a-directory') })
+    const result = runStep(actionStep(name, 'directory').run, project.cwd, {
+      XOVA_ACTION_PATH: join(root, 'actions', name), ARTIFACT_ID: '123', RUNNER_TEMP: join(project.cwd, 'not-a-directory'),
+    })
+    assert.match(output(result), /EEXIST|ENOTDIR/)
     assert.notEqual(result.status, 0, output(result))
     assert.equal(readFileSync(join(project.cwd, 'step-output'), 'utf8'), '')
+  }
+})
+
+test('documentation adapters reject missing, ambiguous and malformed selectors before download', t => {
+  const project = fixture(t)
+  for (const name of ['docs-pages', 'docs-cloudflare']) {
+    for (const inputs of [{}, { 'artifact-id': '42', 'artifact-name': 'api' }, { 'artifact-id': '1,2' }, { 'artifact-id': '1x' }]) {
+      const result = composite(name, project.cwd, inputs, {}, () => assert.fail('Invalid selector reached download'))
+      assert.notEqual(result.status, 0)
+      assert.match(result.logs, /Supply one documentation artifact/)
+    }
   }
 })
 

@@ -44,11 +44,11 @@ test('missing settings receive the complete defaults while empty strings and nul
 test('each task requires only the commands and delivery settings it consumes', () => {
   for (const [input, accepted] of [
     [{ schemaVersion: 1, code: { 'check-command': 'npm test' }, npm: {}, docs: { provider: 'pages' } }, ['code', 'deploy']],
-    [{ schemaVersion: 1, code: {}, npm: {}, docs: sampleConfig().docs }, ['docs', 'recovery', 'deploy']],
+    [{ schemaVersion: 1, code: {}, npm: {}, docs: sampleConfig().docs }, ['docs', 'deploy']],
     [{ schemaVersion: 1, code: { 'check-command': 'npm test' }, docs: { provider: 'cloudflare', 'site-directory': 'site' } }, ['code', 'deploy']],
     [{ schemaVersion: 1, code: {}, npm: { 'verify-command': 'npm run build' } }, ['release']],
     [{ schemaVersion: 1, code: {}, npm: {}, docs: { ...sampleConfig().docs, provider: 'none' } }, ['docs']],
-    [{ schemaVersion: 1, code: {}, npm: { 'verify-command': 'npm run build' }, docs: sampleConfig().docs }, ['docs', 'release', 'recovery', 'deploy']],
+    [{ schemaVersion: 1, code: {}, npm: { 'verify-command': 'npm run build' }, docs: sampleConfig().docs }, ['docs', 'release', 'deploy']],
   ]) {
     for (const task of tasks) {
       if (accepted.includes(task)) assert.doesNotThrow(() => parseProjectConfig(clone(input), task), task)
@@ -56,8 +56,8 @@ test('each task requires only the commands and delivery settings it consumes', (
     }
   }
   for (const [section, key, accepted] of [
-    ['code', 'check-command', ['docs', 'release', 'recovery', 'deploy']],
-    ['npm', 'verify-command', ['code', 'docs', 'recovery', 'deploy']],
+    ['code', 'check-command', ['docs', 'release', 'deploy']],
+    ['npm', 'verify-command', ['code', 'docs', 'deploy']],
     ['docs', 'check-command', ['code', 'deploy']],
     ['docs', 'build-command', ['code', 'deploy']],
     ['docs', 'site-directory', ['code', 'deploy']],
@@ -121,7 +121,7 @@ test('the actual npm/docs and Matrix example configurations remain usable in the
   const docs = JSON.parse(readFileSync(join(root, 'examples/project/xova.json'), 'utf8'))
   for (const task of ['code', 'docs']) assert.doesNotThrow(() => parseProjectConfig(clone(docs), task))
   const matrix = JSON.parse(readFileSync(join(root, 'examples/matrix/xova.json'), 'utf8'))
-  for (const task of ['code', 'docs', 'release', 'recovery', 'deploy']) {
+  for (const task of ['code', 'docs', 'release', 'deploy']) {
     const result = parseProjectConfig(clone(matrix), task)
     assert.equal(result.setup.toolchain, 'mise')
     assert.equal(result.npm['package-manager'], 'pnpm')

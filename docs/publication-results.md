@@ -10,16 +10,9 @@ The JSON uses schemaVersion=1 and status=published. It records repository, packa
 
 The public npm-publish action and release.yml expose source-sha, version, tarball-sha256 and publication-artifact. The last output is the artifact name, not a local file path. Its safe name includes a bounded package label and a package/version fingerprint, so scoped packages and separate package identities do not collide. The artifact contains only publication-result.json; it does not upload the tarball, npm configuration, tokens or the process environment. Retention follows repository defaults.
 
-## Documentation recovery
+## Confirm publication
 
-For a missing GitHub Release, see [announcement failure](releasing.md#failure-recovery). Do not rerun npm to recreate a receipt.
-
-1. Open the npm publication job's summary, even if the overall release workflow failed. If needed, download its publication-artifact and read publication-result.json.
-2. Confirm native npm publication from the job logs and provenance; a reporting or upload failure can make the npm job itself fail after publication. Check repository, packageName, version, runId/runAttempt and the recorded source. This JSON is a diagnostic record from that job, not an independent registry attestation or proof that documentation deployed.
-3. In the consumer's documentation recovery entry, use releaseTag as both the workflow ref and release-tag input, and sourceSha as published-sha. The selected tag must contain that entry.
-4. Recovery requires a stable version tag and a published non-draft stable GitHub Release at the same SHA, even under `always`. `latest-stable` additionally requires the latest Release. Recovery rebuilds the source and never republishes npm.
-
-Matrix's Recover documentation entry already takes these release-tag/published-sha fields; no project-specific recovery script or new shared-workflow input is needed.
+Inspect the npm job summary and `publication-result.json` even when the overall run failed. Match the repository, package, version and source SHA against npm logs, registry and provenance. For failed announcements or deployments, see [failed jobs](releasing.md#failure-recovery).
 
 ## Failure boundaries
 

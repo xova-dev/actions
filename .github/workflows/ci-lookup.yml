@@ -1,0 +1,51 @@
+name: Look up complete CI for the native commit
+on:
+  workflow_call:
+    inputs:
+      config-file:
+        type: string
+        default: .github/xova.json
+      workflow-file:
+        type: string
+        default: .github/workflows/ci.yml
+      wait-seconds:
+        type: number
+        default: 1800
+    outputs:
+      source-sha:
+        description: Exact native SHA with complete CI. An empty result requires full product checks.
+        value: ${{ jobs.lookup.outputs.source-sha }}
+permissions:
+  contents: read
+  actions: read
+jobs:
+  lookup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    continue-on-error: true
+    outputs:
+      source-sha: ${{ job.status == 'success' && steps.ci.outcome == 'success' && steps.ci.outputs.source-sha || '' }}
+      input-error: ${{ steps.ci.outputs.input-error }}
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - id: ci
+        uses: $/actions/checked-ci
+        with:
+          expected-sha: ${{ github.sha }}
+          config-file: ${{ inputs.config-file }}
+          workflow-file: ${{ inputs.workflow-file }}
+          wait-seconds: ${{ inputs.wait-seconds }}
+  reject:
+    needs: lookup
+    if: ${{ !cancelled() && (needs.lookup.outputs.input-error == 'true' || needs.lookup.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Block publication after an invalid or skipped CI lookup
+        run: |
+          echo '::error::CI lookup inputs were invalid or the lookup job was skipped.'
+          exit 1

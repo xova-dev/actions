@@ -8,7 +8,7 @@
 
 [CI](../.github/workflows/ci.yml) 包含四个任务：check 验证工具库，code 和 docs 并行调用实际的 [check 工作流](../.github/workflows/check.yml)，verify 等待两条路径成功后核对输出和下载的产物。前三个产出任务互相独立。两条可复用路径都选择 github.sha 和 examples/project/xova.json，均不安装项目依赖。
 
-代码路径复用已有 npm 示例的真实断言，要求导出的 answer 等于 42。文档路径通过 docs-build composite 检查、构建 examples/docs-only 中不需要 package.json 的构建器；发布与恢复也经 check(kind=docs) 使用该 composite。上传的 documentation 产物包含隐藏文件，默认保留七天。
+代码路径复用已有 npm 示例的真实断言，要求导出的 answer 等于 42。文档路径通过 docs-build composite 检查、构建 examples/docs-only 中不需要 package.json 的构建器；发布也经 check(kind=docs) 使用该 composite。上传的文档产物包含隐藏文件，默认保留七天。
 
 verify 任务执行 [test/verify-workflows.mjs](../test/verify-workflows.mjs)，不再内联验证代码。它要求两条 source-sha 输出都匹配原生 SHA，且 code-changed 为 true，确认完整代码检查已执行。通过 GitHub 下载产物后，校验仓库、来源和内容摘要，再检查预期 HTML 及 .well-known/security.txt 的完整字节。
 
@@ -22,9 +22,7 @@ verify 任务执行 [test/verify-workflows.mjs](../test/verify-workflows.mjs)，
 
 [复用回归](../test/checked-ci.test.mjs) 执行实际 check.yml 最终来源门禁，区分完整检查、纯文档精简检查和失败检查；仅替代 GitHub API/CLI 与等待时钟。覆盖精确 SHA、仓库/事件/工作流/配置匹配、任务分页、产品矩阵失败、最新运行失败、指定 attempt、并发 rerun、等待上限及查询错误回退。消费方门禁用例覆盖复用与完整回退两条成功路径，以及失败、取消、缺失输出或意外跳过均不能发布；实际 tarball 测试与同字节发布回归继续保留。
 
-回归执行实际查询 CLI，确认致命输入错误在失败前输出 input-error=true；另用失败的运行时及被超时终止的查询步骤模拟初始化和 job 超时边界。任务条件执行器仅注入实际 needs 依赖并模拟隐式 success()：移除 !cancelled() 或还原旧条件的反例必须失败。覆盖无输出/残留来源输出、完整回退成功及 SHA 匹配、回退失败/取消/跳过、错误 SHA、致命标记及整次工作流取消；查询失败和超时后的发布仍执行实际 tarball 成功/失败检查与同字节验证。
-
-状态报告测试执行实际 warning/error shell；基于声明的 job 级 continue-on-error 验证失败汇总：查询失败且完整回退/发布成功不能拖红工作流，致命输入报告失败、完整检查失败或 tarball 验证失败仍然失败。取消查询容错、吞掉致命报告的反例必须暴露相反结果。另测失败步骤即使 conclusion 被容错为 success，也不能导出复用 SHA；致命输入标记始终保留。此模型不模拟完整的 GitHub 调度器。
+共享查询工作流仅在输入非法或查询任务意外跳过时运行失败报告。回归执行实际查询 CLI，并模拟运行时失败和超时，验证空结果触发完整检查、失败步骤无法导出可复用 SHA、取消和致命错误阻止发布。
 
 本地 fixture 不证明 GitHub 实际任务/步骤元数据、失败 job 输出传递、超时调度、跨仓权限或等待行为已经托管验收，也不量化提速。首次接入的旧 CI 没有完整检查标记，会执行完整回退检查。
 
@@ -46,10 +44,10 @@ pnpm build 从同一源码生成运行时 bundle 和输入 JSON Schema。pnpm bu
 
 ## 各层验证范围
 
-本地检查任务回归执行实际 YAML 中的配置/setup/检查/构建步骤，替代托管检出、工具初始化及产物 API，覆盖产物名称/保留天数、隐藏文件、配置空值/缺失/错误、安装/检查失败、来源变化和成功输出门禁。图/契约测试要求发布与恢复共用该构建器并保留独立权限门禁，恢复回归递归检查嵌套工作流和 composite，拒绝注入发布器或提升来源/构建权限的反例。独立样例还验证受 Git 跟踪的 JSON，包括独立 main 站点显式选择 always 策略。
+本地检查任务回归执行实际 YAML 中的配置/setup/检查/构建步骤，替代托管检出、工具初始化及产物 API，覆盖产物名称/保留天数、隐藏文件、配置空值/缺失/错误、安装/检查失败、来源变化和成功输出门禁。发布测试检查共享文档构建器，并验证公告成功后的文档来源 SHA 交接。独立样例还验证受 Git 跟踪的 JSON，包括独立 main 站点显式选择 always 策略。
 
 检查任务每个 job 读取一次配置，独立执行来源门禁。回归拒绝安装后受跟踪文件、暂存区或 HEAD 变化，确保检查命令尚无机会将其还原；检查后到成功输出前的同类变化也会失败。文档上传后配置被修改，同样无法通过最终来源门禁。另有代码/文档用例接受其他任务未补齐的配置；配置契约样例仍在全部任务中拒绝未知字段和错误类型。
 
 隔离下载的来源门禁 fixture 仅包含 action 元数据、CLI 和 Git helper，必须在缺少配置读取器、运行时 bundle 及 npm 模块时完成来源校验，验证依赖已经分离，而不仅是不再重复读取 JSON。
 
-本地测试覆盖候选身份、同一 tarball 字节、原生 release-it/打包行为、发布结果报告、依赖/跳过规则和产物篡改。托管集成验证补充两条检查路径的真实 workflow_call 输出，以及文档构建的产物传输覆盖，不证明跨仓访问策略、受保护环境审批、真实 npm OIDC、发布/恢复的平台执行或站点验收。这些应在消费方分别确认，不能把工具库 CI 当作生产交付。
+本地测试覆盖候选身份、同一 tarball 字节、原生 release-it/打包行为、发布结果报告、依赖/跳过规则和产物篡改。托管集成验证补充两条检查路径的真实 workflow_call 输出，以及文档构建的产物传输覆盖，不证明跨仓访问策略、受保护环境审批、真实 npm OIDC、发布与部署的平台执行或站点验收。这些应在消费方分别确认，不能把工具库 CI 当作生产交付。

@@ -20,8 +20,9 @@ export function composite(name, cwd, supplied = {}, env = {}, external = () => (
     const files = [...new Set(patterns.flatMap(pattern => [...globSync(pattern, { cwd })]))].sort()
     return files.length ? createHash('sha256').update(Buffer.concat(files.map(file => readFileSync(join(cwd, file))))).digest('hex') : ''
   }
-  const evaluate = expression => Function('inputs', 'steps', 'runner', 'github', 'fromJSON', 'hashFiles', 'return (' + expression.replace(/'[^']*'|"[^"]*"|\.([\w-]+)/g, (match, key) => key ? '["' + key + '"]' : match) + ')')(inputs, context.steps, context.runner, context.github, JSON.parse, hashFiles)
-  const interpolate = value => String(value).replace(/\$\{\{\s*([^}]+?)\s*\}\}/g, (_, expression) => {
+  const format = (text, ...values) => text.replace(/\{(\d+)\}/g, (_, index) => values[index])
+  const evaluate = expression => Function('inputs', 'steps', 'runner', 'github', 'job', 'format', 'fromJSON', 'hashFiles', 'return (' + expression.replace(/'[^']*'|"[^"]*"|\.([\w-]+)/g, (match, key) => key ? '["' + key + '"]' : match) + ')')(inputs, context.steps, context.runner, context.github, { check_run_id: env.FIXTURE_CHECK_RUN_ID || 100 }, format, JSON.parse, hashFiles)
+  const interpolate = value => String(value).replace(/\$\{\{\s*([\s\S]+?)\s*\}\}/g, (_, expression) => {
     const result = evaluate(expression)
     assert.notEqual(result, undefined, 'Unresolved composite expression: ' + expression)
     return String(result)
@@ -35,6 +36,7 @@ export function composite(name, cwd, supplied = {}, env = {}, external = () => (
     let fields
     if (item.uses) {
       fields = external(item.uses, Object.fromEntries(Object.entries(item.with || {}).map(([key, value]) => [key, interpolate(value)])))
+      if (item.uses.startsWith('actions/upload-artifact@')) fields = { 'artifact-id': '123', ...fields }
     } else {
       const directory = resolve(cwd, interpolate(item['working-directory'] || '.'))
       const outputPath = join(temporary, 'output-' + name + '-' + index)

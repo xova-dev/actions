@@ -23,12 +23,8 @@ test('package examples publish only on matching tag pushes with separate deploym
       const provider = directory === 'matrix' ? 'pages' : 'cloudflare'
       const grants = provider === 'pages' ? { contents: 'read', pages: 'write', 'id-token': 'write' } : { contents: 'read' }
       const deployment = workflow('docs-deploy')
-      const recoveryCall = example(directory, 'docs-recover.yml').jobs.recover
-      const recoveryDeploy = workflow('docs-recover').jobs.deploy
-      for (const caller of [deploy.permissions, recoveryDeploy.permissions ?? recoveryCall.permissions]) {
-        assert.deepEqual(caller, grants)
-        assert.deepEqual(deployment.jobs[provider].permissions ?? deployment.permissions ?? caller, grants)
-      }
+      assert.deepEqual(deploy.permissions, grants)
+      assert.deepEqual(deployment.jobs[provider].permissions ?? deployment.permissions ?? deploy.permissions, grants)
     }
   }
 })
@@ -46,10 +42,6 @@ test('a downloaded toolkit verifies and publishes with bundled semver and no too
   }
   const candidate = runStep(actionStep('npm-publish', 'candidate').run, project.cwd, env)
   assert.equal(candidate.status, 0, output(candidate))
-  const source = runStep(actionStep('release-source', 'source').run, project.cwd, {
-    ...env, RELEASE_MODE: 'release', DOCS_PROVIDER: 'none', DEPLOYMENT_POLICY: 'latest-stable', EXPECTED_SHA: env.GITHUB_SHA,
-  })
-  assert.equal(source.status, 0, output(source))
   const result = runStep(actionStep('npm-publish', 'publish').run, project.cwd, {
     ...env, NPM_TAG: 'latest', EXPECTED_SHA: env.GITHUB_SHA, EXPECTED_VERSION: '0.2.0',
   })
@@ -122,7 +114,7 @@ test('a docs-only consumer builds and reaches Pages without package.json, npm pu
   })
   assert.equal(build.status, 0, build.logs)
   const called = []
-  const deploy = composite('docs-pages', project.cwd, { 'expected-sha': build.outputs['source-sha'] }, {}, (uses, inputs) => {
+  const deploy = composite('docs-pages', project.cwd, { 'expected-sha': build.outputs['source-sha'], 'artifact-id': build.outputs['artifact-id'] }, {}, (uses, inputs) => {
     called.push(uses)
     if (uses.startsWith('actions/download-artifact@')) return { 'download-path': artifact }
     if (uses.startsWith('actions/upload-pages-artifact@')) {
@@ -138,7 +130,7 @@ test('a docs-only consumer builds and reaches Pages without package.json, npm pu
   assert.equal(existsSync(join(project.cwd, 'package.json')), false)
   assert.equal('release-tag' in action('docs-pages').inputs, false)
   writeFileSync(join(artifact, 'site/index.html'), 'changed after upload')
-  const rejected = composite('docs-pages', project.cwd, { 'expected-sha': sha }, {}, uses => {
+  const rejected = composite('docs-pages', project.cwd, { 'expected-sha': sha, 'artifact-id': build.outputs['artifact-id'] }, {}, uses => {
     assert.match(uses, /^actions\/download-artifact@/, 'Invalid artifact reached Pages')
     return { 'download-path': artifact }
   })

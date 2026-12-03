@@ -12,7 +12,7 @@ Use PENDING_ACTIONS_SHA for local consumer drafts that need uncommitted interfac
 then pin the delivered toolkit's full SHA after its remote CI passes. Code/docs CI
 does not establish npm OIDC, publication or deployment acceptance.
 
-Start with [project workflows](docs/project-workflows.md): one declarative configuration for code checks, documentation checks, publication and recovery. Product matrices and event policy remain in consumers; setup and common checks stay here. Custom jobs compose [operation actions](docs/architecture.md#public-actions) directly.
+Start with [project workflows](docs/project-workflows.md): one declarative configuration for ordinary CI, manual documentation preview, independent site deployment and tag releases. Product matrices and event policy remain in consumers; setup and common checks stay here. Custom jobs compose [operation actions](docs/architecture.md#public-actions) directly.
 
 Ordinary CI runs `code` and `docs` in parallel. Optional [dependency caches](docs/project-workflows.md#dependency-caches) speed up installation; they never replace checks. Successful npm jobs save a [publication result](docs/publication-results.md).
 
@@ -58,7 +58,7 @@ Only when ready to release, omit `--dry-run`: release-it updates the version and
 changelog, commits, tags and pushes. The tag push triggers CI to verify the
 commit, publish npm, create the GitHub Release from the tagged changelog, then
 deploy documentation for stable versions. See
-[releasing and recovery](docs/releasing.md).
+[releasing](docs/releasing.md).
 
 ## Development
 

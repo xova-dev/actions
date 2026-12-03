@@ -55,7 +55,7 @@ function required(value, keys, name) {
 }
 
 export function parseProjectConfig(input, task) {
-  if (!['code', 'docs', 'release', 'recovery', 'deploy'].includes(task))
+  if (!['code', 'docs', 'release', 'deploy'].includes(task))
     throw new Error('Invalid project setting: task')
   // Valibot accepts empty arrays as object shapes; JSON object inputs must reject them.
   const array = [['', input], ...Object.entries(input ?? {}),
@@ -72,12 +72,12 @@ export function parseProjectConfig(input, task) {
   docs['working-directory'] ??= setup['working-directory']
   docs['install-command'] ??= setup['install-command']
   docs.cache ??= { ...setup.cache }
-  if (['docs', 'recovery'].includes(task) || (task === 'release' && docs.provider !== 'none'))
+  if (task === 'docs' || (task === 'release' && docs.provider !== 'none'))
     required(docs, ['check-command', 'build-command', 'site-directory'], 'docs')
   if (task === 'code') required(code, ['check-command'], 'code')
   if (task === 'release' && !npm) throw new Error('npm configuration is required.')
   if (task === 'release') required(npm, ['verify-command'], 'npm')
-  if (['recovery', 'deploy'].includes(task) && docs.provider === 'none')
+  if (task === 'deploy' && docs.provider === 'none')
     throw new Error('Documentation delivery requires a deployment provider.')
   return { schemaVersion: 1, setup, code: code || null, npm: npm || null, docs }
 }

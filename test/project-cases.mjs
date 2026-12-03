@@ -1,5 +1,5 @@
 // Public configuration cases; task requirements evolve independently of migration evidence.
-export const tasks = ['code', 'docs', 'release', 'recovery', 'deploy']
+export const tasks = ['code', 'docs', 'release', 'deploy']
 export const sampleConfig = () => ({
   schemaVersion: 1,
   setup: {},
@@ -19,7 +19,7 @@ export function projectCases() {
   add('complete configuration with defaults', sampleConfig())
   add('minimal configuration', { schemaVersion: 1 }, () => false)
   add('npm only', { schemaVersion: 1, npm: { 'verify-command': 'npm run build' } }, task => task === 'release')
-  add('docs only', { schemaVersion: 1, docs: sampleConfig().docs }, task => ['docs', 'deploy', 'recovery'].includes(task))
+  add('docs only', { schemaVersion: 1, docs: sampleConfig().docs }, task => ['docs', 'deploy'].includes(task))
   for (const input of [null, false, 0, '', [], {}, 'not an object']) add('invalid root ' + JSON.stringify(input), input, () => false)
   const defaults = sampleConfig()
   defaults.setup = { 'working-directory': 'packages/widget', 'install-command': 'pnpm install --frozen-lockfile' }
@@ -63,7 +63,7 @@ export function projectCases() {
       const [section, key] = path.split('.')
       ;(key ? input[section] : input)[key || section] = value
       add(path + ' = ' + JSON.stringify(value), input, task => {
-        if (Array.isArray(rule)) return rule.includes(value) && !(path === 'docs.provider' && value === 'none' && ['recovery', 'deploy'].includes(task))
+        if (Array.isArray(rule)) return rule.includes(value) && !(path === 'docs.provider' && value === 'none' && task === 'deploy')
         if (rule === 'version') return value === 1
         if (rule === 'metadata') return typeof value === 'string'
         if (rule === 'patterns') return Array.isArray(value) && value.every(command)

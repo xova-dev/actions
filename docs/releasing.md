@@ -7,7 +7,7 @@ and Git state. The release-it changelog plugin summarizes commits; it does not r
 or migration decisions. Read [publication limits](adoption.md#publication-guarantees-and-limits)
 and the [interface scope](architecture.md#scope-and-ownership) before live delivery.
 
-Standard callers use [shared release/recovery orchestration](project-workflows.md). Product checks finish first; the toolkit then validates the native candidate, builds documentation when selected, publishes the checked tarball and deploys only after npm success.
+Standard callers use [shared release and deployment orchestration](project-workflows.md). Product checks finish first; the toolkit then validates the native candidate, builds documentation when selected, publishes the checked tarball and deploys only after npm success.
 
 ## Package release
 
@@ -51,15 +51,9 @@ missing checks do not become successful checks.
 - **Repository preflight fails:** correct package.json repository to match the
   consumer GitHub repository, including case, then reverify the candidate.
   A Git remote or a Trusted Publisher entry does not fill missing package metadata.
-- **npm succeeds, docs fail:** do not republish the immutable version. Confirm native
-  npm publication using logs, the [saved result/summary](publication-results.md) and provenance even if the npm job or overall workflow failed. Use a thin
-  docs-recover.yml call at the confirmed release tag with published-sha. Shared recovery
-  rebuilds that source and passes it as expected-sha to deployment without invoking npm.
-- **Artifacts expire or fail validation:** rebuild from the confirmed source
-  using the current builder. Recovery uploads/deploys a new artifact in its own run.
-  Do not substitute newer main content or invent missing metadata.
+- **Announcement succeeded, docs deployment failed:** rerun the failed deployment job with the original artifact. If it has expired and the site needs an immediate update, manually rebuild from the confirmed stable tag and SHA and apply the site deployment policy.
 
-For stable-release sites, select deployment-policy=latest-stable in shared release/recovery.
+For stable-release sites, select deployment-policy=latest-stable in shared deployment.
 It runs latest-release within the serialized provider job and conditions the adapter
 on eligible=true; only custom composite callers wire these steps themselves. An old release, prerelease or draft
 yields false. A first prerelease needs no existing stable release: the policy

@@ -8,10 +8,10 @@ Declare commands once in `.github/xova.json`. Shared workflows own setup, source
 | --- | --- | --- |
 | Code checks | `check.yml`, kind=code | Install and check source; no publication/deployment. |
 | Documentation checks | `check.yml`, kind=docs | Check, build and upload a source-bound site; no deployment. |
+| CI reuse before release | `ci-lookup.yml` | Read complete CI evidence for the native SHA. An empty output requires consumer-owned product checks. |
 | Package release | `release.yml`, config-file | Validate tag/SHA/changelog, build docs, publish npm and announce on GitHub. A separate deployment caller can consume `docs-source-sha`. |
 | Independent documentation delivery | `docs-deploy.yml`, config-file | Validate and deploy the already checked site from the same run; no npm path. |
 | Manual Cloudflare preview | `docs-preview.yml`, source-sha | Check and build once or reuse a named same-run artifact. Return the preview deployment URL. |
-| Documentation recovery | `docs-recover.yml`, config-file | Validate confirmed tag/SHA, rebuild and deploy docs; no npm path. |
 
 These are separate permission boundaries: PR checks need contents:read only. All standard workflows use config-file (default .github/xova.json). Empty selections and missing files fail. Commands/setup/deployment come from that file without workflow-input overrides or fallback. Custom jobs/runners compose the operation actions directly. Runtime release tag, expected SHA, artifact name and retention remain explicit inputs.
 
@@ -64,14 +64,13 @@ Required settings follow the selected task:
 | code | code.check-command. |
 | docs | docs.check-command, docs.build-command and docs.site-directory, including provider=none. |
 | release | npm.verify-command; the three docs build settings above only when docs.provider is not none. |
-| recovery | The three docs build settings above and a pages/cloudflare provider. |
 | deploy | A pages/cloudflare provider. Cloudflare reads the tracked `docs.wrangler-config` (default `wrangler.jsonc`) relative to `docs.working-directory`. |
 
 Unused sections may omit their task-specific commands. Unknown fields, invalid types and explicitly invalid values still fail in every section; defaults and docs inheritance are unchanged. The generated JSON Schema describes structural rules, while the parser enforces this task table because task is a workflow input.
 
 Each check job reads and normalizes project JSON once at its initial exact-source gate. After installation, code uses check-source before its command; docs-build retains its own source guards around checks/builds. The final check-source step checks tracked files, index and HEAD again after either path before exporting successful outputs, without rereading JSON. Other jobs validate their own checkout/configuration independently. Final package candidate and same-tarball checks remain separate and unchanged.
 
-For independent documentation publication, call docs-deploy.yml after successful kind=docs checks, passing config-file and the check output as expected-sha. Only the delivery call receives provider write permissions. A site published from main explicitly selects docs.deployment-policy=always; release-coupled sites retain latest-stable and pass release-tag. The adapter validates the same-run artifact before deployment.
+For independent documentation publication, call docs-deploy.yml after successful kind=docs checks, passing config-file, the checked `source-sha` as `expected-sha`, and `artifact-id` from the same build. Callers upgrading from the default `documentation` name must pass the build output. Matrix callers can specify one `artifact-name` per site. Only the delivery call receives provider write permissions. A site published from main explicitly selects docs.deployment-policy=always; release-coupled sites retain latest-stable and pass release-tag. The adapter validates the same-run artifact before deployment.
 
 ```yaml
 jobs:
@@ -92,7 +91,7 @@ jobs:
 
 PENDING_ACTIONS_SHA is an explicit local draft marker. Before consumer delivery, replace it with the full SHA of the delivered toolkit revision with passing remote CI; an older SHA cannot provide this new interface. config-file defaults to .github/xova.json. Product matrices can consume source-sha/code-changed after successful code checks, and still own OS/Node profiles and browser/hardware acceptance.
 
-Ordinary CI places `code` and `docs` in one workflow with no dependency between them, using the same native source SHA. Run docs for every selected CI event rather than maintaining a second path-filtered workflow. A code/docs-only optimization affects the code job alone; docs still checks, builds and uploads its artifact. Both jobs retain contents:read and receive no deployment credentials. Release and recovery stay separate workflows with their existing permissions and exact-source gates. The toolkit's own `check` and `verify` jobs additionally test the toolkit and validate both reusable outputs/artifacts; consumers need not copy those jobs.
+Ordinary CI places `code` and `docs` in one workflow with no dependency between them, using the same native source SHA. Run docs for every selected CI event rather than maintaining a second path-filtered workflow. A code/docs-only optimization affects the code job alone; docs still checks, builds and uploads its artifact. Both jobs retain contents:read and receive no deployment credentials. The toolkit's own `check` and `verify` jobs additionally test the toolkit and validate both reusable outputs/artifacts; consumers need not copy those jobs.
 
 Ordinary CI can opt into detect-changes and declare both code.docs-only-command and code.docs-only-paths (Node path.matchesGlob patterns). Pushes compare the event before SHA; PRs compare the merge base. Empty changes, missing/unavailable bases or absent optimization settings run full checks. Configuration changes always run full checks; manual CI without a base does too. Release callers keep detect-changes=false: neither commit titles nor parent CI exempt the final candidate. Outputs are gated by successful checks; tracked source/index/HEAD are rechecked after code commands.
 
@@ -102,7 +101,7 @@ Release must depend on the consumer's complete checks for that exact SHA. With t
 
 Consumers decide which product jobs a docs-only diff can skip. A reduced run is not a full check. Dependency and tool caches only speed up jobs; a cache hit never passes a test. For transient failures use GitHub's **Re-run failed jobs**, not a new run of the entire matrix.
 
-The [Matrix](../examples/matrix/publish.yml) and [RSP](../examples/rsp/publish.yml) examples use [checked-ci](../actions/checked-ci/action.yml) at publication time:
+The [Matrix](../examples/matrix/publish.yml) and [RSP](../examples/rsp/publish.yml) examples use [ci-lookup.yml](../.github/workflows/ci-lookup.yml) at publication time:
 
 - **Reuse:** Select the newest `push` or `workflow_dispatch` run of the trusted CI workflow in this repository for the exact candidate SHA. Skip source checks only if that run succeeded (including required product matrices) and its selected attempt has a successful full-code check for the same config file and SHA. A PR, parent commit or release commit title is not evidence.
 - **Fall back:** If there is no qualifying run, the lookup fails, or waiting times out, run the consumer's complete checks on the candidate. When waiting is enabled and the first lookup finds nothing, wait up to 5 seconds and check once more. Discovery and pending CI share the `wait-seconds` budget; `0` disables both waits.
@@ -112,9 +111,9 @@ Only source checks are reused. Publication still verifies the actual tarball and
 
 ## Standard stages and runtime inputs
 
-All entries accept config-file. check also accepts kind/source-sha/detect-changes; release accepts release-tag/expected-sha. Docs recovery requires release-tag/published-sha; delivery requires expected-sha and a release-tag for latest-stable. Documentation artifact settings do not affect the npm publication receipt.
+All entries accept config-file. check also accepts kind/source-sha/detect-changes; release accepts release-tag/expected-sha. Deployment requires expected-sha and a release-tag for latest-stable. Documentation artifact settings do not affect the npm publication receipt.
 
-Release builds docs before npm. For automatic deployment use a sibling `docs-deploy.yml` job **after successful release**, only if `docs-source-sha` is nonempty, with the same artifact name and config. Omit the job to skip deployment. Do not pass provider secrets or Pages grants into `release.yml`. Its caller grants `id-token: write` for npm and `contents: write` for the isolated announcement. At the deployment call boundary grant Pages **only** `contents: read`, `pages: write`, `id-token: write`; Cloudflare needs only `contents: read` and its provider secrets.
+Release builds docs before npm. After a stable announcement, `docs-source-sha` carries the documentation builder’s SHA when it matches the published package source. For automatic deployment use a sibling `docs-deploy.yml` job **after successful release**, only if `docs-source-sha` is nonempty, with `docs-artifact-id` as `artifact-id` and the same config. Omit the job to skip deployment. Do not pass provider secrets or Pages grants into `release.yml`. Its caller grants `id-token: write` for npm and `contents: write` for the isolated announcement. At the deployment call boundary grant Pages **only** `contents: read`, `pages: write`, `id-token: write`; Cloudflare needs only `contents: read` and its provider secrets.
 
 Configuration owns setup, commands, providers, environments and policies. Multiple sites select separate tracked configuration files with distinct artifact names and site IDs; see the [multi-site blueprint](../examples/multi-site/docs.yml). [Adoption](adoption.md) covers administrator setup, [releasing](releasing.md) covers operations, and [verification](verification.md) defines test limits.
 
@@ -122,15 +121,15 @@ Configuration owns setup, commands, providers, environments and policies. Multip
 
 `docs.site-directory` selects the build output. Deployment verifies the same-run artifact's repository, commit and digest, then restores it under the configuration's relative `assets.directory` in a fresh directory, including dotfiles. Supply a standalone JSONC configuration with an assets subdirectory and no `main`, `build.command` or inherited configuration. The toolkit pins Wrangler and invokes the official Wrangler Action. Deployment needs no consumer install or build.
 
-When upgrading, remove `docs.deploy-command`. For multiple sites set `docs.wrangler-config` to the tracked file for each site. Recover older tags with their matching workflow and toolkit revision.
+When upgrading, remove the consumer `docs-recover.yml` entry and `docs.deploy-command`. For multiple sites set `docs.wrangler-config` to the tracked file for each site.
 
 ### Manual Cloudflare previews
 
-Give each site a unique `docs.site-id`. The two sites in the [multi-site example](../examples/multi-site/docs.yml) use `handbook` and `api`. To reuse a build in the same manual run, set both `artifact-name` on `check.yml` and `checked-artifact` on `docs-preview.yml` to `${{ format('docs-{0}', matrix.site) }}`. The `handbook` preview then reads `docs-handbook`, and the `api` preview reads `docs-api`. If you omit `checked-artifact`, the preview workflow builds the site and derives its artifact name from `docs.site-id`.
+Give each site a unique `docs.site-id`. The two sites in the [multi-site example](../examples/multi-site/docs.yml) use `handbook` and `api`. To reuse a build in the same manual run, set both `artifact-name` on `check.yml` and `artifact-name` on `docs-preview.yml` to `${{ format('docs-{0}', matrix.site) }}`. The `handbook` preview then reads `docs-handbook`, and the `api` preview reads `docs-api`. The preview name selector was previously called `checked-artifact`. With both artifact selectors omitted, preview builds once and downloads by the returned ID.
 
 Sites can build in parallel. Deployments to the same preview Worker in the repository run one at a time with `queue: max`.
 
-Adopt the [manual caller](../examples/rsp/docs-preview.yml) at your approved toolkit SHA. An operator enters a full commit SHA reachable from a branch or tag in the caller repository. [docs-preview.yml](../.github/workflows/docs-preview.yml) runs the docs check and build once. If the same manual workflow already ran `check.yml` for that SHA and `docs.site-id`, make the preview call depend on the successful docs job and pass its artifact name as `checked-artifact`. Pin the build and preview calls to the same toolkit revision. A missing or mismatched artifact fails the run.
+Adopt the [manual caller](../examples/rsp/docs-preview.yml) at your approved toolkit SHA. An operator enters a full commit SHA reachable from a branch or tag in the caller repository. [docs-preview.yml](../.github/workflows/docs-preview.yml) runs the docs check and build once. If the same manual workflow already ran `check.yml` for that SHA and `docs.site-id`, make the preview call depend on the successful docs job and pass its `artifact-id` output. Pin the build and preview calls to the same toolkit revision. A missing or mismatched artifact fails the run.
 
 Set up a dedicated parent Worker with a workers.dev preview URL in a separate preview account. In the consumer's `docs-preview` GitHub environment, set `CLOUDFLARE_PREVIEW_ACCOUNT_ID` and `CLOUDFLARE_PREVIEW_API_TOKEN`. Verify in Cloudflare that the token can write Workers **only in the preview account** and has no grants on production accounts or zones. Once verified, set the **repository variable** `XOVA_DOCS_PREVIEW_WORKER` to the preview parent name. Leaving the variable unset disables the workflow, including the build. Only `workflow_dispatch` can enter this path.
 
@@ -148,7 +147,7 @@ The deployment job evaluates the policy after passing its environment gate and a
 | `always` | Supplied | The tag identifies a published stable GitHub Release and resolves to `expected-sha`. It need not be the latest. |
 | `always` | Omitted | No Release lookup; deploy the artifact for `expected-sha` (for example, a docs-only deployment from `main`). |
 
-For tagged deployments, drafts and prereleases are skipped without querying the latest release. A failed required lookup or a tag/SHA mismatch fails the job rather than skipping it. Docs recovery also requires operator confirmation that npm publication succeeded; see [releasing and recovery](releasing.md).
+For tagged deployments, drafts and prereleases are skipped without querying the latest release. A failed required lookup or a tag/SHA mismatch fails the job rather than skipping it.
 
 ## Upstream references
 

@@ -2,37 +2,10 @@ import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { composite } from './composite.mjs'
-import { action, fixture, output, runStep, workflow } from './helpers.mjs'
+import { fixture, output, runStep, workflow } from './helpers.mjs'
 
 const e = value => '$' + '{{ ' + value + ' }}'
 const eligible = "inputs.release-tag == '' || steps.policy.outputs.eligible == 'true'"
-
-test('source preflight rejects wrong native identity and invalid recovery settings before emitting outputs', t => {
-  const project = fixture(t)
-  const sha = project.git('rev-parse', 'HEAD')
-  const inputs = { 'release-tag': 'v0.1.0', 'expected-sha': sha, 'docs-provider': 'pages' }
-  const env = { GITHUB_SHA: sha, GITHUB_REF: 'refs/tags/v0.1.0' }
-  for (const mode of ['release', 'recovery']) {
-    const accepted = composite('release-source', project.cwd, { ...inputs, mode }, env)
-    assert.equal(accepted.status, 0, accepted.logs)
-    assert.equal(accepted.outputs['source-sha'], sha)
-  }
-  for (const [changed, native] of [
-    [{}, { GITHUB_REF: 'refs/heads/main' }],
-    [{ 'release-tag': 'v0.2.0' }, {}],
-    [{ 'expected-sha': 'b'.repeat(40) }, {}],
-    [{ mode: 'recovery', 'expected-sha': '' }, {}],
-    [{ mode: 'recovery', 'docs-provider': 'none' }, {}],
-    [{ mode: 'recovery', 'release-tag': 'v1.0.0-beta.1' }, { GITHUB_REF: 'refs/tags/v1.0.0-beta.1' }],
-    [{ 'docs-provider': 'typo' }, {}],
-    [{ 'deployment-policy': 'typo' }, {}],
-    [{ mode: 'typo' }, {}],
-  ]) {
-    const rejected = composite('release-source', project.cwd, { ...inputs, ...changed }, { ...env, ...native })
-    assert.notEqual(rejected.status, 0, rejected.logs)
-    assert.deepEqual(rejected.outputs, {})
-  }
-})
 
 test('publication waits for successful source and documentation while supporting an npm-only flow', () => {
   const release = workflow('release')
@@ -51,75 +24,20 @@ test('publication waits for successful source and documentation while supporting
   assert.ok(release.jobs.announce.needs.includes('publish'))
   assert.match(release.jobs.announce.if, /needs.publish.result == 'success'/)
   assert.equal(release.jobs.announce.steps.find(step => step.uses === '$/actions/github-release').with['expected-sha'], e('needs.publish.outputs.source-sha'))
-  assert.match(release.on.workflow_call.outputs['docs-source-sha'].value, /prerelease == 'false'.*jobs.publish.outputs.source-sha/)
-})
-
-function recoveryGraph() {
-  return {
-    workflows: Object.fromEntries(['docs-recover', 'check', 'docs-deploy'].map(name => [name, workflow(name)])),
-    actions: Object.fromEntries(['release-source', 'project-config', 'check-source', 'setup', 'docs-build', 'latest-release', 'docs-pages', 'docs-cloudflare'].map(name => [name, action(name)])),
-  }
-}
-
-function assertRecoveryBoundary(graph) {
-  const visited = new Set()
-  const hosted = new Set(['actions/checkout', 'actions/setup-node', 'jdx/mise-action', 'actions/cache', 'actions/upload-artifact', 'actions/download-artifact', 'actions/configure-pages', 'actions/upload-pages-artifact', 'actions/deploy-pages', 'cloudflare/wrangler-action'])
-  function steps(items) {
-    for (const step of items) {
-      if (!step.uses) continue
-      if (step.uses.startsWith('$/actions/')) {
-        const name = step.uses.slice('$/actions/'.length)
-        assert.ok(graph.actions[name], 'Unexpected recovery action: ' + name)
-        if (visited.has('action:' + name)) continue
-        visited.add('action:' + name)
-        steps(graph.actions[name].runs.steps)
-      } else assert.ok(hosted.has(step.uses.split('@')[0]), 'Unexpected recovery dependency: ' + step.uses)
-    }
-  }
-  function visit(name) {
-    assert.ok(graph.workflows[name], 'Unexpected recovery workflow: ' + name)
-    if (visited.has(name)) return
-    visited.add(name)
-    const definition = graph.workflows[name]
-    for (const [id, job] of Object.entries(definition.jobs)) {
-      assert.equal(job['continue-on-error'], undefined)
-      if (['source', 'documentation', 'check', 'validate'].includes(id)) {
-        assert.deepEqual(job.permissions || definition.permissions, { contents: 'read' })
-        assert.equal(job.environment, undefined)
-        assert.equal(job.secrets, undefined)
-      }
-      if (job.uses) {
-        assert.match(job.uses, /^\.\/\.github\/workflows\//)
-        visit(job.uses.split('/').at(-1).replace('.yml', ''))
-      }
-      steps(job.steps || [])
-    }
-  }
-  visit('docs-recover')
-}
-
-test('the recovery graph rebuilds the confirmed source without reaching publication through workflows or composites', () => {
-  assertRecoveryBoundary(recoveryGraph())
-  const recovery = workflow('docs-recover')
-  assert.equal(recovery.jobs.source.steps.at(-1).with.mode, 'recovery')
-  assert.equal(recovery.jobs.source.steps.at(-1).with['expected-sha'], e('inputs.published-sha'))
-  assert.equal(recovery.jobs.documentation.needs, 'source')
-  assert.equal(recovery.jobs.documentation.with['source-sha'], e('needs.source.outputs.source-sha'))
-})
-
-test('recovery boundary rejects hidden publishers and elevated build/source grants', () => {
-  for (const mutate of [
-    graph => { graph.workflows['docs-recover'].jobs.documentation.uses = './.github/workflows/release.yml' },
-    graph => { graph.actions.setup.runs.steps.push({ uses: '$/actions/npm-publish' }) },
-    graph => { graph.actions['docs-build'].runs.steps.push({ uses: '$/actions/npm-publish' }) },
-    graph => { graph.actions['check-source'].runs.steps.push({ uses: '$/actions/npm-publish' }) },
-    graph => { graph.workflows['docs-recover'].jobs.source.permissions['id-token'] = 'write' },
-    graph => { graph.workflows.check.permissions.contents = 'write' },
-    graph => { graph.workflows['docs-recover'].jobs.documentation.environment = 'npm-publish' },
+  assert.equal(release.jobs.source.outputs['source-sha'], e('steps.config.outputs.source-sha'))
+  assert.equal(release.jobs.source.steps.find(step => step.uses === '$/actions/github-release').with['expected-sha'], e('steps.config.outputs.source-sha'))
+  assert.equal(release.jobs.announce.outputs.prerelease, e('steps.announce.outputs.prerelease'))
+  assert.equal(release.jobs.announce.steps.find(step => step.id === 'announce').with.mode, 'announce')
+  assert.equal(release.on.workflow_call.outputs['docs-artifact-id'].value, e('jobs.documentation.outputs.artifact-id'))
+  const expressionForDocs = release.on.workflow_call.outputs['docs-source-sha'].value.slice(3, -2).replaceAll('.source-sha', "['source-sha']")
+  const docsSource = Function('jobs', 'return (' + expressionForDocs + ')')
+  for (const [prerelease, docs, published, expected] of [
+    ['false', 'same', 'same', 'same'], ['true', 'same', 'same', ''], ['', 'same', 'same', ''],
+    ['false', '', 'same', ''], ['false', 'same', '', ''], ['false', 'different', 'same', ''],
   ]) {
-    const graph = recoveryGraph()
-    mutate(graph)
-    assert.throws(() => assertRecoveryBoundary(graph))
+    const jobs = { announce: { outputs: { prerelease } }, documentation: { outputs: { 'source-sha': docs } },
+      publish: { outputs: { 'source-sha': published } } }
+    assert.equal(docsSource(jobs), expected)
   }
 })
 
@@ -160,23 +78,36 @@ test('both providers evaluate latest-stable after their shared environment and c
   }
 })
 
-test('a recovery source builds one new artifact and restores its bytes without an npm package', t => {
+test('standalone documentation builds one artifact and deploys its verified bytes without an npm package', t => {
   const project = fixture(t)
   project.git('rm', 'package.json')
   const sha = project.commit('docs: documentation-only source')
-  project.git('tag', 'docs@1.0.0')
-  const gated = composite('release-source', project.cwd, { mode: 'recovery', 'tag-prefix': 'docs@', 'release-tag': 'docs@1.0.0', 'expected-sha': sha, 'docs-provider': 'pages' }, { GITHUB_SHA: sha, GITHUB_REF: 'refs/tags/docs@1.0.0' })
-  assert.equal(gated.status, 0, gated.logs)
-  project.write('site/index.html', '<h1>Recovered</h1>')
+  project.write('site/index.html', '<h1>Documentation</h1>')
   let artifact
-  const built = composite('docs-build', project.cwd, { 'expected-sha': gated.outputs['source-sha'], 'check-command': 'test -f site/index.html', 'build-command': 'true', 'site-directory': 'site' }, {}, (_, inputs) => { artifact = inputs.path; return {} })
+  const built = composite('docs-build', project.cwd, { 'expected-sha': sha, 'check-command': 'test -f site/index.html', 'build-command': 'true', 'site-directory': 'site' }, {}, (_, inputs) => { artifact = inputs.path; return {} })
   assert.equal(built.status, 0, built.logs)
+  const selection = { 'expected-sha': sha, 'artifact-id': built.outputs['artifact-id'] }
+  const uploads = new Set()
+  const deployed = []
   const hosted = (uses, inputs) => {
-    if (uses.startsWith('actions/download-artifact@')) return { 'download-path': artifact }
-    if (uses.startsWith('actions/upload-pages-artifact@')) assert.equal(readFileSync(inputs.path + '/index.html', 'utf8'), '<h1>Recovered</h1>')
-    return { page_url: 'https://example.invalid/recovered' }
+    if (uses.startsWith('actions/download-artifact@')) {
+      assert.equal(inputs['artifact-ids'], selection['artifact-id'])
+      assert.equal(inputs.name, '')
+      return { 'download-path': artifact }
+    }
+    if (uses.startsWith('actions/upload-pages-artifact@')) {
+      assert.ok(!uploads.has(inputs.name))
+      uploads.add(inputs.name)
+    }
+    if (uses.startsWith('actions/deploy-pages@')) deployed.push(inputs.artifact_name)
+    if (uses.startsWith('actions/upload-pages-artifact@')) assert.equal(readFileSync(inputs.path + '/index.html', 'utf8'), '<h1>Documentation</h1>')
+    return { page_url: 'https://example.invalid/docs' }
   }
-  assert.equal(composite('docs-pages', project.cwd, { 'expected-sha': sha }, {}, hosted).status, 0)
+  for (const id of [101, 102]) {
+    const result = composite('docs-pages', project.cwd, selection, { FIXTURE_CHECK_RUN_ID: id }, hosted)
+    assert.equal(result.status, 0, result.logs)
+  }
+  assert.deepEqual(deployed, [...uploads])
   writeFileSync(artifact + '/site/index.html', 'tampered')
-  assert.notEqual(composite('docs-pages', project.cwd, { 'expected-sha': sha }, {}, hosted).status, 0)
+  assert.notEqual(composite('docs-pages', project.cwd, selection, {}, hosted).status, 0)
 })

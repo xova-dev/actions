@@ -47,14 +47,15 @@ test('preview builds once or consumes a named artifact in the same manual run', 
   assert.equal(documentation.with.kind, 'docs')
   assert.equal(documentation.with['source-sha'], '${{ inputs.source-sha }}')
   assert.equal(documentation.secrets, undefined)
-  assert.equal(documentation.if, "inputs.checked-artifact == ''")
+  assert.equal(documentation.if, "inputs.artifact-id == '' && inputs.artifact-name == ''")
   assert.deepEqual(preview.needs, ['source', 'documentation'])
   const gate = Function('needs', 'inputs', 'cancelled', 'return (' +
-    preview.if.replaceAll('.source-sha', "['source-sha']").replaceAll('.checked-artifact', "['checked-artifact']") + ')')
-  const allowed = (sourceResult, buildResult, artifact, builtSha = 'selected', cancelled = false) =>
+    preview.if.replaceAll('.source-sha', "['source-sha']").replaceAll('.artifact-id', "['artifact-id']").replaceAll('.artifact-name', "['artifact-name']") + ')')
+  const allowed = (sourceResult, buildResult, artifact, builtSha = 'selected', cancelled = false, id = '') =>
     gate({ source: { result: sourceResult }, documentation: { result: buildResult, outputs: { 'source-sha': builtSha } } },
-      { 'source-sha': 'selected', 'checked-artifact': artifact }, () => cancelled)
+      { 'source-sha': 'selected', 'artifact-name': artifact, 'artifact-id': id }, () => cancelled)
   assert.equal(allowed('success', 'success', ''), true)
+  assert.equal(allowed('success', 'skipped', '', 'selected', false, '733'), true)
   assert.equal(allowed('success', 'skipped', 'checked-site'), true)
   for (const args of [
     ['skipped', 'skipped', 'checked-site'], ['failure', 'skipped', 'checked-site'],
@@ -63,9 +64,8 @@ test('preview builds once or consumes a named artifact in the same manual run', 
   ]) assert.equal(allowed(...args), false, args.join('/'))
   assert.equal(preview.environment.name, 'docs-preview')
   const deploy = preview.steps.find(step => step.id === 'wrangler')
-  assert.equal(source.outputs['artifact-name'], '${{ inputs.checked-artifact || steps.site.outputs.artifact-name }}')
-  assert.equal(documentation.with['artifact-name'], '${{ needs.source.outputs.artifact-name }}')
-  assert.equal(deploy.with['artifact-name'], documentation.with['artifact-name'])
+  assert.equal(deploy.with['artifact-name'], '${{ inputs.artifact-name }}')
+  assert.equal(deploy.with['artifact-id'], '${{ inputs.artifact-id || needs.documentation.outputs.artifact-id }}')
   assert.equal(deploy.with.target, 'preview')
   assert.equal(deploy.with['api-token'], '${{ secrets.CLOUDFLARE_PREVIEW_API_TOKEN }}')
   assert.equal(deploy.with['account-id'], '${{ secrets.CLOUDFLARE_PREVIEW_ACCOUNT_ID }}')
@@ -90,32 +90,31 @@ test('preview deploys verified bytes to the dedicated Worker and reports the imm
     assets: { directory: './public', base_path: '/guide/', html_handling: 'auto-trailing-slash', not_found_handling: '404-page' },
   })
   const sha = project.commit('docs: configure static site')
-  const names = new Map()
-  const select = source.steps.find(step => step.id === 'site')
+  const ids = new Map()
   for (const site of ['handbook', 'api']) {
-    const outputPath = join(project.cwd, site + '.out')
-    const selected = runStep(select.run, project.cwd, { PROVIDER: 'cloudflare', SITE_ID: site, GITHUB_OUTPUT: outputPath })
-    assert.equal(selected.status, 0, output(selected))
-    const [, name] = readFileSync(outputPath, 'utf8').trim().match(/^artifact-name=(.+)$/)
-    names.set(site, name)
-    const build = check(project, { kind: 'docs', 'config-file': site + '.json', 'artifact-name': name }, (uses, options) => {
+    const checkRunId = 100 + ids.size
+    const build = check(project, { kind: 'docs', 'config-file': site + '.json' }, (uses, options) => {
       if (uses.startsWith('actions/upload-artifact@')) {
-        assert.ok(!artifacts.has(options.name), 'Duplicate artifact name in this run: ' + options.name)
-        artifacts.set(options.name, options.path)
+        assert.equal(options.name, 'documentation-' + checkRunId)
+        const id = String(artifacts.size + 1)
+        artifacts.set(id, options.path)
+        return { 'artifact-id': id }
       }
       return {}
-    })
+    }, { check_run_id: checkRunId })
     assert.equal(build.status, 0, build.logs)
+    ids.set(site, build.outputs['artifact-id'])
   }
-  const inputs = { 'expected-sha': sha, 'site-id': 'handbook', 'artifact-name': names.get('handbook'), target: 'preview', 'preview-worker': 'docs-test' }
+  const inputs = { 'expected-sha': sha, 'site-id': 'handbook', 'artifact-id': ids.get('handbook'), target: 'preview', 'preview-worker': 'docs-test' }
   const download = options => {
     assert.equal(options['run-id'], undefined)
-    return { 'download-path': artifacts.get(options.name) ?? options.path }
+    assert.equal(options.name, '')
+    return { 'download-path': artifacts.get(options['artifact-ids']) ?? options.path }
   }
-  for (const [site, name] of names) {
+  for (const [site, id] of ids) {
     const deploymentUrl = `https://${site}-deployment.example.invalid/`
     const siteUrl = deploymentUrl + 'guide/'
-    const deployed = composite('docs-cloudflare', project.cwd, { ...inputs, 'site-id': site, 'artifact-name': name }, { GITHUB_SHA: 'a'.repeat(40) }, (uses, options) => {
+    const deployed = composite('docs-cloudflare', project.cwd, { ...inputs, 'site-id': site, 'artifact-id': id }, { GITHUB_SHA: 'a'.repeat(40) }, (uses, options) => {
       if (uses.startsWith('actions/download-artifact@')) return download(options)
       assert.match(uses, /^cloudflare\/wrangler-action@/)
       assert.equal(options.command, `preview --config site/wrangler.jsonc --name manual --ignore-base-config --tag ${sha}`)
@@ -138,13 +137,13 @@ test('preview deploys verified bytes to the dedicated Worker and reports the imm
     uses.startsWith('actions/download-artifact@') ? download(options) : { 'preview-url': 'https://stable.example.invalid' })
   assert.notEqual(missingUrl.status, 0)
   for (const change of [
-    { 'artifact-name': names.get('api') }, { 'artifact-name': 'absent' }, { 'preview-worker': '' }, { target: 'typo' },
+    { 'artifact-id': ids.get('api') }, { 'artifact-id': '987' }, { 'preview-worker': '' }, { target: 'typo' },
   ]) {
     const rejected = composite('docs-cloudflare', project.cwd, { ...inputs, ...change }, {}, (uses, options) => {
       assert.match(uses, /^actions\/download-artifact@/, 'Invalid preview reached Wrangler')
       return download(options)
     })
     assert.notEqual(rejected.status, 0)
-    if (change['artifact-name'] === names.get('api')) assert.match(rejected.logs, /site ID does not match/)
+    if (change['artifact-id'] === ids.get('api')) assert.match(rejected.logs, /site ID does not match/)
   }
 })

@@ -25,11 +25,10 @@ test('publication evidence escapes summary fields and uses distinct safe artifac
   for (const result of [scoped, other]) assert.match(result['publication-artifact'], /^[a-zA-Z0-9._-]+$/)
 })
 
-test('the release workflow exposes the saved result without involving recovery', () => {
+test('the release workflow exposes the saved result', () => {
   const definition = workflow('release')
   for (const key of ['tarball-sha256', 'publication-artifact']) {
     assert.equal(definition.on.workflow_call.outputs[key].value, '$' + '{{ jobs.publish.outputs.' + key + ' }}')
     assert.equal(definition.jobs.publish.outputs[key], '$' + '{{ steps.publish.outputs.' + key + ' }}')
   }
-  assert.equal(workflow('docs-recover').on.workflow_call.inputs['publication-artifact'], undefined)
 })

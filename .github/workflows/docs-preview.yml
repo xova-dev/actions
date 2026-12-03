@@ -9,8 +9,11 @@ on:
         description: Exact commit reachable from a branch or tag in the caller repository.
         type: string
         required: true
-      checked-artifact:
-        description: Existing documentation artifact from this run. Omit to check and build once.
+      artifact-id:
+        description: Existing documentation artifact ID from a successful build in this run.
+        type: string
+      artifact-name:
+        description: Existing site-specific artifact name for matrix callers. Omit to check and build once.
         type: string
         default: ''
     outputs:
@@ -25,7 +28,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      artifact-name: ${{ inputs.checked-artifact || steps.site.outputs.artifact-name }}
       working-directory: ${{ fromJSON(steps.config.outputs.config).docs.working-directory }}
       site-id: ${{ fromJSON(steps.config.outputs.config).docs.site-id }}
       wrangler-config: ${{ fromJSON(steps.config.outputs.config).docs.wrangler-config }}
@@ -53,29 +55,23 @@ jobs:
           config-file: ${{ inputs.config-file }}
           expected-sha: ${{ inputs.source-sha }}
           task: deploy
-      - name: Select the Cloudflare site artifact
-        id: site
+      - name: Require a Cloudflare site
         env:
           PROVIDER: ${{ fromJSON(steps.config.outputs.config).docs.provider }}
-          SITE_ID: ${{ fromJSON(steps.config.outputs.config).docs.site-id }}
-        run: |
-          test "$PROVIDER" = cloudflare
-          site_key=$(printf '%s' "$SITE_ID" | git hash-object --stdin)
-          echo "artifact-name=documentation-preview-$site_key" >> "$GITHUB_OUTPUT"
+        run: test "$PROVIDER" = cloudflare
   documentation:
     needs: source
-    if: inputs.checked-artifact == ''
+    if: inputs.artifact-id == '' && inputs.artifact-name == ''
     uses: ./.github/workflows/check.yml
     with:
       kind: docs
       config-file: ${{ inputs.config-file }}
       source-sha: ${{ inputs.source-sha }}
-      artifact-name: ${{ needs.source.outputs.artifact-name }}
   preview:
     needs: [source, documentation]
     if: >-
       !cancelled() && needs.source.result == 'success' &&
-      ((inputs.checked-artifact != '' && needs.documentation.result == 'skipped') ||
+      (((inputs.artifact-id != '' || inputs.artifact-name != '') && needs.documentation.result == 'skipped') ||
        (needs.documentation.result == 'success' && needs.documentation.outputs.source-sha == inputs.source-sha))
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -107,7 +103,8 @@ jobs:
           target: preview
           preview-worker: ${{ vars.XOVA_DOCS_PREVIEW_WORKER }}
           expected-sha: ${{ inputs.source-sha }}
-          artifact-name: ${{ needs.source.outputs.artifact-name }}
+          artifact-id: ${{ inputs.artifact-id || needs.documentation.outputs.artifact-id }}
+          artifact-name: ${{ inputs.artifact-name }}
           working-directory: ${{ needs.source.outputs.working-directory }}
           site-id: ${{ needs.source.outputs.site-id }}
           wrangler-config: ${{ needs.source.outputs.wrangler-config }}

@@ -4,7 +4,7 @@
 
 ## 范围与职责
 
-[项目工作流](project-workflows.zh-CN.md) 以一份配置契约和共享 setup 覆盖代码/文档检查、发布与恢复。Valibot 在 config/project.mjs 中定义字段、默认值和任务规则，JSON Schema 与运行时 bundle 由它生成，消费方无需安装校验依赖。
+[项目工作流](project-workflows.zh-CN.md) 以一份配置契约和共享 setup 覆盖代码/文档检查、发布与部署。Valibot 在 config/project.mjs 中定义字段、默认值和任务规则，JSON Schema 与运行时 bundle 由它生成，消费方无需安装校验依赖。
 
 支持公开 npm 包的 Trusted Publishing，以及静态文档与 Pages/Cloudflare 适配器；支持带明确标签前缀的子目录单包。不编排 monorepo 多包版本或依赖升级，不发布私有包及其他 registry，不管理多版本文档和 PR 预览站点。
 
@@ -14,7 +14,7 @@
 | --- | --- |
 | 消费任务 | 事件、检出、工具、依赖、检查、环境、权限、并发、必需前置任务和部署资格。 |
 | Composite action | 操作顺序、来源校验、打包发布，或产物验证与平台调用。 |
-| Reusable workflow | 标准发布/恢复编排及可组合 Ubuntu 配方；消费方保留产品检查和策略选择。 |
+| Reusable workflow | 标准发布和部署编排及可组合 Ubuntu 配方；消费方保留产品检查和策略选择。 |
 | release-it 预设 | 消费方预设负责到标签推送为止；隔离的 CI 预设发布已验证的 tarball，独立 CI 任务再用标签中的 changelog 创建 GitHub Release。 |
 | lib/ | 公共不变量的内部实现，不是公共入口。 |
 
@@ -31,10 +31,9 @@
 | [check-source](../actions/check-source/action.yml) | 必填 expected-sha；不读取配置，仅核对 HEAD、受跟踪文件和暂存区，成功后返回 source-sha。 |
 | [checked-ci](../actions/checked-ci/action.yml) | 必填 expected-sha；workflow-file 默认 .github/workflows/ci.yml，config-file 默认 .github/xova.json，wait-seconds 默认 1800。成功复用精确 SHA 的完整 CI 时返回 source-sha/run-id，否则返回空来源输出并完整回退；致命输入错误返回 input-error=true 且失败，禁止回退和发布。 |
 | [npm-publish](../actions/npm-publish/action.yml) | 必填 release-tag、verify-command；可选 expected-sha、tag-prefix（v）、working-directory（.）、npm-tag（auto）、package-manager（npm）及 package-verify-command；发布成功后返回 source-sha、version、tarball-sha256 和 publication-artifact。 |
-| [docs-build](../actions/docs-build/action.yml) | 必填 expected-sha、check-command、build-command、site-directory；可选 working-directory（.）、artifact-name（documentation）、retention-days（7）；上传产物，返回 source-sha。 |
-| [docs-pages](../actions/docs-pages/action.yml) | 必填 expected-sha；artifact-name 默认 documentation；验证后部署，返回 page-url，不需要检出或 npm 依赖。 |
-| [docs-cloudflare](../actions/docs-cloudflare/action.yml) | 必填 expected-sha、api-token 和 account-id，可选 artifact-name、working-directory 和 wrangler-config。调用方检出精确提交，适配器验证产物并在临时目录运行固定版本的 Wrangler Action。`target` 默认为 `production`。选择 `preview` 时要求 `preview-worker`，并返回 `preview-url`。 |
-| [release-source](../actions/release-source/action.yml) | 前置检查原生标签/SHA 及平台/策略；恢复必须提供确认的 expected-sha，不替代最终包验证。 |
+| [docs-build](../actions/docs-build/action.yml) | 必填 expected-sha、check-command、build-command、site-directory；可选 working-directory（.）、artifact-name（默认 `documentation-<check_run_id>`）、retention-days（7）；上传产物，返回 `source-sha` 和 `artifact-id`。 |
+| [docs-pages](../actions/docs-pages/action.yml) | 必填 expected-sha；通过 `artifact-id` 或站点专属 `artifact-name` 选择一份产物；验证后部署，返回 page-url，不需要检出或 npm 依赖。 |
+| [docs-cloudflare](../actions/docs-cloudflare/action.yml) | 必填 expected-sha、api-token 和 account-id，通过 `artifact-id` 或 `artifact-name` 选择一份产物，可选 working-directory 和 wrangler-config。调用方检出精确提交，适配器验证产物并在临时目录运行固定版本的 Wrangler Action。`target` 默认为 `production`。选择 `preview` 时要求 `preview-worker`，并返回 `preview-url`。 |
 | [latest-release](../actions/latest-release/action.yml) | 必填 release-tag、expected-sha。`latest-only=false` 接受已发布的稳定 Release，默认还要求它是最新稳定版。API 错误或来源不符则失败。 |
 
 操作类 composite 不安装项目工具与依赖；setup 是显式的安装 action。调用方提供 Node 24、Bash；npm 发布还要求 tar、锁定的 release-it 21.1.3、npm 11.5.1+、公开仓库和 Trusted Publishing。release-it 要求 Node ^22.22.2、^24.15.0 或 >=26.0.0。latest-release 和 checked-ci 使用 gh。Pages 调用仅授予 contents:read、pages:write、id-token:write。Cloudflare 任务将 CLOUDFLARE_API_TOKEN、CLOUDFLARE_ACCOUNT_ID 传给适配器，供 Wrangler 部署步骤使用。
@@ -55,7 +54,7 @@ provenance 要求 package.json 的 repository 标识调用方公开的 GitHub.co
 
 ## 工作流与策略
 
-[项目工作流](project-workflows.zh-CN.md) 统一维护配置、阶段顺序、权限和策略。[GitHub Release action](../actions/github-release/action.yml) 在 npm 前验证标签中的说明，发布成功后在独立任务中创建公告。文档恢复不会调用 npm 发布器。check(kind=docs) 仍是共享的文档检查/构建路径。
+[项目工作流](project-workflows.zh-CN.md) 统一维护配置、阶段顺序、权限和策略。[GitHub Release action](../actions/github-release/action.yml) 在 npm 前验证标签中的说明，发布成功后在独立任务中创建公告。check(kind=docs) 仍是共享的文档检查/构建路径。
 
 内部同提交 $/actions/... 与嵌套工作流引用跟随固定的工具库仓库/提交，契约面向 GitHub.com，不覆盖 GHES。actionlint 1.7.12 会将同提交 action 引用误报为缺少 ref，因此由测试验证引用和输入。预览工作流还过滤了新版 `concurrency.queue` 字段对应的诊断，由回归测试校验部署并发组和队列设置。
 

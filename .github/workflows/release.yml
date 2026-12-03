@@ -1,4 +1,4 @@
-name: Publish a checked candidate and its documentation
+name: Publish npm package and announce GitHub Release
 on:
   workflow_call:
     inputs:
@@ -15,13 +15,19 @@ on:
         default: ""
       artifact-name:
         type: string
-        default: documentation
+        default: ''
       retention-days:
         type: number
         default: 7
     outputs:
+      docs-artifact-id:
+        description: Uploaded docs artifact. Deploy after success when docs-source-sha is nonempty.
+        value: ${{ jobs.documentation.outputs.artifact-id }}
       docs-source-sha:
-        value: ${{ jobs.source.outputs.docs-provider != 'none' && jobs.source.outputs.prerelease == 'false' && jobs.publish.outputs.source-sha || '' }}
+        value: >-
+          ${{ jobs.announce.outputs.prerelease == 'false' &&
+          jobs.documentation.outputs.source-sha == jobs.publish.outputs.source-sha &&
+          jobs.documentation.outputs.source-sha || '' }}
         description: Same-run stable documentation source. Deploy only after this workflow succeeds.
       source-sha:
         value: ${{ jobs.publish.outputs.source-sha }}
@@ -44,8 +50,7 @@ jobs:
     outputs:
       config: ${{ steps.config.outputs.config }}
       docs-provider: ${{ fromJSON(steps.config.outputs.config).docs.provider }}
-      source-sha: ${{ steps.source.outputs.source-sha }}
-      prerelease: ${{ steps.notes.outputs.prerelease }}
+      source-sha: ${{ steps.config.outputs.source-sha }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -61,20 +66,11 @@ jobs:
           config-file: ${{ inputs.config-file }}
           expected-sha: ${{ inputs.expected-sha || github.sha }}
           task: release
-      - id: source
-        uses: $/actions/release-source
-        with:
-          mode: release
-          release-tag: ${{ inputs.release-tag }}
-          expected-sha: ${{ inputs.expected-sha }}
-          docs-provider: ${{ fromJSON(steps.config.outputs.config).docs.provider }}
-          deployment-policy: ${{ fromJSON(steps.config.outputs.config).docs.deployment-policy }}
-      - id: notes
-        uses: $/actions/github-release
+      - uses: $/actions/github-release
         with:
           mode: check
           release-tag: ${{ inputs.release-tag }}
-          expected-sha: ${{ steps.source.outputs.source-sha }}
+          expected-sha: ${{ steps.config.outputs.source-sha }}
           working-directory: ${{ fromJSON(steps.config.outputs.config).setup.working-directory }}
           tag-prefix: ${{ fromJSON(steps.config.outputs.config).npm.tag-prefix }}
   documentation:
@@ -140,6 +136,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+    outputs:
+      prerelease: ${{ steps.announce.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -149,7 +147,8 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - uses: $/actions/github-release
+      - id: announce
+        uses: $/actions/github-release
         env:
           GH_TOKEN: ${{ github.token }}
         with:

@@ -10,16 +10,9 @@ JSON 使用 schemaVersion=1、status=published，记录 repository、packageName
 
 公开 npm-publish action，以及 release.yml 都输出 source-sha、version、tarball-sha256 和 publication-artifact。最后一项是产物名称，不是本地路径。安全名称包含限长包名标签和包名/版本指纹，避免 scoped package 与不同包身份相互冲突。产物仅包含 publication-result.json，不上传 tarball、npm 配置、token 或进程环境，保留期沿用仓库默认值。
 
-## 文档恢复
+## 核实发布
 
-缺少 GitHub Release 时按[公告失败](releasing.zh-CN.md#失败恢复)处理，不为补回执重跑 npm。
-
-1. 即使整个发布工作流失败，也先查看 npm 发布任务的摘要；需要时下载 publication-artifact，读取 publication-result.json。
-2. 从任务日志和 provenance 确认原生 npm 发布操作；报告或上传失败可能让 npm 任务本身在发布后失败。检查 repository、packageName、version、runId/runAttempt 及准确来源。JSON 是该任务生成的诊断记录，不是独立的 registry 证明，也不表示文档已部署。
-3. 在消费方文档恢复入口中，将 releaseTag 同时用作工作流 ref 和 release-tag 输入，将 sourceSha 用作 published-sha。所选标签必须包含该入口。
-4. 恢复要求稳定版标签，且该 SHA 已有非草稿的稳定 GitHub Release，即便策略是 `always` 也不例外。`latest-stable` 还要求它是最新稳定版。恢复重建文档，不重复发 npm。
-
-Matrix 的 Recover documentation 入口已经接收这两个 release-tag/published-sha 字段，不需要项目专属恢复脚本或新增共享工作流输入。
+即使整个运行失败，也可查看 npm 任务摘要和 `publication-result.json`。按仓库、包名、版本和来源 SHA 核对 npm 日志、registry 与 provenance。公告或文档部署失败时，见[失败处理](releasing.zh-CN.md#失败恢复)。
 
 ## 失败边界
 
