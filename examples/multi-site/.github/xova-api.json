@@ -7,7 +7,7 @@
     "site-directory": "sites/api/dist",
     "site-id": "api",
     "environment-name": "docs-api",
-    "deploy-command": "npm exec --no -- wrangler deploy --config sites/api/wrangler.jsonc",
+    "wrangler-config": "sites/api/wrangler.jsonc",
     "deployment-policy": "always"
   }
 }

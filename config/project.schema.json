@@ -238,10 +238,10 @@
           "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$",
           "default": "documentation"
         },
-        "deploy-command": {
+        "wrangler-config": {
           "type": "string",
           "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$",
-          "default": "npm exec --no -- wrangler deploy"
+          "default": "wrangler.jsonc"
         },
         "deployment-policy": {
           "enum": [

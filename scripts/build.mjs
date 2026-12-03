@@ -14,6 +14,7 @@ const schema = {
 const sources = [
   ['semver', "export { parse, validRange } from 'semver'"],
   ['project-config', "export { parseProjectConfig } from './config/project.mjs'"],
+  ['jsonc', "export { parse } from 'jsonc-parser/lib/esm/main.js'"],
 ]
 const results = await Promise.all(sources.map(([name, contents]) => build({
   absWorkingDir: root,
@@ -27,6 +28,7 @@ const files = [
   [join(root, 'config/project.schema.json'), JSON.stringify(schema, null, 2) + '\n'],
   [join(root, 'dist/semver.LICENSE'), readFileSync(join(root, 'node_modules/semver/LICENSE'))],
   [join(root, 'dist/valibot.LICENSE'), readFileSync(join(root, 'node_modules/valibot/LICENSE.md'))],
+  [join(root, 'dist/jsonc-parser.LICENSE'), readFileSync(join(root, 'node_modules/jsonc-parser/LICENSE.md'))],
 ]
 for (const [path, bytes] of files) {
   if (process.argv.includes('--check')) {

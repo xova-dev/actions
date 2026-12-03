@@ -44,7 +44,7 @@ export const projectSchema = v.strictObject({
     'environment-name': v.optional(text, ''),
     'concurrency-group': v.optional(text, ''),
     'site-id': v.optional(command, 'documentation'),
-    'deploy-command': v.optional(command, 'npm exec --no -- wrangler deploy'),
+    'wrangler-config': v.optional(command, 'wrangler.jsonc'),
     'deployment-policy': v.optional(v.picklist(['always', 'latest-stable']), 'latest-stable'),
   }), {}),
 })
@@ -74,7 +74,6 @@ export function parseProjectConfig(input, task) {
   docs.cache ??= { ...setup.cache }
   if (['docs', 'recovery'].includes(task) || (task === 'release' && docs.provider !== 'none'))
     required(docs, ['check-command', 'build-command', 'site-directory'], 'docs')
-  if (task === 'deploy' && docs.provider === 'cloudflare') required(docs, ['site-directory'], 'docs')
   if (task === 'code') required(code, ['check-command'], 'code')
   if (task === 'release' && !npm) throw new Error('npm configuration is required.')
   if (task === 'release') required(npm, ['verify-command'], 'npm')

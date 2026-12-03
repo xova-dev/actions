@@ -22,7 +22,7 @@
 
 1. 消费方锁定 release-it 21.1.3，使用 Node ^22.22.2、^24.15.0 或 >=26.0.0，以及 npm 11.5.1+，参考环境为 Node 24。提供 Bash/tar，catalog/workspace 展开显式选择 pnpm。打包/发布关闭生命周期脚本，测试消费 TARBALL，见[候选契约](architecture.zh-CN.md#公共-actions)。
 2. npm Trusted Publishing 配置实际消费方 owner/repository、调用工作流文件名（如 publish.yml）和 npm.environment-name（默认 npm-publish，样例 public-npm/widget-npm）。npm 认证调用方，不是工具库文件名。允许直接 publish，不使用 stage publish 或长期 token。公开 provenance 要求 package.json 公共 repository 元数据匹配，包含大小写；本地 origin 不足以替代。见 [Trusted Publishing](https://docs.npmjs.com/trusted-publishers/) 和 [provenance](https://docs.npmjs.com/generating-provenance-statements/)。
-3. 单独配置 Pages 设置和生产环境。Cloudflare 使用消费方锁定的 Wrangler/配置，以及显式 CLOUDFLARE_API_TOKEN/CLOUDFLARE_ACCOUNT_ID。共享工作流从配置读取环境/锁，直接 composite 任务自行设置门禁；检查不接触生产凭证。
+3. 单独配置 Pages 设置和生产环境。Cloudflare 使用受 Git 跟踪的静态 Wrangler 配置，以及显式 CLOUDFLARE_API_TOKEN/CLOUDFLARE_ACCOUNT_ID。共享工作流从配置读取环境/锁，直接 composite 任务自行设置门禁；检查不接触生产凭证。
 4. 首次使用后分别验收托管运行、registry 版本/dist-tag 和站点。本地测试不证明 OIDC 或平台验收。恢复在新运行中从已确认来源重建，不重标产物或跨运行取回。
 
 ## 独立样例
@@ -31,7 +31,7 @@
 
 npm-package 与 subpackage 提供 package-lock.json，不依赖 mise/pnpm。将各样例源码树（包含隐藏 .github 配置）复制到消费仓库根目录，把工作流放入 .github/workflows/。包名与仓库 example/project 仅作示例：发布前替换为自己拥有的包，将 repository.url 改为消费项目的实际 GitHub 仓库，并配置 Trusted Publishing。使用子目录样例时，repository.directory 须与 packages/widget 的实际路径一致。子目录样例按明确标签发布单个包，不自动规划 workspace 发布；消费方使用共享 [release-it 配置](release-it.zh-CN.md)及原生 CLI/hooks，也可为单包配置命名空间标签。npm 样例还在发布前安装并检查同一 tarball；通用 pnpm fixture 验证 catalog/workspace 版本展开。
 
-docs-only 提供不需要 package.json 的最小构建器，并包含 .well-known 文件，演示隐藏内容传递到 Pages 上传入口。multi-site 是工作流蓝图，不是完整应用：需提供名为 handbook/api 的 npm workspace、匹配的脚本与输出路径、根锁文件中的 Wrangler，以及各站点的 wrangler.jsonc。本地测试覆盖双产物与恢复路径，不验证缺省的消费应用或真实 Cloudflare 部署。
+docs-only 提供不需要 package.json 的最小构建器，并包含 .well-known 文件，演示隐藏内容传递到 Pages 上传入口。multi-site 是工作流蓝图，不是完整应用：需提供名为 handbook/api 的 npm workspace、匹配的脚本与输出路径，以及各站点的 wrangler.jsonc。本地测试覆盖双产物与恢复路径，不验证缺省的消费应用或真实 Cloudflare 部署。
 
 ## Matrix
 
@@ -51,7 +51,7 @@ Matrix 样例仅在 Electron 任务中将根安装过滤到 `@xova/matrix`，保
 
 代码命令显式安装锁定的 uv 环境，并通过 `RSP_INSTALL_ALLOW_NETWORK=1 pnpm release:check` 执行离线 Skill schema 和产品检查。setup.cache 选择 pnpm/npm/uv 下载缓存，docs.cache 只选择 pnpm。安装包测试通过 NPM_CONFIG_CACHE 接受选定 npm 缓存，未显式指定时保留 .cache/rsp-package-install。网络许可只允许填充冷下载缓存，不跳过安装包检查，也不授权模型执行、发布或部署。
 
-Rules 和 Skills 仍是产品输入，不自动启动付费 agent/judge。显式检查覆盖 prepublishOnly，发布不重复执行它。Cloudflare 使用消费方锁定的 Wrangler、配置及已构建站点。
+Rules 和 Skills 仍是产品输入，不自动启动付费 agent/judge。显式检查覆盖 prepublishOnly，发布不重复执行它。Cloudflare 使用toolkit 固定的 Wrangler 和 tag 中的配置部署已构建站点。
 
 ## 组织 .github
 

@@ -35,7 +35,7 @@ Read the [architecture and interface contract](docs/architecture.md), then the
 - [npm-package](examples/npm-package/publish.yml): npm-only project using the publication recipe; no mise or pnpm.
 - [subpackage](examples/subpackage/publish.yml): the shared `release.yml` publishes `packages/widget` on `widget@*` tags. The [project config](examples/subpackage/.github/xova.json) sets the working directory and tag prefix.
 - [docs-only](examples/docs-only/docs.yml): no package.json or npm release; deploys documentation from main.
-- [multi-site](examples/multi-site/docs.yml): blueprint for two npm-workspace sites, separate artifacts, environments and Cloudflare targets. Supply workspaces, locked Wrangler and configurations.
+- [multi-site](examples/multi-site/docs.yml): blueprint for two npm-workspace sites, separate artifacts, environments and Cloudflare targets. Supply workspaces and a tracked Wrangler configuration for each site.
 
 The first three examples are runnable. Before publishing, replace the example package names and repository metadata as described in the [adoption guide](docs/adoption.md).
 

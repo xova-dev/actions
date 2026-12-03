@@ -64,7 +64,7 @@ Setup 先恢复选定工具链。原生 setup-node 缓存 npm/pnpm 下载存储�
 | docs | docs.check-command、docs.build-command 和 docs.site-directory，provider=none 时也需要。 |
 | release | npm.verify-command；仅当 docs.provider 不是 none 时要求上述三项文档构建配置。 |
 | recovery | 上述三项文档构建配置，以及 pages/cloudflare 平台。 |
-| deploy | pages/cloudflare 平台；Cloudflare 还需要 docs.site-directory。Pages 部署已有产物时不需要构建命令。 |
+| deploy | pages/cloudflare 平台。Cloudflare 从 `docs.working-directory` 读取受 Git 跟踪的 `docs.wrangler-config`，默认 `wrangler.jsonc`。 |
 
 未使用的区块可以省略其任务专属命令。任一区块的未知字段、错误类型和显式无效值仍会报错，默认值及文档继承不变。生成的 JSON Schema 描述结构规则；task 来自工作流输入，因此由解析器执行上表的任务规则。
 
@@ -116,6 +116,12 @@ PENDING_ACTIONS_SHA 是显式本地草稿标记。消费方交付前，必须替
 发布先构建文档。需要自动部署时，单独调用 `docs-deploy.yml`，依赖**成功的 release** 且 `docs-source-sha` 非空，沿用同一产物名和配置；不需要部署就省略该任务。不要给 `release.yml` 传平台密钥或 Pages 权限。发布调用方的 `id-token: write` 用于 npm，`contents: write` 只供独立公告任务使用。部署调用方对 Pages **只授予** `contents: read`、`pages: write`、`id-token: write`；Cloudflare 只需 `contents: read` 和平台密钥。
 
 配置统一维护 setup、命令、平台、环境和策略。多站点分别选择受 Git 跟踪的配置文件，以及独立产物名称和 site-id，见[多站点蓝图](../examples/multi-site/docs.yml)。[接入指南](adoption.zh-CN.md)维护管理员配置，[发布指南](releasing.zh-CN.md)维护操作，[验证指南](verification.zh-CN.md)定义测试边界。
+
+### Cloudflare 静态资产
+
+`docs.site-directory` 指定构建输出。部署时校验本次运行产物的仓库、提交和摘要，再在独立目录按配置中的相对 `assets.directory` 还原站点，包含隐藏文件。使用独立 JSONC 配置，资产目录应为其子目录，省略 `main`、`build.command` 和继承配置。toolkit 通过官方 Wrangler Action 运行固定版本的 Wrangler，部署阶段无需安装或构建消费项目。
+
+升级时删除 `docs.deploy-command`。多站点通过 `docs.wrangler-config` 指定各自受 Git 跟踪的配置文件。历史 tag 使用与其配套的 workflow 和 toolkit 版本恢复。
 
 ## 部署策略
 

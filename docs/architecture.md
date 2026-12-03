@@ -34,14 +34,14 @@ Each action.yml owns the authoritative input/output descriptions.
 
 | Action | Contract |
 | --- | --- |
-| [setup](../actions/setup/action.yml) | Explicit toolchain selection, optional npm/pnpm/uv download caches via the cache JSON input, and locked installation on both hits and misses; shared by check/build/publish/Cloudflare jobs. |
+| [setup](../actions/setup/action.yml) | Explicit toolchain selection, optional npm/pnpm/uv download caches via the cache JSON input, and locked installation on both hits and misses; shared by check/build/publish jobs. |
 | [project-config](../actions/project-config/action.yml) | Validate tracked JSON from a clean exact source, normalize defaults, and optionally classify ordinary CI changes. |
 | [check-source](../actions/check-source/action.yml) | Requires expected-sha; verifies HEAD and clean tracked files/index without reading configuration, then returns source-sha. |
 | [checked-ci](../actions/checked-ci/action.yml) | Requires expected-sha; workflow-file defaults to .github/workflows/ci.yml, config-file to .github/xova.json and wait-seconds to 1800. Returns source-sha/run-id only for reusable complete CI at the exact SHA; empty source outputs require complete fallback. Fatal input errors emit input-error=true and fail, blocking fallback and publication. |
 | [npm-publish](../actions/npm-publish/action.yml) | Requires release-tag and verify-command; optional expected-sha, tag-prefix (v), working-directory (.), npm-tag (auto), package-manager (npm) and package-verify-command. Returns source-sha/version, tarball-sha256 and publication-artifact after publication. |
 | [docs-build](../actions/docs-build/action.yml) | Requires expected-sha, check-command, build-command, site-directory; optional working-directory (.), artifact-name (documentation), retention-days (7). Uploads an artifact and returns source-sha. |
 | [docs-pages](../actions/docs-pages/action.yml) | Requires expected-sha; optional artifact-name (documentation). Validates then deploys, returning page-url. Does not need checkout or npm dependencies. |
-| [docs-cloudflare](../actions/docs-cloudflare/action.yml) | Requires expected-sha, site-directory, deploy-command; optional artifact-name and working-directory. Caller checks out that commit, installs locked deployment tools and provides credentials in the step environment. |
+| [docs-cloudflare](../actions/docs-cloudflare/action.yml) | Requires expected-sha, api-token and account-id. Optional artifact-name, working-directory and wrangler-config. The caller checks out the exact commit. The adapter validates the artifact and runs the pinned Wrangler Action in a temporary directory. |
 | [release-source](../actions/release-source/action.yml) | Early native tag/SHA and provider/policy validation; recovery requires a confirmed expected-sha. Does not replace final package verification. |
 | [latest-release](../actions/latest-release/action.yml) | Requires release-tag and expected-sha. `latest-only=false` accepts an already published stable Release; the default additionally requires it to be latest. API errors/source mismatches fail. |
 
@@ -49,8 +49,7 @@ Operation composites install no project tools/dependencies; setup is the explici
 publication also needs tar, locked release-it 21.1.3, npm 11.5.1+, a public repository
 and Trusted Publishing. release-it requires Node ^22.22.2, ^24.15.0 or >=26.0.0.
 Latest-release and checked-ci need gh. Pages callers grant contents:read, pages:write and id-token:write;
-publication grants id-token:write. Cloudflare credentials are explicit step
-environment variables CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.
+publication grants id-token:write. The Cloudflare job passes CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID to the adapter for the Wrangler step.
 
 There is no skip-validation switch. Failed checks stop packing/upload/deployment.
 Package verification and documentation builds require clean tracked files and
@@ -125,9 +124,7 @@ Artifacts from the same run contain site/ and source.json with required fields:
 
 The digest hashes sorted relative file paths and contents with length prefixes.
 Deployment requires schema version 1, the caller repository, expected-sha and a
-matching content digest. Empty sites, symlinks and nonregular files fail. Build and
-Cloudflare restore paths must be project subdirectories; outside/symlink-parent
-restore targets fail before deletion. Default retention is seven days.
+matching content digest. Empty sites, symlinks and nonregular files fail. Build output must be a project subdirectory. Cloudflare restores into a fresh staging directory under the tracked configuration's relative assets path. Default retention is seven days.
 Each deployment action invocation uses a fresh download directory so repeated
 invocations in one job cannot merge artifacts from different sites.
 

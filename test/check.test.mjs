@@ -149,8 +149,8 @@ test('the shared check job applies setup caches to code and the documentation re
     assert.equal(checked.status, 0, checked.logs)
     assert.deepEqual(caches, kind === 'code' ? ['npm'] : [])
   }
-  for (const [name, id, section] of [['check', 'check', 'setup'], ['release', 'publish', 'setup'], ['docs-deploy', 'cloudflare', 'docs']]) {
+  for (const [name, id] of [['check', 'check'], ['release', 'publish']]) {
     const step = workflow(name).jobs[id].steps.find(step => step.uses === '$/actions/setup')
-    assert.match(step.with.cache, new RegExp('\\.' + section + '\\.cache'))
+    assert.match(step.with.cache, /\.setup\.cache/)
   }
 })

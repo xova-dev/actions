@@ -418,7 +418,7 @@ var projectSchema = strictObject({
     "environment-name": optional(text, ""),
     "concurrency-group": optional(text, ""),
     "site-id": optional(command, "documentation"),
-    "deploy-command": optional(command, "npm exec --no -- wrangler deploy"),
+    "wrangler-config": optional(command, "wrangler.jsonc"),
     "deployment-policy": optional(picklist(["always", "latest-stable"]), "latest-stable")
   }), {})
 });
@@ -447,7 +447,6 @@ function parseProjectConfig(input, task) {
   docs.cache ??= { ...setup.cache };
   if (["docs", "recovery"].includes(task) || task === "release" && docs.provider !== "none")
     required(docs, ["check-command", "build-command", "site-directory"], "docs");
-  if (task === "deploy" && docs.provider === "cloudflare") required(docs, ["site-directory"], "docs");
   if (task === "code") required(code, ["check-command"], "code");
   if (task === "release" && !npm) throw new Error("npm configuration is required.");
   if (task === "release") required(npm, ["verify-command"], "npm");

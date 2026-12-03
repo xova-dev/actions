@@ -42,7 +42,7 @@ Start with [project configuration and runtime inputs](project-workflows.md); tha
 
 1. Install the consumer's locked release-it 21.1.3, with Node ^22.22.2, ^24.15.0 or >=26.0.0, and npm 11.5.1+. Node 24 is the reference setup. Supply Bash/tar; select pnpm explicitly for catalog/workspace expansion. Lifecycle scripts are disabled during packing/publication; tests consume TARBALL. See the [candidate contract](architecture.md#public-actions).
 2. Configure npm Trusted Publishing for the consumer owner/repository, caller workflow filename (for example publish.yml), and npm.environment-name (default npm-publish; examples public-npm/widget-npm). npm authenticates the caller, not the toolkit filename. Allow direct publish, not stage publish or long-lived tokens. Public provenance requires matching public package.json repository metadata, including case; local origin is insufficient. See [Trusted Publishing](https://docs.npmjs.com/trusted-publishers/) and [provenance](https://docs.npmjs.com/generating-provenance-statements/).
-3. Configure Pages settings and production environments separately. Cloudflare needs the consumer's locked Wrangler/configuration and explicit CLOUDFLARE_API_TOKEN/CLOUDFLARE_ACCOUNT_ID. Shared workflows read environments/locks from configuration; direct composite jobs set their own gates. Keep credentials separate from checks.
+3. Configure Pages settings and production environments separately. Cloudflare needs a tracked static Wrangler configuration and explicit CLOUDFLARE_API_TOKEN/CLOUDFLARE_ACCOUNT_ID. Shared workflows read environments/locks from configuration; direct composite jobs set their own gates. Keep credentials separate from checks.
 4. On first use, verify the hosted run, registry version/dist-tag and deployed site separately. Local tests do not establish OIDC or provider acceptance. Recovery rebuilds from confirmed source in a new run; artifacts are not relabelled or fetched across runs.
 
 ## Independent examples
@@ -68,7 +68,7 @@ publication. Generic pnpm fixtures test catalog/workspace version expansion.
 docs-only includes a minimal builder without package.json and a .well-known file
 to demonstrate hidden content surviving the Pages handoff. multi-site is a workflow
 blueprint, not a complete application: supply npm workspaces named handbook/api,
-matching scripts/output paths, a root lockfile with Wrangler, and each site's
+matching scripts/output paths, and each site's
 wrangler.jsonc. Local tests cover the two artifact/restore paths, not that absent
 consumer application or real Cloudflare deployment.
 
@@ -92,7 +92,7 @@ The code command explicitly installs the locked uv environment and runs `RSP_INS
 
 Rules and Skills remain product inputs. Do not start paid agents/judges automatically.
 Explicit checks cover prepublishOnly; publication does not repeat it. Cloudflare
-uses the consumer's locked Wrangler/configuration and the already-built site.
+deploys the already-built site with the toolkit-pinned Wrangler and the tagged configuration.
 
 ## Organization .github
 

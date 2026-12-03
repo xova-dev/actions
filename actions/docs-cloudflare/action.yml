@@ -1,5 +1,5 @@
 name: Deploy a documentation artifact to Cloudflare
-description: Validate and restore a built site before running the caller's locked Wrangler command.
+description: Deploy a verified static site using its tracked configuration and the toolkit's Wrangler version.
 inputs:
   expected-sha:
     description: Exact source commit approved by the caller for deployment.
@@ -8,13 +8,16 @@ inputs:
     description: Documentation artifact from this workflow run.
     default: documentation
   working-directory:
-    description: Checked-out project with installed deployment dependencies.
+    description: Checked-out directory containing the selected configuration.
     default: '.'
-  site-directory:
-    description: Assets subdirectory expected by the caller's Wrangler configuration.
+  wrangler-config:
+    description: Tracked static Worker JSONC file relative to working-directory.
+    default: wrangler.jsonc
+  api-token:
+    description: Token for the Cloudflare deployment.
     required: true
-  deploy-command:
-    description: Command invoking the caller's locked Wrangler dependency.
+  account-id:
+    description: Cloudflare account for the deployment.
     required: true
 runs:
   using: composite
@@ -29,20 +32,22 @@ runs:
       with:
         name: ${{ inputs.artifact-name }}
         path: ${{ steps.directory.outputs.path }}
-    - name: Restore verified documentation
+    - id: restore
+      name: Restore verified documentation
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
         XOVA_ACTION_PATH: ${{ github.action_path }}
         ARTIFACT_DIRECTORY: ${{ steps.download.outputs.download-path }}
         EXPECTED_SHA: ${{ inputs.expected-sha }}
-        SITE_DIRECTORY: ${{ inputs.site-directory }}
+        WRANGLER_CONFIG: ${{ inputs.wrangler-config }}
       run: node "$XOVA_ACTION_PATH/../../lib/cli.mjs" docs-restore
     - name: Deploy verified documentation
-      shell: bash
-      working-directory: ${{ inputs.working-directory }}
-      env:
-        COMMAND: ${{ inputs.deploy-command }}
-      run: |
-        test -n "${COMMAND//[[:space:]]/}"
-        bash -e -o pipefail -c "$COMMAND"
+      uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+      with:
+        apiToken: ${{ inputs.api-token }}
+        accountId: ${{ inputs.account-id }}
+        workingDirectory: ${{ steps.restore.outputs.deploy-directory }}
+        wranglerVersion: '4.157.0'
+        packageManager: npm
+        command: deploy --config site/wrangler.jsonc

@@ -64,7 +64,7 @@ Required settings follow the selected task:
 | docs | docs.check-command, docs.build-command and docs.site-directory, including provider=none. |
 | release | npm.verify-command; the three docs build settings above only when docs.provider is not none. |
 | recovery | The three docs build settings above and a pages/cloudflare provider. |
-| deploy | A pages/cloudflare provider; Cloudflare also requires docs.site-directory. Pages does not need build commands to deploy an existing artifact. |
+| deploy | A pages/cloudflare provider. Cloudflare reads the tracked `docs.wrangler-config` (default `wrangler.jsonc`) relative to `docs.working-directory`. |
 
 Unused sections may omit their task-specific commands. Unknown fields, invalid types and explicitly invalid values still fail in every section; defaults and docs inheritance are unchanged. The generated JSON Schema describes structural rules, while the parser enforces this task table because task is a workflow input.
 
@@ -116,6 +116,12 @@ All entries accept config-file. check also accepts kind/source-sha/detect-change
 Release builds docs before npm. For automatic deployment use a sibling `docs-deploy.yml` job **after successful release**, only if `docs-source-sha` is nonempty, with the same artifact name and config. Omit the job to skip deployment. Do not pass provider secrets or Pages grants into `release.yml`. Its caller grants `id-token: write` for npm and `contents: write` for the isolated announcement. At the deployment call boundary grant Pages **only** `contents: read`, `pages: write`, `id-token: write`; Cloudflare needs only `contents: read` and its provider secrets.
 
 Configuration owns setup, commands, providers, environments and policies. Multiple sites select separate tracked configuration files with distinct artifact names and site IDs; see the [multi-site blueprint](../examples/multi-site/docs.yml). [Adoption](adoption.md) covers administrator setup, [releasing](releasing.md) covers operations, and [verification](verification.md) defines test limits.
+
+### Cloudflare static assets
+
+`docs.site-directory` selects the build output. Deployment verifies the same-run artifact's repository, commit and digest, then restores it under the configuration's relative `assets.directory` in a fresh directory, including dotfiles. Supply a standalone JSONC configuration with an assets subdirectory and no `main`, `build.command` or inherited configuration. The toolkit pins Wrangler and invokes the official Wrangler Action. Deployment needs no consumer install or build.
+
+When upgrading, remove `docs.deploy-command`. For multiple sites set `docs.wrangler-config` to the tracked file for each site. Recover older tags with their matching workflow and toolkit revision.
 
 ## Deployment policy
 

@@ -11,7 +11,7 @@ test('bundle validation rejects missing or changed code and license without rewr
   const source = readFileSync(join(root, 'config/project.mjs'), 'utf8')
   project.write('config/project.mjs', source)
   mkdirSync(join(project.cwd, 'node_modules'))
-  for (const name of ['esbuild', 'semver', 'valibot', '@valibot/to-json-schema']) {
+  for (const name of ['esbuild', 'semver', 'valibot', 'jsonc-parser', '@valibot/to-json-schema']) {
     mkdirSync(join(project.cwd, 'node_modules', name, '..'), { recursive: true })
     symlinkSync(join(root, 'node_modules', name), join(project.cwd, 'node_modules', name))
   }
@@ -26,7 +26,7 @@ test('bundle validation rejects missing or changed code and license without rewr
   assert.equal(generated.status, 0, output(generated))
   const valid = build('--check')
   assert.equal(valid.status, 0, output(valid))
-  for (const name of ['dist/semver.mjs', 'dist/semver.LICENSE', 'dist/project-config.mjs', 'dist/valibot.LICENSE', 'config/project.schema.json']) {
+  for (const name of ['dist/semver.mjs', 'dist/semver.LICENSE', 'dist/project-config.mjs', 'dist/valibot.LICENSE', 'dist/jsonc.mjs', 'dist/jsonc-parser.LICENSE', 'config/project.schema.json']) {
     const path = join(project.cwd, name)
     const original = readFileSync(path, 'utf8')
     const changed = original + '\nchanged\n'

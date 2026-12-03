@@ -7,7 +7,7 @@
     "site-directory": "sites/handbook/dist",
     "site-id": "handbook",
     "environment-name": "docs-handbook",
-    "deploy-command": "npm exec --no -- wrangler deploy --config sites/handbook/wrangler.jsonc",
+    "wrangler-config": "sites/handbook/wrangler.jsonc",
     "deployment-policy": "always"
   }
 }

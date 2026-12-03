@@ -63,7 +63,7 @@ function recoveryGraph() {
 
 function assertRecoveryBoundary(graph) {
   const visited = new Set()
-  const hosted = new Set(['actions/checkout', 'actions/setup-node', 'jdx/mise-action', 'actions/cache', 'actions/upload-artifact', 'actions/download-artifact', 'actions/configure-pages', 'actions/upload-pages-artifact', 'actions/deploy-pages'])
+  const hosted = new Set(['actions/checkout', 'actions/setup-node', 'jdx/mise-action', 'actions/cache', 'actions/upload-artifact', 'actions/download-artifact', 'actions/configure-pages', 'actions/upload-pages-artifact', 'actions/deploy-pages', 'cloudflare/wrangler-action'])
   function steps(items) {
     for (const step of items) {
       if (!step.uses) continue
@@ -142,6 +142,7 @@ test('deployment requires a tracked valid provider and a tag for stable policy b
 test('both providers evaluate latest-stable after their shared environment and concurrency gate', () => {
   const deployment = workflow('docs-deploy')
   assert.deepEqual(deployment.jobs.cloudflare.permissions, { contents: 'read' })
+  assert.equal(deployment.jobs.cloudflare.steps.some(step => step.uses === '$/actions/setup'), false)
   for (const provider of ['pages', 'cloudflare']) {
     const name = 'docs-' + provider
     const job = deployment.jobs[provider]

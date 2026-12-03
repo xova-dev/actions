@@ -28,7 +28,7 @@
 - [npm-package](examples/npm-package/publish.yml)：仅使用 npm，通过发布工作流接入，不需要 mise 或 pnpm。
 - [subpackage](examples/subpackage/publish.yml)：推送 `widget@*` 标签时，共享工作流 `release.yml` 发布 `packages/widget`；工作目录和标签前缀在[项目配置](examples/subpackage/.github/xova.json)中声明。
 - [docs-only](examples/docs-only/docs.yml)：没有 package.json 或 npm 发布，从 main 部署文档。
-- [multi-site](examples/multi-site/docs.yml)：两个 npm workspace 站点的蓝图，分别使用独立产物、环境和 Cloudflare 目标；需提供 workspace、锁定的 Wrangler 及配置。
+- [multi-site](examples/multi-site/docs.yml)：两个 npm workspace 站点的蓝图，分别使用独立产物、环境和 Cloudflare 目标；需提供 workspace 和各站点受 Git 跟踪的 Wrangler 配置。
 
 前三个样例可直接运行。发布前按[接入指南](docs/adoption.zh-CN.md)替换示例包名和仓库元数据。
 

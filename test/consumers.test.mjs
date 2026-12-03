@@ -145,12 +145,14 @@ test('a docs-only consumer builds and reaches Pages without package.json, npm pu
   assert.notEqual(rejected.status, 0)
 })
 
-test('two deployment targets restore their own artifacts and run caller deployment commands', t => {
+test('two static Workers deploy their own verified sites with isolated Wrangler configurations', t => {
   const project = fixture(t)
   cpSync(join(root, 'examples/multi-site/.github'), join(project.cwd, '.github'), { recursive: true })
-  const sha = project.commit('docs: multiple deployment configurations')
   const document = example('multi-site', 'docs.yml')
   const sites = document.jobs.deploy.strategy.matrix.site
+  for (const site of sites)
+    project.write('sites/' + site + '/wrangler.jsonc', { name: site, assets: { directory: './public' } })
+  const sha = project.commit('docs: multiple deployment configurations')
   const groups = new Set()
   const downloads = new Set()
   for (const site of sites) {
@@ -162,23 +164,36 @@ test('two deployment targets restore their own artifacts and run caller deployme
     assert.equal(docs['environment-name'], 'docs-' + site)
     const source = 'built/' + site
     project.write(source + '/index.html', site)
+    project.write(source + '/.well-known/identity', site)
     let artifact
     const build = composite('docs-build', project.cwd, {
       'expected-sha': sha, 'check-command': 'test -f ' + source + '/index.html',
-      'build-command': 'mkdir -p ' + docs['site-directory'] + ' && cp ' + source + '/index.html ' + docs['site-directory'] + '/index.html',
+      'build-command': 'mkdir -p ' + docs['site-directory'] + ' && cp -R ' + source + '/. ' + docs['site-directory'],
       'site-directory': docs['site-directory'], 'artifact-name': 'docs-' + site,
     }, {}, (uses, inputs) => { artifact = inputs.path; return {} })
     assert.equal(build.status, 0, build.logs)
+    let wranglerCalls = 0
     const deploy = composite('docs-cloudflare', project.cwd, {
-      'expected-sha': sha, 'artifact-name': 'docs-' + site, 'site-directory': docs['site-directory'],
-      'deploy-command': 'cp ' + docs['site-directory'] + '/index.html deployed-' + site,
+      'expected-sha': sha, 'artifact-name': 'docs-' + site, 'wrangler-config': docs['wrangler-config'],
     }, {}, (uses, inputs) => {
-      assert.equal(inputs.name, 'docs-' + site)
-      downloads.add(inputs.path)
-      return { 'download-path': artifact }
+      if (uses.startsWith('actions/download-artifact@')) {
+        assert.equal(inputs.name, 'docs-' + site)
+        downloads.add(inputs.path)
+        return { 'download-path': artifact }
+      }
+      assert.match(uses, /^cloudflare\/wrangler-action@[a-f0-9]{40}$/)
+      wranglerCalls++
+      assert.equal(inputs.command, 'deploy --config site/wrangler.jsonc')
+      assert.equal(inputs.packageManager, 'npm')
+      assert.match(inputs.wranglerVersion, /^\d+\.\d+\.\d+$/)
+      const path = join(inputs.workingDirectory, 'site')
+      assert.equal(readFileSync(join(path, 'wrangler.jsonc'), 'utf8'), readFileSync(join(project.cwd, docs['wrangler-config']), 'utf8'))
+      for (const file of ['index.html', '.well-known/identity'])
+        assert.equal(readFileSync(join(path, 'public', file), 'utf8'), site)
+      return {}
     })
     assert.equal(deploy.status, 0, deploy.logs)
-    assert.equal(readFileSync(join(project.cwd, 'deployed-' + site), 'utf8'), site)
+    assert.equal(wranglerCalls, 1, `Expected one Wrangler deployment for ${site}`)
     const group = workflow('docs-deploy').jobs.cloudflare.concurrency.group
       .replaceAll('github.repository', 'fixture/project').replaceAll('fromJSON(needs.validate.outputs.config).docs.site-id', site)
     groups.add(group)

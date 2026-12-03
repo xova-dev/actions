@@ -131,23 +131,37 @@ test('deployment adapters validate schema, repository, SHA and content without r
   assert.notEqual(runStep(validate, project.cwd, env).status, 0)
 })
 
-test('Cloudflare restores only matching artifacts and protects root and symlinked destinations', t => {
+test('Cloudflare prepares the tracked static configuration and matching artifact in isolation', t => {
   const project = fixture(t)
+  const config = '\uFEFF{ // static site\n "assets": {"directory": "./public", "not_found_handling": "404-page", "html_handling": "auto-trailing-slash"},\n}\n'
+  project.write('wrangler.jsonc', config)
+  for (const [name, fields] of Object.entries({
+    root: { assets: { directory: '.' } }, outside: { assets: { directory: '../escape' } },
+    absolute: { assets: { directory: '/tmp/site' } },
+    build: { build: { command: 'exit 1' } }, worker: { main: 'index.js' },
+  })) project.write(name + '.jsonc', { assets: { directory: 'dist' }, ...fields })
+  project.write('missing.jsonc', '{}')
+  project.write('invalid.jsonc', '{"assets":{"directory":"dist"} garbage}')
+  const sha = project.commit('docs: static configurations')
   const directory = artifact(project)
   project.write('public/stale.html', 'stale')
-  const restore = actionStep('docs-cloudflare', 'Restore verified documentation').run
-  const env = { ARTIFACT_DIRECTORY: directory, EXPECTED_SHA: project.git('rev-parse', 'HEAD'), SITE_DIRECTORY: 'public' }
+  project.write('untracked.jsonc', config)
+  const restore = actionStep('docs-cloudflare', 'restore').run
+  const env = { ARTIFACT_DIRECTORY: directory, EXPECTED_SHA: sha, WRANGLER_CONFIG: 'wrangler.jsonc' }
   const result = runStep(restore, project.cwd, env)
   assert.equal(result.status, 0, output(result))
-  assert.equal(readFileSync(join(project.cwd, 'public/index.html'), 'utf8'), '<h1>Docs</h1>')
-  assert.equal(existsSync(join(project.cwd, 'public/stale.html')), false)
-  for (const target of ['.', '..']) assert.notEqual(runStep(restore, project.cwd, { ...env, SITE_DIRECTORY: target }).status, 0)
-  const outside = fixture(t)
-  outside.write('public/keep.txt', 'keep')
-  symlinkSync(outside.cwd, join(project.cwd, 'linked'))
-  assert.notEqual(runStep(restore, project.cwd, { ...env, SITE_DIRECTORY: 'linked/public' }).status, 0)
-  assert.equal(readFileSync(join(outside.cwd, 'public/keep.txt'), 'utf8'), 'keep')
+  const staged = join(fields(project.cwd)['deploy-directory'], 'site')
+  assert.equal(readFileSync(join(staged, 'wrangler.jsonc'), 'utf8'), config)
+  assert.equal(readFileSync(join(staged, 'public/index.html'), 'utf8'), '<h1>Docs</h1>')
+  assert.equal(existsSync(join(staged, 'public/stale.html')), false)
+  assert.equal(existsSync(join(project.cwd, 'public/stale.html')), true)
+  for (const name of ['root', 'outside', 'absolute', 'missing', 'build', 'worker', 'invalid', 'untracked'])
+    assert.notEqual(runStep(restore, project.cwd, { ...env, WRANGLER_CONFIG: name + '.jsonc' }).status, 0, name)
+  assert.notEqual(runStep(restore, project.cwd, { ...env, ARTIFACT_DIRECTORY: join(project.cwd, 'absent') }).status, 0)
   assert.notEqual(runStep(restore, project.cwd, { ...env, EXPECTED_SHA: 'a'.repeat(40) }).status, 0)
+  writeFileSync(join(directory, 'site/index.html'), 'tampered')
+  assert.notEqual(runStep(restore, project.cwd, env).status, 0)
+  writeFileSync(join(directory, 'site/index.html'), '<h1>Docs</h1>')
   project.write('source.js', 'changed deployment checkout')
   assert.notEqual(runStep(restore, project.cwd, env).status, 0)
 })
