@@ -135,13 +135,19 @@ test('standard workflows expose only configuration and runtime selectors', () =>
   for (const id of ['source', 'documentation']) assert.deepEqual(workflow('release').jobs[id].permissions, { contents: 'read' })
 })
 
-test('the shared check job applies setup caches to code and the documentation replacement to docs', t => {
+test('code and docs use their selected install command, directory and cache', t => {
   for (const kind of ['code', 'docs']) {
     const project = configured(t, config => {
       config.setup.cache = { npm: 'package.json' }
+      config.setup['install-command'] = 'touch code-installed'
+      config.docs['working-directory'] = 'guide'
+      config.docs['install-command'] = 'touch docs-installed'
       config.docs.cache = {}
-      config.code['check-command'] = 'test -n "$NPM_CONFIG_CACHE"'
+      config.code['check-command'] = 'test -f code-installed && test -n "$NPM_CONFIG_CACHE"'
+      config.docs['check-command'] = 'test -f docs-installed'
     })
+    project.write('guide/source.js', 'export const answer = 42')
+    project.commit('docs: add guide source')
     const caches = []
     const checked = check(project, { kind }, (uses, inputs) => {
       if (inputs.cache) caches.push(inputs.cache)
@@ -149,9 +155,9 @@ test('the shared check job applies setup caches to code and the documentation re
     })
     assert.equal(checked.status, 0, checked.logs)
     assert.deepEqual(caches, kind === 'code' ? ['npm'] : [])
+    assert.equal(existsSync(join(project.cwd, 'guide/docs-installed')), kind === 'docs')
+    assert.equal(existsSync(join(project.cwd, 'code-installed')), kind === 'code')
   }
-  for (const [name, id] of [['check', 'check'], ['release', 'publish']]) {
-    const step = workflow(name).jobs[id].steps.find(step => step.uses === '$/actions/setup')
-    assert.match(step.with.cache, /\.setup\.cache/)
-  }
+  const publishSetup = workflow('release').jobs.publish.steps.find(step => step.uses === '$/actions/setup')
+  assert.match(publishSetup.with.cache, /\.setup\.cache/)
 })

@@ -64,6 +64,22 @@ test('CI runs code/docs checks in parallel and verifies both outputs and the dow
   assertReadOnlyBoundary(ci, workflow('check'), action('docs-build'))
 })
 
+test('CI rejects missing or malformed docs artifact IDs before downloading', t => {
+  const { steps } = workflow('ci').jobs.verify
+  const downloadIndex = steps.findIndex(step => step.uses?.startsWith('actions/download-artifact@'))
+  const guard = steps[downloadIndex - 1]
+  assert.equal(guard.env.ARTIFACT_ID, steps[downloadIndex].with['artifact-ids'])
+  const { cwd } = fixture(t)
+  for (const id of ['', '0', '-1', '1,2', 'abc', '12345678901']) {
+    const result = runStep(guard.run, cwd, { ARTIFACT_ID: id })
+    if (id === '12345678901') assert.equal(result.status, 0, output(result))
+    else {
+      assert.notEqual(result.status, 0)
+      assert.match(output(result), /check\(kind=docs\).*artifact-id/)
+    }
+  }
+})
+
 test('CI integration rejects nested publishers, elevated grants and production environments', () => {
   for (const mutate of [
     ({ definition }) => definition.runs.steps.push({ uses: '$/actions/npm-publish' }),

@@ -62,8 +62,15 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
+      - name: Require the artifact ID from the docs check
+        env:
+          ARTIFACT_ID: ${{ needs.docs.outputs.artifact-id }}
+        run: |
+          if ! [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]; then
+            echo '::error::check(kind=docs) must return a positive integer artifact-id.'
+            exit 1
+          fi
       - id: download
-        if: needs.docs.outputs.artifact-id != ''
         uses: actions/download-artifact@v7
         with:
           artifact-ids: ${{ needs.docs.outputs.artifact-id }}

@@ -69,11 +69,11 @@ jobs:
           base-sha: ${{ github.event.pull_request.base.sha || github.event.before }}
       - uses: $/actions/setup
         with:
-          toolchain: ${{ fromJSON(steps.config.outputs.config).setup.toolchain }}
-          node-version: ${{ fromJSON(steps.config.outputs.config).setup.node-version }}
-          install-command: ${{ inputs.kind == 'docs' && fromJSON(steps.config.outputs.config).docs.install-command || fromJSON(steps.config.outputs.config).setup.install-command }}
-          working-directory: ${{ inputs.kind == 'docs' && fromJSON(steps.config.outputs.config).docs.working-directory || fromJSON(steps.config.outputs.config).setup.working-directory }}
-          cache: ${{ inputs.kind == 'docs' && toJSON(fromJSON(steps.config.outputs.config).docs.cache) || toJSON(fromJSON(steps.config.outputs.config).setup.cache) }}
+          toolchain: ${{ fromJSON(steps.config.outputs.setup).toolchain }}
+          node-version: ${{ fromJSON(steps.config.outputs.setup).node-version }}
+          install-command: ${{ fromJSON(steps.config.outputs.setup).install-command }}
+          working-directory: ${{ fromJSON(steps.config.outputs.setup).working-directory }}
+          cache: ${{ toJSON(fromJSON(steps.config.outputs.setup).cache) }}
       - name: Validate source before code checks
         if: inputs.kind == 'code'
         uses: $/actions/check-source

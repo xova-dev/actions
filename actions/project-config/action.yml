@@ -20,6 +20,9 @@ outputs:
   config:
     description: Validated configuration with explicit defaults.
     value: ${{ steps.config.outputs.config }}
+  setup:
+    description: Setup settings for the selected task, including documentation overrides for docs checks.
+    value: ${{ steps.config.outputs.setup }}
   source-sha:
     description: Exact configuration source.
     value: ${{ steps.config.outputs.source-sha }}
