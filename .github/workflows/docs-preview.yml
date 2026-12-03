@@ -118,4 +118,4 @@ jobs:
           PREVIEW_URL: ${{ steps.wrangler.outputs.preview-url }}
           SOURCE_SHA: ${{ inputs.source-sha }}
         run: |
-          printf 'Preview of `%s`\n\n%s\n' "$SOURCE_SHA" "$PREVIEW_URL" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Preview of %s\n\n%s\n' "$SOURCE_SHA" "$PREVIEW_URL" >> "$GITHUB_STEP_SUMMARY"
