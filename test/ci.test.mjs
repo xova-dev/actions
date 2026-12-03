@@ -158,7 +158,7 @@ test('the verifier also rejects unexpected HTML and hidden content with valid ar
     value.write(builder, readFileSync(join(value.cwd, builder), 'utf8').replaceAll(before, after))
     value.commit('test: produce unexpected documentation')
     const env = runPaths(value)
-    assert.doesNotThrow(() => validate({ ...env, EXPECTED_SHA: env.GITHUB_SHA, GITHUB_REPOSITORY: 'fixture/project' }))
+    assert.doesNotThrow(() => validate({ ...env, EXPECTED_SHA: env.GITHUB_SHA, GITHUB_REPOSITORY: 'fixture/project', SITE_ID: 'documentation' }))
     assert.notEqual(runStep(workflow('ci').jobs.verify.steps.at(-1).run, value.cwd, env).status, 0)
   }
 })

@@ -1,0 +1,121 @@
+name: Preview checked Cloudflare documentation
+on:
+  workflow_call:
+    inputs:
+      config-file:
+        type: string
+        default: .github/xova.json
+      source-sha:
+        description: Exact commit reachable from a branch or tag in the caller repository.
+        type: string
+        required: true
+      checked-artifact:
+        description: Existing documentation artifact from this run. Omit to check and build once.
+        type: string
+        default: ''
+    outputs:
+      preview-url:
+        description: Immutable URL for this preview deployment.
+        value: ${{ jobs.preview.outputs.preview-url }}
+permissions:
+  contents: read
+jobs:
+  source:
+    if: github.event_name == 'workflow_dispatch' && vars.XOVA_DOCS_PREVIEW_WORKER != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      artifact-name: ${{ inputs.checked-artifact || steps.site.outputs.artifact-name }}
+      working-directory: ${{ fromJSON(steps.config.outputs.config).docs.working-directory }}
+      site-id: ${{ fromJSON(steps.config.outputs.config).docs.site-id }}
+      wrangler-config: ${{ fromJSON(steps.config.outputs.config).docs.wrangler-config }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select a commit from this repository
+        env:
+          SOURCE_SHA: ${{ inputs.source-sha }}
+        run: |
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo 'A full commit SHA is required.' >&2; exit 1; }
+          test "$(git cat-file -t "$SOURCE_SHA")" = commit
+          test -n "$(git for-each-ref --count=1 --contains="$SOURCE_SHA" --format='%(refname)' refs/remotes/origin/ refs/tags/)"
+          git checkout --detach "$SOURCE_SHA"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - id: config
+        uses: $/actions/project-config
+        with:
+          config-file: ${{ inputs.config-file }}
+          expected-sha: ${{ inputs.source-sha }}
+          task: deploy
+      - name: Select the Cloudflare site artifact
+        id: site
+        env:
+          PROVIDER: ${{ fromJSON(steps.config.outputs.config).docs.provider }}
+          SITE_ID: ${{ fromJSON(steps.config.outputs.config).docs.site-id }}
+        run: |
+          test "$PROVIDER" = cloudflare
+          site_key=$(printf '%s' "$SITE_ID" | git hash-object --stdin)
+          echo "artifact-name=documentation-preview-$site_key" >> "$GITHUB_OUTPUT"
+  documentation:
+    needs: source
+    if: inputs.checked-artifact == ''
+    uses: ./.github/workflows/check.yml
+    with:
+      kind: docs
+      config-file: ${{ inputs.config-file }}
+      source-sha: ${{ inputs.source-sha }}
+      artifact-name: ${{ needs.source.outputs.artifact-name }}
+  preview:
+    needs: [source, documentation]
+    if: >-
+      !cancelled() && needs.source.result == 'success' &&
+      ((inputs.checked-artifact != '' && needs.documentation.result == 'skipped') ||
+       (needs.documentation.result == 'success' && needs.documentation.outputs.source-sha == inputs.source-sha))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: docs-preview
+      url: ${{ steps.wrangler.outputs.preview-url }}
+    concurrency:
+      group: docs-preview-${{ github.repository }}-${{ vars.XOVA_DOCS_PREVIEW_WORKER }}
+      queue: max
+    outputs:
+      preview-url: ${{ steps.wrangler.outputs.preview-url }}
+    steps:
+      - name: Require the preview account and token
+        env:
+          PREVIEW_ACCOUNT: ${{ secrets.CLOUDFLARE_PREVIEW_ACCOUNT_ID }}
+          PREVIEW_TOKEN: ${{ secrets.CLOUDFLARE_PREVIEW_API_TOKEN }}
+        run: test -n "$PREVIEW_ACCOUNT" && test -n "$PREVIEW_TOKEN"
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.source-sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - id: wrangler
+        uses: $/actions/docs-cloudflare
+        with:
+          target: preview
+          preview-worker: ${{ vars.XOVA_DOCS_PREVIEW_WORKER }}
+          expected-sha: ${{ inputs.source-sha }}
+          artifact-name: ${{ needs.source.outputs.artifact-name }}
+          working-directory: ${{ needs.source.outputs.working-directory }}
+          site-id: ${{ needs.source.outputs.site-id }}
+          wrangler-config: ${{ needs.source.outputs.wrangler-config }}
+          api-token: ${{ secrets.CLOUDFLARE_PREVIEW_API_TOKEN }}
+          account-id: ${{ secrets.CLOUDFLARE_PREVIEW_ACCOUNT_ID }}
+      - name: Report the preview URL
+        env:
+          PREVIEW_URL: ${{ steps.wrangler.outputs.preview-url }}
+          SOURCE_SHA: ${{ inputs.source-sha }}
+        run: |
+          printf 'Preview of `%s`\n\n%s\n' "$SOURCE_SHA" "$PREVIEW_URL" >> "$GITHUB_STEP_SUMMARY"

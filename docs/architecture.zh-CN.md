@@ -33,7 +33,7 @@
 | [npm-publish](../actions/npm-publish/action.yml) | 必填 release-tag、verify-command；可选 expected-sha、tag-prefix（v）、working-directory（.）、npm-tag（auto）、package-manager（npm）及 package-verify-command；发布成功后返回 source-sha、version、tarball-sha256 和 publication-artifact。 |
 | [docs-build](../actions/docs-build/action.yml) | 必填 expected-sha、check-command、build-command、site-directory；可选 working-directory（.）、artifact-name（documentation）、retention-days（7）；上传产物，返回 source-sha。 |
 | [docs-pages](../actions/docs-pages/action.yml) | 必填 expected-sha；artifact-name 默认 documentation；验证后部署，返回 page-url，不需要检出或 npm 依赖。 |
-| [docs-cloudflare](../actions/docs-cloudflare/action.yml) | 必填 expected-sha、api-token 和 account-id，可选 artifact-name、working-directory 和 wrangler-config。调用方检出精确提交，适配器验证产物并在临时目录运行固定版本的 Wrangler Action。 |
+| [docs-cloudflare](../actions/docs-cloudflare/action.yml) | 必填 expected-sha、api-token 和 account-id，可选 artifact-name、working-directory 和 wrangler-config。调用方检出精确提交，适配器验证产物并在临时目录运行固定版本的 Wrangler Action。`target` 默认为 `production`。选择 `preview` 时要求 `preview-worker`，并返回 `preview-url`。 |
 | [release-source](../actions/release-source/action.yml) | 前置检查原生标签/SHA 及平台/策略；恢复必须提供确认的 expected-sha，不替代最终包验证。 |
 | [latest-release](../actions/latest-release/action.yml) | 必填 release-tag、expected-sha。`latest-only=false` 接受已发布的稳定 Release，默认还要求它是最新稳定版。API 错误或来源不符则失败。 |
 
@@ -57,7 +57,7 @@ provenance 要求 package.json 的 repository 标识调用方公开的 GitHub.co
 
 [项目工作流](project-workflows.zh-CN.md) 统一维护配置、阶段顺序、权限和策略。[GitHub Release action](../actions/github-release/action.yml) 在 npm 前验证标签中的说明，发布成功后在独立任务中创建公告。文档恢复不会调用 npm 发布器。check(kind=docs) 仍是共享的文档检查/构建路径。
 
-内部同提交 $/actions/... 与嵌套工作流引用跟随固定的工具库仓库/提交，契约面向 GitHub.com，不覆盖 GHES。actionlint 1.7.12 尚不支持该语法，仅排除对应 missing-ref 诊断，由测试验证引用和输入；其他诊断继续启用。
+内部同提交 $/actions/... 与嵌套工作流引用跟随固定的工具库仓库/提交，契约面向 GitHub.com，不覆盖 GHES。actionlint 1.7.12 会将同提交 action 引用误报为缺少 ref，因此由测试验证引用和输入。预览工作流还过滤了新版 `concurrency.queue` 字段对应的诊断，由回归测试校验部署并发组和队列设置。
 
 受 Git 跟踪的来源身份检查集中在 lib/git.mjs，由配置、check-source 和文档复用。check.yml 每个任务读取一次 JSON，在代码命令前和两条路径结束后使用独立来源门禁；按任务必填项见[项目工作流](project-workflows.zh-CN.md)。发布保留额外的原生事件/tag/包检查，以及原生 release-it 前后的源码/摘要检查。产品命令两侧检查保护不同的变更边界。
 
@@ -70,10 +70,11 @@ semver/配置运行时 bundle 及可见许可证保留在 Git，下载的 action
 同一次运行中的产物包含 site/ 与 source.json，必填字段如下：
 
 ```json
-{"schemaVersion":1,"repository":"owner/repo","sha":"<40 lowercase hex>","siteDigest":"<SHA-256>"}
+{"schemaVersion":2,"repository":"owner/repo","sha":"<40 lowercase hex>","siteId":"documentation","siteDigest":"<SHA-256>"}
 ```
 
-摘要对排序后的相对文件路径与内容使用长度前缀计算。部署要求格式版本为 1、仓库等于调用仓库、SHA 等于 expected-sha、内容摘要一致。空站点、符号链接和非常规文件会失败。构建输出必须是项目子目录。Cloudflare 在全新的临时目录按受 Git 跟踪的配置还原相对资产路径。产物默认保留七天。
+`docs-build`、`docs-pages` 和 `docs-cloudflare` 都接受 `site-id`，默认值为 `documentation`。多站点调用方为各站点分配不同的 ID，并在构建和部署时传入对应值。
+摘要对排序后的相对文件路径与内容使用长度前缀计算。部署要求格式版本为 2，并核对调用仓库、expected-sha、配置中的 `docs.site-id` 和内容摘要。空站点、符号链接和非常规文件会失败。构建输出必须是项目子目录。Cloudflare 在全新的临时目录按受 Git 跟踪的配置还原相对资产路径。产物默认保留七天。
 每次部署 action 调用都使用新的下载目录，避免同一任务内多次调用时混合不同站点的产物。
 
 构建上传与 Pages 重新打包都显式包含隐藏文件，保留 .well-known/ 等内容。上游 Pages 上传器仍排除 .git 和 .github，部署内容不应放入这两个目录。本地消费测试验证隐藏文件字节和托管上传器选项，不代表真实 Pages 打包或传输已验收。

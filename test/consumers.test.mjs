@@ -169,12 +169,12 @@ test('two static Workers deploy their own verified sites with isolated Wrangler 
     const build = composite('docs-build', project.cwd, {
       'expected-sha': sha, 'check-command': 'test -f ' + source + '/index.html',
       'build-command': 'mkdir -p ' + docs['site-directory'] + ' && cp -R ' + source + '/. ' + docs['site-directory'],
-      'site-directory': docs['site-directory'], 'artifact-name': 'docs-' + site,
+      'site-directory': docs['site-directory'], 'site-id': site, 'artifact-name': 'docs-' + site,
     }, {}, (uses, inputs) => { artifact = inputs.path; return {} })
     assert.equal(build.status, 0, build.logs)
     let wranglerCalls = 0
     const deploy = composite('docs-cloudflare', project.cwd, {
-      'expected-sha': sha, 'artifact-name': 'docs-' + site, 'wrangler-config': docs['wrangler-config'],
+      'expected-sha': sha, 'artifact-name': 'docs-' + site, 'site-id': site, 'wrangler-config': docs['wrangler-config'],
     }, {}, (uses, inputs) => {
       if (uses.startsWith('actions/download-artifact@')) {
         assert.equal(inputs.name, 'docs-' + site)

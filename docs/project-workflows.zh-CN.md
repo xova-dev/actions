@@ -10,6 +10,7 @@
 | 文档检查 | `check.yml`，kind=docs | 检查、构建并上传绑定来源的站点，不部署。 |
 | 包发布 | `release.yml`，config-file | 校验 tag/SHA/changelog、构建文档、发布 npm、创建 GitHub Release；独立部署任务可使用 `docs-source-sha`。 |
 | 独立文档发布 | `docs-deploy.yml`，config-file | 验证并部署同次运行中已检查的站点，没有 npm 路径。 |
+| 手动 Cloudflare 预览 | `docs-preview.yml`，source-sha | 检查并构建一次，或复用同次运行的指定产物，返回预览部署 URL。 |
 | 文档恢复 | `docs-recover.yml`，config-file | 校验已确认的 tag/SHA，重建并部署文档，没有 npm 路径。 |
 
 这些入口保留独立权限边界，PR 检查只需 contents:read。所有标准工作流使用 config-file（默认 .github/xova.json），显式空值或文件缺失均失败。命令、setup 和部署参数以该文件为准，不提供工作流输入覆盖或回退；自定义任务/runner 直接组合底层操作 actions。运行时标签、预期 SHA、产物名称和保留天数继续使用显式输入。
@@ -122,6 +123,20 @@ PENDING_ACTIONS_SHA 是显式本地草稿标记。消费方交付前，必须替
 `docs.site-directory` 指定构建输出。部署时校验本次运行产物的仓库、提交和摘要，再在独立目录按配置中的相对 `assets.directory` 还原站点，包含隐藏文件。使用独立 JSONC 配置，资产目录应为其子目录，省略 `main`、`build.command` 和继承配置。toolkit 通过官方 Wrangler Action 运行固定版本的 Wrangler，部署阶段无需安装或构建消费项目。
 
 升级时删除 `docs.deploy-command`。多站点通过 `docs.wrangler-config` 指定各自受 Git 跟踪的配置文件。历史 tag 使用与其配套的 workflow 和 toolkit 版本恢复。
+
+### 手动 Cloudflare 预览
+
+为每个站点设置唯一的 `docs.site-id`。[多站点示例](../examples/multi-site/docs.yml)的两个站点分别使用 `handbook` 和 `api`。在同一次手动运行中复用构建产物时，`check.yml` 的 `artifact-name` 和 `docs-preview.yml` 的 `checked-artifact` 都填写 `${{ format('docs-{0}', matrix.site) }}`。这样 `handbook` 预览读取 `docs-handbook`，`api` 预览读取 `docs-api`。省略 `checked-artifact` 时，预览工作流自行构建，并按 `docs.site-id` 生成产物名。
+
+各站点可以并行构建，同一仓库发往同一预览 Worker 的部署使用 `queue: max` 排队，逐个执行。
+
+消费仓库可采用[手动入口示例](../examples/rsp/docs-preview.yml)，固定到已验收的 toolkit SHA。操作者填写完整提交 SHA，该提交须能从本仓库分支或 tag 到达。[docs-preview.yml](../.github/workflows/docs-preview.yml) 对该提交执行一次文档检查和构建。如果同一手动 workflow 已用 `check.yml` 构建相同 SHA 和 `docs.site-id`，让预览任务依赖成功的文档任务，通过 `checked-artifact` 传入产物名。构建和预览调用应固定到同一 toolkit 版本。产物缺失或校验不符时运行失败。
+
+在独立的 Cloudflare 预览账号中准备专用父 Worker，启用 workers.dev 预览 URL。在消费仓库的 `docs-preview` GitHub environment 设置 `CLOUDFLARE_PREVIEW_ACCOUNT_ID` 和 `CLOUDFLARE_PREVIEW_API_TOKEN`。先在 Cloudflare 核实该 token 的 Worker 写权限**仅限预览账号**，并且对生产账号及域名区域没有授权，再将**仓库变量** `XOVA_DOCS_PREVIEW_WORKER` 设为预览父 Worker 名称。变量留空时连构建也会跳过。入口仅接受 `workflow_dispatch`。
+
+适配器还原已校验的资产，根据父 Worker 名称、兼容日期和 `assets.base_path` 等静态服务选项生成预览配置。它用固定预览名 `manual` 运行 `wrangler preview`，忽略 Dashboard 的基础配置，并用所选提交标记部署。生成文件不包含生产路由和绑定。工作流通过 `preview-url` 返回包含站点子路径的不可变 URL，并在运行摘要中显示完整源码 SHA 和该 URL。
+
+预览历史提交时，核对源码请以 Cloudflare 部署 tag 或 GitHub Actions 运行摘要中的完整 SHA 为准。Cloudflare 的 `workers/commit_sha` 注解可能指向触发工作流的提交。
 
 ## 部署策略
 

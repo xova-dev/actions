@@ -90,6 +90,7 @@ jobs:
           check-command: ${{ fromJSON(steps.config.outputs.config).docs.check-command }}
           build-command: ${{ fromJSON(steps.config.outputs.config).docs.build-command }}
           site-directory: ${{ fromJSON(steps.config.outputs.config).docs.site-directory }}
+          site-id: ${{ fromJSON(steps.config.outputs.config).docs.site-id }}
           artifact-name: ${{ inputs.artifact-name }}
           retention-days: ${{ inputs.retention-days }}
       - name: ${{ inputs.kind == 'code' && steps.config.outputs.code-changed == 'true' && format('Full code checks ({0}) at {1}', inputs.config-file, inputs.source-sha || github.sha) || 'Confirm checked source' }}

@@ -118,6 +118,7 @@ test('standard workflows expose only configuration and runtime selectors', () =>
     release: ['config-file', 'release-tag', 'expected-sha', 'artifact-name', 'retention-days'],
     'docs-recover': ['config-file', 'release-tag', 'published-sha', 'artifact-name', 'retention-days'],
     'docs-deploy': ['config-file', 'expected-sha', 'release-tag', 'artifact-name'],
+    'docs-preview': ['config-file', 'source-sha', 'checked-artifact'],
   }
   for (const [name, keys] of Object.entries(contracts)) {
     assert.deepEqual(Object.keys(workflow(name).on.workflow_call.inputs), keys)

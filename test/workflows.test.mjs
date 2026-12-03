@@ -29,7 +29,7 @@ function releaseCandidate(t, version = '0.2.0') {
 }
 function bundle(project, env = {}) {
   return runStep(actionStep('docs-build', 'bundle').run, project.cwd, {
-    EXPECTED_SHA: project.git('rev-parse', 'HEAD'), SITE_DIRECTORY: 'dist', ...env,
+    EXPECTED_SHA: project.git('rev-parse', 'HEAD'), SITE_DIRECTORY: 'dist', SITE_ID: 'documentation', ...env,
   })
 }
 function artifact(project) {
@@ -103,7 +103,7 @@ test('documentation artifacts reject changed sources, unsafe paths, empty sites 
   const project = fixture(t)
   const directory = artifact(project)
   const metadata = JSON.parse(readFileSync(join(directory, 'source.json')))
-  assert.equal(metadata.schemaVersion, 1)
+  assert.equal(metadata.schemaVersion, 2)
   assert.equal(metadata.sha, project.git('rev-parse', 'HEAD'))
   assert.equal(bundle(project, { SITE_DIRECTORY: '.' }).status === 0, false)
   assert.notEqual(bundle(project, { EXPECTED_SHA: 'a'.repeat(40) }).status, 0)
@@ -120,9 +120,9 @@ test('deployment adapters validate schema, repository, SHA and content without r
   const directory = artifact(project)
   const metadata = JSON.parse(readFileSync(join(directory, 'source.json')))
   const validate = actionStep('docs-pages', 'Validate documentation artifact').run
-  const env = { ARTIFACT_DIRECTORY: directory, EXPECTED_SHA: metadata.sha }
+  const env = { ARTIFACT_DIRECTORY: directory, EXPECTED_SHA: metadata.sha, SITE_ID: 'documentation' }
   assert.equal(runStep(validate, project.cwd, env).status, 0)
-  for (const mutation of [{ schemaVersion: 2 }, { repository: 'other/project' }, { sha: 'b'.repeat(40) }, { siteDigest: 'bad' }]) {
+  for (const mutation of [{ schemaVersion: 1 }, { repository: 'other/project' }, { sha: 'b'.repeat(40) }, { siteId: 'other' }, { siteDigest: 'bad' }]) {
     writeFileSync(join(directory, 'source.json'), JSON.stringify({ ...metadata, ...mutation }))
     assert.notEqual(runStep(validate, project.cwd, env).status, 0)
   }
@@ -147,7 +147,7 @@ test('Cloudflare prepares the tracked static configuration and matching artifact
   project.write('public/stale.html', 'stale')
   project.write('untracked.jsonc', config)
   const restore = actionStep('docs-cloudflare', 'restore').run
-  const env = { ARTIFACT_DIRECTORY: directory, EXPECTED_SHA: sha, WRANGLER_CONFIG: 'wrangler.jsonc' }
+  const env = { ARTIFACT_DIRECTORY: directory, EXPECTED_SHA: sha, SITE_ID: 'documentation', WRANGLER_CONFIG: 'wrangler.jsonc', DEPLOY_TARGET: 'production' }
   const result = runStep(restore, project.cwd, env)
   assert.equal(result.status, 0, output(result))
   const staged = join(fields(project.cwd)['deploy-directory'], 'site')

@@ -13,6 +13,9 @@ inputs:
   site-directory:
     description: Built subdirectory relative to working-directory.
     required: true
+  site-id:
+    description: Site identity recorded in the documentation artifact.
+    default: documentation
   working-directory:
     description: Project directory in the checkout.
     default: '.'
@@ -55,6 +58,7 @@ runs:
         XOVA_ACTION_PATH: ${{ github.action_path }}
         EXPECTED_SHA: ${{ inputs.expected-sha }}
         SITE_DIRECTORY: ${{ inputs.site-directory }}
+        SITE_ID: ${{ inputs.site-id }}
       run: node "$XOVA_ACTION_PATH/../../lib/cli.mjs" docs-bundle
     - uses: actions/upload-artifact@v6
       with:

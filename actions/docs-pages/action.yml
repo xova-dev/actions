@@ -7,6 +7,9 @@ inputs:
   artifact-name:
     description: Documentation artifact from this workflow run.
     default: documentation
+  site-id:
+    description: Expected site identity in the documentation artifact.
+    default: documentation
 outputs:
   page-url:
     description: Deployed Pages URL.
@@ -30,6 +33,7 @@ runs:
         XOVA_ACTION_PATH: ${{ github.action_path }}
         ARTIFACT_DIRECTORY: ${{ steps.download.outputs.download-path }}
         EXPECTED_SHA: ${{ inputs.expected-sha }}
+        SITE_ID: ${{ inputs.site-id }}
       run: node "$XOVA_ACTION_PATH/../../lib/cli.mjs" docs-validate
     - uses: actions/configure-pages@v6
     - uses: actions/upload-pages-artifact@v5

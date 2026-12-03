@@ -41,7 +41,7 @@ Each action.yml owns the authoritative input/output descriptions.
 | [npm-publish](../actions/npm-publish/action.yml) | Requires release-tag and verify-command; optional expected-sha, tag-prefix (v), working-directory (.), npm-tag (auto), package-manager (npm) and package-verify-command. Returns source-sha/version, tarball-sha256 and publication-artifact after publication. |
 | [docs-build](../actions/docs-build/action.yml) | Requires expected-sha, check-command, build-command, site-directory; optional working-directory (.), artifact-name (documentation), retention-days (7). Uploads an artifact and returns source-sha. |
 | [docs-pages](../actions/docs-pages/action.yml) | Requires expected-sha; optional artifact-name (documentation). Validates then deploys, returning page-url. Does not need checkout or npm dependencies. |
-| [docs-cloudflare](../actions/docs-cloudflare/action.yml) | Requires expected-sha, api-token and account-id. Optional artifact-name, working-directory and wrangler-config. The caller checks out the exact commit. The adapter validates the artifact and runs the pinned Wrangler Action in a temporary directory. |
+| [docs-cloudflare](../actions/docs-cloudflare/action.yml) | Requires expected-sha, api-token and account-id. Optional artifact-name, working-directory and wrangler-config. The caller checks out the exact commit. The adapter validates the artifact and runs the pinned Wrangler Action in a temporary directory. `target` defaults to `production`. `target: preview` requires `preview-worker` and returns `preview-url`. |
 | [release-source](../actions/release-source/action.yml) | Early native tag/SHA and provider/policy validation; recovery requires a confirmed expected-sha. Does not replace final package verification. |
 | [latest-release](../actions/latest-release/action.yml) | Requires release-tag and expected-sha. `latest-only=false` accepts an already published stable Release; the default additionally requires it to be latest. API errors/source mismatches fail. |
 
@@ -106,7 +106,7 @@ create a separate npm registry version.
 
 [Project workflows](project-workflows.md) define configuration, stage ordering, permissions and policy. The [GitHub Release action](../actions/github-release/action.yml) validates the tagged notes before npm and announces them in a separate job after publication. Documentation recovery cannot invoke the npm publisher. check(kind=docs) remains the shared documentation check/build path.
 
-Internal same-commit $/actions/... and nested workflow references follow the pinned toolkit repository/commit on GitHub.com; GHES is outside this workflow contract. actionlint 1.7.12 predates that syntax: only its specific missing-ref diagnostic is excluded, while tests validate targets and inputs. Other diagnostics remain enabled.
+Internal same-commit $/actions/... and nested workflow references follow the pinned toolkit repository/commit on GitHub.com; GHES is outside this workflow contract. Tests validate same-commit action references and inputs because actionlint 1.7.12 reports them as missing a ref. The preview workflow also filters the diagnostic for the newer `concurrency.queue` key. Its regression test checks the deployment group and queue setting.
 
 Tracked-source identity helpers live in lib/git.mjs and are reused by configuration, check-source and documentation. check.yml reads JSON once per job and uses separate source guards before code commands and after either path; task-specific required settings are defined in [project workflows](project-workflows.md). Publication retains its extra native event/tag/package checks and source/digest checks around native release-it. Checks on either side of consumer commands protect distinct mutation boundaries.
 
@@ -119,11 +119,12 @@ The bundled semver/configuration runtime and visible licenses stay in Git, allow
 Artifacts from the same run contain site/ and source.json with required fields:
 
 ```json
-{"schemaVersion":1,"repository":"owner/repo","sha":"<40 lowercase hex>","siteDigest":"<SHA-256>"}
+{"schemaVersion":2,"repository":"owner/repo","sha":"<40 lowercase hex>","siteId":"documentation","siteDigest":"<SHA-256>"}
 ```
 
+`docs-build`, `docs-pages` and `docs-cloudflare` accept `site-id`, defaulting to `documentation`. Multi-site callers assign each site a distinct ID and pass it to both build and deployment.
 The digest hashes sorted relative file paths and contents with length prefixes.
-Deployment requires schema version 1, the caller repository, expected-sha and a
+Deployment requires schema version 2, the caller repository, expected-sha, the configured `docs.site-id` and a
 matching content digest. Empty sites, symlinks and nonregular files fail. Build output must be a project subdirectory. Cloudflare restores into a fresh staging directory under the tracked configuration's relative assets path. Default retention is seven days.
 Each deployment action invocation uses a fresh download directory so repeated
 invocations in one job cannot merge artifacts from different sites.

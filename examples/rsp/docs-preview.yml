@@ -1,0 +1,15 @@
+name: Manual documentation preview
+on:
+  workflow_dispatch:
+    inputs:
+      source-sha:
+        description: Full commit SHA from a branch or tag in this repository
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  preview:
+    uses: xova-dev/actions/.github/workflows/docs-preview.yml@v1
+    with:
+      source-sha: ${{ inputs.source-sha }}

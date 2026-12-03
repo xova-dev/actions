@@ -7,18 +7,31 @@ inputs:
   artifact-name:
     description: Documentation artifact from this workflow run.
     default: documentation
+  site-id:
+    description: Expected site identity in the documentation artifact.
+    default: documentation
   working-directory:
     description: Checked-out directory containing the selected configuration.
     default: '.'
   wrangler-config:
     description: Tracked static Worker JSONC file relative to working-directory.
     default: wrangler.jsonc
+  target:
+    description: Use production for normal delivery or preview for a Workers Preview.
+    default: production
+  preview-worker:
+    description: Dedicated parent Worker for the preview, required for this target.
+    default: ''
   api-token:
     description: Token for the Cloudflare deployment.
     required: true
   account-id:
     description: Cloudflare account for the deployment.
     required: true
+outputs:
+  preview-url:
+    description: Immutable preview site URL including its configured asset base path.
+    value: ${{ inputs.target == 'preview' && steps.site.outputs.preview-url || '' }}
 runs:
   using: composite
   steps:
@@ -40,9 +53,13 @@ runs:
         XOVA_ACTION_PATH: ${{ github.action_path }}
         ARTIFACT_DIRECTORY: ${{ steps.download.outputs.download-path }}
         EXPECTED_SHA: ${{ inputs.expected-sha }}
+        SITE_ID: ${{ inputs.site-id }}
         WRANGLER_CONFIG: ${{ inputs.wrangler-config }}
+        DEPLOY_TARGET: ${{ inputs.target }}
+        PREVIEW_WORKER: ${{ inputs.preview-worker }}
       run: node "$XOVA_ACTION_PATH/../../lib/cli.mjs" docs-restore
-    - name: Deploy verified documentation
+    - id: wrangler
+      name: Deploy verified documentation
       uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
       with:
         apiToken: ${{ inputs.api-token }}
@@ -50,4 +67,13 @@ runs:
         workingDirectory: ${{ steps.restore.outputs.deploy-directory }}
         wranglerVersion: '4.157.0'
         packageManager: npm
-        command: deploy --config site/wrangler.jsonc
+        command: ${{ steps.restore.outputs.wrangler-command }}
+    - id: site
+      name: Resolve the preview site URL
+      if: inputs.target == 'preview'
+      shell: bash
+      env:
+        XOVA_ACTION_PATH: ${{ github.action_path }}
+        DEPLOYMENT_URL: ${{ steps.wrangler.outputs.preview-deployment-url || '' }}
+        ASSETS_BASE_PATH: ${{ steps.restore.outputs.assets-base-path }}
+      run: node "$XOVA_ACTION_PATH/../../lib/cli.mjs" docs-preview-url

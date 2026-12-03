@@ -10,6 +10,7 @@ Declare commands once in `.github/xova.json`. Shared workflows own setup, source
 | Documentation checks | `check.yml`, kind=docs | Check, build and upload a source-bound site; no deployment. |
 | Package release | `release.yml`, config-file | Validate tag/SHA/changelog, build docs, publish npm and announce on GitHub. A separate deployment caller can consume `docs-source-sha`. |
 | Independent documentation delivery | `docs-deploy.yml`, config-file | Validate and deploy the already checked site from the same run; no npm path. |
+| Manual Cloudflare preview | `docs-preview.yml`, source-sha | Check and build once or reuse a named same-run artifact. Return the preview deployment URL. |
 | Documentation recovery | `docs-recover.yml`, config-file | Validate confirmed tag/SHA, rebuild and deploy docs; no npm path. |
 
 These are separate permission boundaries: PR checks need contents:read only. All standard workflows use config-file (default .github/xova.json). Empty selections and missing files fail. Commands/setup/deployment come from that file without workflow-input overrides or fallback. Custom jobs/runners compose the operation actions directly. Runtime release tag, expected SHA, artifact name and retention remain explicit inputs.
@@ -122,6 +123,20 @@ Configuration owns setup, commands, providers, environments and policies. Multip
 `docs.site-directory` selects the build output. Deployment verifies the same-run artifact's repository, commit and digest, then restores it under the configuration's relative `assets.directory` in a fresh directory, including dotfiles. Supply a standalone JSONC configuration with an assets subdirectory and no `main`, `build.command` or inherited configuration. The toolkit pins Wrangler and invokes the official Wrangler Action. Deployment needs no consumer install or build.
 
 When upgrading, remove `docs.deploy-command`. For multiple sites set `docs.wrangler-config` to the tracked file for each site. Recover older tags with their matching workflow and toolkit revision.
+
+### Manual Cloudflare previews
+
+Give each site a unique `docs.site-id`. The two sites in the [multi-site example](../examples/multi-site/docs.yml) use `handbook` and `api`. To reuse a build in the same manual run, set both `artifact-name` on `check.yml` and `checked-artifact` on `docs-preview.yml` to `${{ format('docs-{0}', matrix.site) }}`. The `handbook` preview then reads `docs-handbook`, and the `api` preview reads `docs-api`. If you omit `checked-artifact`, the preview workflow builds the site and derives its artifact name from `docs.site-id`.
+
+Sites can build in parallel. Deployments to the same preview Worker in the repository run one at a time with `queue: max`.
+
+Adopt the [manual caller](../examples/rsp/docs-preview.yml) at your approved toolkit SHA. An operator enters a full commit SHA reachable from a branch or tag in the caller repository. [docs-preview.yml](../.github/workflows/docs-preview.yml) runs the docs check and build once. If the same manual workflow already ran `check.yml` for that SHA and `docs.site-id`, make the preview call depend on the successful docs job and pass its artifact name as `checked-artifact`. Pin the build and preview calls to the same toolkit revision. A missing or mismatched artifact fails the run.
+
+Set up a dedicated parent Worker with a workers.dev preview URL in a separate preview account. In the consumer's `docs-preview` GitHub environment, set `CLOUDFLARE_PREVIEW_ACCOUNT_ID` and `CLOUDFLARE_PREVIEW_API_TOKEN`. Verify in Cloudflare that the token can write Workers **only in the preview account** and has no grants on production accounts or zones. Once verified, set the **repository variable** `XOVA_DOCS_PREVIEW_WORKER` to the preview parent name. Leaving the variable unset disables the workflow, including the build. Only `workflow_dispatch` can enter this path.
+
+The adapter restores the verified assets and generates a preview configuration containing the parent name, compatibility date and static serving options, including `assets.base_path`. It runs `wrangler preview` with the fixed Preview name `manual`, ignores Dashboard base configuration and tags the deployment with the selected commit. Production routes and bindings stay out of the generated file. The workflow returns the immutable site URL, including its configured base path, as `preview-url` and writes it alongside the full source SHA in the run summary.
+
+When previewing a historical commit, use the full SHA in the Cloudflare deployment tag or the GitHub Actions run summary to identify the source. Cloudflare’s `workers/commit_sha` annotation can point to the commit that triggered the workflow.
 
 ## Deployment policy
 

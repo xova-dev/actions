@@ -73,6 +73,7 @@ jobs:
       - id: deployment
         uses: $/actions/docs-pages
         with:
+          site-id: ${{ fromJSON(needs.validate.outputs.config).docs.site-id }}
           expected-sha: ${{ inputs.expected-sha }}
           artifact-name: ${{ inputs.artifact-name }}
         if: inputs.release-tag == '' || steps.policy.outputs.eligible == 'true'
@@ -104,6 +105,7 @@ jobs:
         if: inputs.release-tag == '' || steps.policy.outputs.eligible == 'true'
       - uses: $/actions/docs-cloudflare
         with:
+          site-id: ${{ fromJSON(needs.validate.outputs.config).docs.site-id }}
           expected-sha: ${{ inputs.expected-sha }}
           artifact-name: ${{ inputs.artifact-name }}
           working-directory: ${{ fromJSON(needs.validate.outputs.config).docs.working-directory }}
