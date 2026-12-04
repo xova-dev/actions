@@ -46,7 +46,10 @@ test('CI runs code/docs checks in parallel and verifies both outputs and the dow
   assert.equal(ci.jobs.check.needs, undefined)
   assert.equal(ci.jobs.code.with['config-file'], ci.jobs.docs.with['config-file'])
   const config = JSON.parse(readFileSync(join(root, ci.jobs.code.with['config-file']), 'utf8'))
-  assert.equal(config.setup['install-command'], ':')
+  assert.equal(config.setup.toolchain, 'mise')
+  assert.equal(config.setup['install-command'], 'pnpm install --frozen-lockfile')
+  assert.equal(config.setup.cache, undefined)
+  assert.equal(config.docs['install-command'], ':')
   assert.equal(config.npm, undefined)
   const verify = ci.jobs.verify
   assert.deepEqual(verify.needs, ['code', 'docs'])
@@ -94,6 +97,7 @@ test('CI integration rejects nested publishers, elevated grants and production e
 
 function project(t) {
   const value = fixture(t)
+  value.write('pnpm-lock.yaml', "lockfileVersion: '9.0'\nsettings:\n  autoInstallPeers: true\n  excludeLinksFromLockfile: false\nimporters:\n  .: {}\n")
   for (const directory of ['docs-only', 'project'])
     cpSync(join(root, 'examples', directory), join(value.cwd, 'examples', directory), { recursive: true })
   for (const file of ['source.mjs', 'check.test.mjs'])
