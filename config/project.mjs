@@ -33,6 +33,10 @@ export const projectSchema = v.strictObject({
     'dist-tag': v.optional(command, 'auto'),
     environment: v.optional(command, 'npm-publish'),
   })),
+  'github-release': v.optional(v.strictObject({
+    'tag-prefix': v.optional(text),
+    assets: v.optional(v.array(v.pipe(v.string(), v.regex(/^[A-Za-z0-9](?:[A-Za-z0-9._+-]*[A-Za-z0-9_-])?$/)))),
+  })),
   artifact: v.optional(v.strictObject({
     provider: v.optional(v.picklist(['none', 'github-pages', 'cloudflare-workers', 'cloudflare-pages']), 'none'),
     'check-command': v.optional(text, ''),
@@ -58,7 +62,7 @@ function required(value, keys, name) {
 }
 
 export function parseProjectConfig(input, task) {
-  if (!['code', 'artifact', 'release', 'deploy'].includes(task))
+  if (!['code', 'artifact', 'publish', 'deploy'].includes(task))
     throw new Error('Invalid project setting: task')
   // Valibot accepts empty arrays as object shapes; JSON object inputs must reject them.
   const array = [['', input], ...Object.entries(input ?? {}),
@@ -79,8 +83,15 @@ export function parseProjectConfig(input, task) {
   if (task === 'artifact')
     required(artifact, ['check-command', 'build-command', 'output-directory'], 'artifact')
   if (task === 'code') required(code, ['check-command'], 'code')
-  if (task === 'release' && !npm) throw new Error('npm configuration is required.')
-  if (task === 'release') required(npm, ['verify-command'], 'npm')
+  const release = result.output['github-release']
+  if (task === 'publish' && !npm && !release) throw new Error('npm or github-release configuration is required.')
+  if (task === 'publish' && npm) required(npm, ['verify-command'], 'npm')
+  if (npm && release?.['tag-prefix'] !== undefined && release['tag-prefix'] !== npm['tag-prefix'])
+    throw new Error('Invalid project setting: GitHub and npm tag prefixes must match.')
+  const assets = release?.assets ?? (npm ? null : [])
+  const githubRelease = { 'tag-prefix': release?.['tag-prefix'] ?? npm?.['tag-prefix'] ?? 'v', assets }
+  if (assets && new Set(assets).size !== assets.length)
+    throw new Error('Invalid project setting: duplicate GitHub Release asset names.')
   if (task === 'deploy' && artifact.provider === 'none')
     throw new Error('Component delivery requires a deployment provider.')
   if (task === 'deploy' && artifact.provider === 'cloudflare-pages')
@@ -89,5 +100,5 @@ export function parseProjectConfig(input, task) {
     if (artifact.provider !== 'cloudflare-workers') throw new Error('Unsupported deployment provider for a Worker bundle.')
     required(artifact, ['worker-name'], 'artifact')
   }
-  return { schemaVersion: 1, setup, code: code || null, npm: npm || null, artifact }
+  return { schemaVersion: 1, setup, code: code || null, npm: npm || null, 'github-release': githubRelease, artifact }
 }

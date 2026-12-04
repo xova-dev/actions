@@ -12,7 +12,7 @@ const fields = cwd => Object.fromEntries(readFileSync(join(cwd, 'step-output'), 
   return [line.slice(0, split), line.slice(split + 1)]
 }))
 function candidate(project, env = {}) {
-  return runStep(actionStep('npm-publish', 'candidate').run, project.cwd, {
+  return runStep(actionStep('publish-npm', 'candidate').run, project.cwd, {
     RELEASE_TAG: 'v0.2.0', NPM_DIST_TAG: 'auto', VERIFY_COMMAND: 'npm test',
     GITHUB_SHA: project.git('rev-parse', 'HEAD'), GITHUB_REF: 'refs/tags/' + (env.RELEASE_TAG || 'v0.2.0'), ...env,
   })
@@ -29,7 +29,7 @@ function releaseCandidate(t, version = '0.2.0') {
   return { ...project, sha }
 }
 function bundle(project, env = {}) {
-  return runStep(actionStep('pack-artifact', 'bundle').run, project.cwd, {
+  return runStep(actionStep('artifact-pack', 'bundle').run, project.cwd, {
     EXPECTED_SHA: project.git('rev-parse', 'HEAD'), OUTPUT_DIRECTORY: 'dist', ARTIFACT_KIND: 'static', COMPONENT: 'app', ...env,
   })
 }
@@ -78,7 +78,7 @@ test('publication rejects event SHA or ref mismatches before exporting the candi
     RELEASE_TAG: 'v0.2.0', NPM_DIST_TAG: 'auto', VERIFY_COMMAND: 'pnpm check',
     EXPECTED_SHA: sha, GITHUB_SHA: sha, GITHUB_REF: 'refs/tags/v0.2.0',
   }
-  const validate = actionStep('npm-publish', 'candidate').run
+  const validate = actionStep('publish-npm', 'candidate').run
   for (const event of ['release', 'workflow_dispatch']) {
     const result = runStep(validate, project.cwd, { ...env, GITHUB_EVENT_NAME: event })
     assert.equal(result.status, 0, output(result))
@@ -119,7 +119,7 @@ test('canonical build metadata is preserved without making a stable version a pr
 test('a failing consumer check stops the composite before packing or publication', t => {
   const project = fixture(t, '0.2.0')
   linkReleaseIt(project.cwd)
-  const result = composite('npm-publish', project.cwd, { 'release-tag': 'v0.2.0', 'verify-command': 'exit 23' }, {
+  const result = composite('publish-npm', project.cwd, { 'release-tag': 'v0.2.0', 'verify-command': 'exit 23' }, {
     GITHUB_SHA: project.git('rev-parse', 'HEAD'), GITHUB_REF: 'refs/tags/v0.2.0',
   })
   assert.notEqual(result.status, 0)
@@ -147,7 +147,7 @@ test('deployment adapters validate schema, repository, SHA and content without r
   const project = fixture(t)
   const directory = artifact(project)
   const metadata = JSON.parse(readFileSync(join(directory, 'source.json')))
-  const validate = actionStep('restore-artifact', 'verify').run
+  const validate = actionStep('artifact-restore', 'verify').run
   const env = { ARTIFACT_DIRECTORY: directory, EXPECTED_SHA: metadata.sha, ARTIFACT_KIND: 'static', COMPONENT: 'app' }
   assert.equal(runStep(validate, project.cwd, env).status, 0)
   for (const mutation of [{ schemaVersion: 1 }, { repository: 'other/project' }, { sha: 'b'.repeat(40) }, { component: 'other' }, { digest: 'bad' }]) {
@@ -212,7 +212,7 @@ test('packing existing output rejects changes to tracked source or index before 
     project.write('dist/index.html', 'existing output')
     project.write('source.js', 'uncommitted source')
     if (staged) project.git('add', 'source.js')
-    const result = composite('pack-artifact', project.cwd, {
+    const result = composite('artifact-pack', project.cwd, {
       'expected-sha': project.git('rev-parse', 'HEAD'), 'output-directory': 'dist',
     }, {}, () => { assert.fail('Dirty source reached artifact upload') })
     assert.notEqual(result.status, 0, result.logs)
@@ -223,7 +223,7 @@ test('artifact directory allocation failures stop before provider download', t =
   const project = fixture(t)
   project.write('not-a-directory', 'keep')
   project.write('step-output', '')
-  const result = runStep(actionStep('restore-artifact', 'directory').run, project.cwd, {
+  const result = runStep(actionStep('artifact-restore', 'directory').run, project.cwd, {
     ARTIFACT_ID: '123', RUNNER_TEMP: join(project.cwd, 'not-a-directory'),
   })
   assert.match(output(result), /EEXIST|ENOTDIR/)
@@ -231,11 +231,11 @@ test('artifact directory allocation failures stop before provider download', t =
   assert.equal(readFileSync(join(project.cwd, 'step-output'), 'utf8'), '')
 })
 
-test('restore-artifact rejects missing, ambiguous and malformed selectors before download', t => {
+test('artifact-restore rejects missing, ambiguous and malformed selectors before download', t => {
   const project = fixture(t)
   for (const inputs of [{}, { 'artifact-id': '42', 'artifact-name': 'api' },
     ...['0', '-1', '1,2', '1x', 'abc'].map(id => ({ 'artifact-id': id }))]) {
-    const result = composite('restore-artifact', project.cwd, inputs, {}, () => assert.fail('Invalid selector reached download'))
+    const result = composite('artifact-restore', project.cwd, inputs, {}, () => assert.fail('Invalid selector reached download'))
     assert.notEqual(result.status, 0)
     assert.match(result.logs, /Supply one artifact/)
   }
@@ -244,7 +244,7 @@ test('restore-artifact rejects missing, ambiguous and malformed selectors before
 test('recipes select node or mise explicitly and reject unknown toolchains', t => {
   const project = fixture(t)
   const setup = action('setup')
-  for (const job of [workflow('release').jobs.publish, workflow('check').jobs.check]) {
+  for (const job of [workflow('publish').jobs.npm, workflow('check').jobs.check]) {
     assert.equal(job.steps.filter(item => item.uses === '$/actions/setup').length, 1)
     const validate = setup.runs.steps.find(item => item.name === 'Validate toolchain selection')
     for (const toolchain of ['node', 'mise', 'unknown']) {

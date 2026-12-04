@@ -102,7 +102,7 @@ jobs:
       - id: artifact
         name: Pack component output
         if: inputs.task == 'artifact'
-        uses: $/actions/pack-artifact
+        uses: $/actions/artifact-pack
         with:
           expected-sha: ${{ inputs.source-sha || github.sha }}
           working-directory: ${{ fromJSON(steps.config.outputs.config).artifact.working-directory }}

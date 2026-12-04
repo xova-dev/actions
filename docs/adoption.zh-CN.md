@@ -4,6 +4,8 @@
 
 样例描述本地配置，托管验收仍需单独完成。需要自主编排任务时选 composite，需要常用 Ubuntu 初始化时选 reusable workflow。调整样例前先读[接口契约](architecture.zh-CN.md)。
 
+升级到这版工具库时，同时修改 `uses:` 路径。`ci-lookup.yml` 改为 `check-ci.yml`，`release.yml` 改为 `publish.yml`。自定义 job 把 `checked-ci`、`npm-publish`、`pack-artifact`、`restore-artifact` 分别改为 `check-ci-run`、`publish-npm`、`artifact-pack`、`artifact-restore`。原 `github-release` 的 `mode: check` 改用 `check-release-notes`，`mode: announce` 改用 `publish-github-release`，移除 `mode` 输入。直接调用 `project-config` 时将任务 `release` 改为 `publish`。npm 环境名和调用方在 Trusted Publishing 注册的工作流文件名可沿用。
+
 ## 发布共享仓库
 
 获得授权后连接远端、提交、推送并运行 CI，完成远端接口验证后再发布稳定版本。所有 `@v1` 都是占位引用；同一流程应替换为同一个已核实的完整 SHA。消费方的 Actions 策略需要允许此仓库及其引用的 actions。
@@ -12,7 +14,7 @@
 
 ## 从其他仓库复用
 
-任何有权访问工具库的仓库都可以引用，没有 Matrix/RSP 或组织名称门禁。在任务的 steps 中引用 `xova-dev/actions/actions/npm-publish@<verified-sha>`；在 jobs 层级引用 `xova-dev/actions/.github/workflows/release.yml@<verified-sha>`。这些仅展示引用形式，不是完整工作流；必需输入与权限见独立样例。公开共享最简单，私有共享需要源仓库的 Actions 访问设置和调用方策略允许。详见 [GitHub 复用说明](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows)。
+任何有权访问工具库的仓库都可以引用，没有 Matrix/RSP 或组织名称门禁。在任务的 steps 中引用 `xova-dev/actions/actions/publish-npm@<verified-sha>`；在 jobs 层级引用 `xova-dev/actions/.github/workflows/publish.yml@<verified-sha>`。这些仅展示引用形式，不是完整工作流；必需输入与权限见独立样例。公开共享最简单，私有共享需要源仓库的 Actions 访问设置和调用方策略允许。详见 [GitHub 复用说明](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows)。
 
 将工具库放到其他 owner/name 下时，外部引用改为对应位置即可；内部 `$/actions/...` 跟随该仓库及选定的工作流版本。消费方无需配置工具库维护用的 pnpm/mise 或 actionlint/action-validator；工具库自身的 CI lint 也不需要 Docker。
 
@@ -37,7 +39,7 @@ docs-only 提供不需要 package.json 的最小构建器，并包含 .well-know
 
 样例包含 xova.json，消费方将其放到 .github/xova.json，将 YAML 放入 .github/workflows。CI 在同一 SHA 上并行运行 code、docs，与发布读取同一配置，不再需要独立 docs.yml。产品矩阵保留在 checks.yml；发布器在精确来源检查通过后构建，不再重复 lint、类型和示例检查。代码和文档检查自动识别 `pnpm-lock.yaml`。此示例的 npm 发布任务默认关闭依赖缓存。checks.yml 保留产品专属 npm/Electron 缓存。产品验收步骤将 TMPDIR/TEMP/TMP 设为 runner.temp，让 Windows 隔离消费项目使用检出所在卷和已缓存的 pnpm store；仍重新安装并验证消费项目。
 
-样例用消费方自己的 checks.yml 同时服务 CI 和发布，保留精确原生候选上的六个 OS/Node 兼容性任务与三个 Electron 任务。发布入口等待产品检查，再调用 release.yml。配置中沿用 github-pages 环境与并发锁，文档检查和发布共用 check(task=artifact)。
+样例用消费方自己的 checks.yml 同时服务 CI 和发布，保留精确原生候选上的六个 OS/Node 兼容性任务与三个 Electron 任务。发布入口等待产品检查，再调用 publish.yml。配置中沿用 github-pages 环境与并发锁，文档检查和发布共用 check(task=artifact)。
 
 产品包测试通过 TARBALL 消费最终发布文件，同时保留本地自行打包的入口。通用来源、release-it、tarball 与部署回归归本工具库维护，Matrix 仅检查产品矩阵和工作流接线。
 
@@ -47,7 +49,7 @@ Matrix 样例仅在 Electron 任务中将根安装过滤到 `@xova/matrix`，保
 
 ## RSP
 
-将 examples/rsp/xova.json 放到 .github/xova.json，将 CI、Publish 入口放入 .github/workflows。CI 并行运行 code、docs。Publish 优先复用标签 SHA 的完整 CI，否则执行完整检查，再将已检查 SHA 传给 release.yml；纯文档精简运行不满足发布门禁。
+将 examples/rsp/xova.json 放到 .github/xova.json，将 CI、Publish 入口放入 .github/workflows。CI 并行运行 code、docs。Publish 优先复用标签 SHA 的完整 CI，否则执行完整检查，再将已检查 SHA 传给 publish.yml；纯文档精简运行不满足发布门禁。
 
 代码命令显式安装锁定的 uv 环境，并通过 `RSP_INSTALL_ALLOW_NETWORK=1 pnpm release:check` 执行离线 Skill schema 和产品检查。setup.cache 选择 pnpm/npm/uv 下载缓存，artifact.cache 只选择 pnpm。安装包测试通过 NPM_CONFIG_CACHE 接受选定 npm 缓存，未显式指定时保留 .cache/rsp-package-install。网络许可只允许填充冷下载缓存，不跳过安装包检查，也不授权模型执行、发布或部署。
 

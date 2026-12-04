@@ -60,7 +60,7 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - id: restore
-        uses: ./actions/restore-artifact
+        uses: ./actions/artifact-restore
         with:
           expected-sha: ${{ github.sha }}
           artifact-id: ${{ needs.docs.outputs.artifact-id }}

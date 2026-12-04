@@ -1,4 +1,4 @@
-name: Publish npm package and announce GitHub Release
+name: Publish GitHub Release and configured npm package
 on:
   workflow_call:
     inputs:
@@ -14,10 +14,14 @@ on:
         type: string
         default: ""
       require-artifact:
-        description: Build and verify the configured component before npm publication.
+        description: Build and verify the configured deployment component before publication.
         type: boolean
         default: false
       artifact-name:
+        type: string
+        default: ''
+      release-artifact-id:
+        description: Same-run artifact-pack ID for the configured GitHub Release assets.
         type: string
         default: ''
       retention-days:
@@ -30,19 +34,19 @@ on:
       deployable:
         description: A stable announcement, component artifact and provider allow the caller to start deployment. The target environment still evaluates release policy.
         value: >-
-          ${{ jobs.announce.outputs.prerelease == 'false' && jobs.build-artifact.outputs.artifact-id != '' &&
+          ${{ jobs.github-release.outputs.prerelease == 'false' && jobs.build-artifact.outputs.artifact-id != '' &&
           fromJSON(jobs.source.outputs.config).artifact.provider != 'none' && 'true' || 'false' }}
       source-sha:
-        value: ${{ jobs.publish.outputs.source-sha }}
+        value: ${{ jobs.npm.outputs.source-sha || jobs.github-release.outputs.source-sha }}
         description: Verified and published source commit.
       version:
-        value: ${{ jobs.publish.outputs.version }}
+        value: ${{ jobs.npm.outputs.version }}
         description: Published npm registry version.
       tarball-sha256:
-        value: ${{ jobs.publish.outputs.tarball-sha256 }}
+        value: ${{ jobs.npm.outputs.tarball-sha256 }}
         description: SHA-256 of the exact verified and published tarball.
       receipt-artifact-name:
-        value: ${{ jobs.publish.outputs.receipt-artifact-name }}
+        value: ${{ jobs.npm.outputs.receipt-artifact-name }}
         description: Name of the same-run artifact containing the npm publication receipt.
 jobs:
   source:
@@ -67,14 +71,39 @@ jobs:
         with:
           config-file: ${{ inputs.config-file }}
           expected-sha: ${{ inputs.expected-sha || github.sha }}
-          task: release
-      - uses: $/actions/github-release
+          task: publish
+      - uses: $/actions/check-release-notes
         with:
-          mode: check
           release-tag: ${{ inputs.release-tag }}
           expected-sha: ${{ steps.config.outputs.source-sha }}
           working-directory: ${{ fromJSON(steps.config.outputs.config).setup.working-directory }}
-          tag-prefix: ${{ fromJSON(steps.config.outputs.config).npm.tag-prefix }}
+          tag-prefix: ${{ fromJSON(steps.config.outputs.config).github-release.tag-prefix }}
+      - name: Check release artifact selector
+        env:
+          ASSETS: ${{ toJSON(fromJSON(steps.config.outputs.config).github-release.assets) }}
+          ARTIFACT_ID: ${{ inputs.release-artifact-id }}
+        run: |
+          if jq -e 'length > 0' <<< "$ASSETS" > /dev/null; then
+            [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
+          else
+            [[ -z "$ARTIFACT_ID" ]]
+          fi
+      - id: assets
+        if: inputs.release-artifact-id != '' && fromJSON(steps.config.outputs.config).npm != null
+        uses: $/actions/artifact-restore
+        with:
+          artifact-id: ${{ inputs.release-artifact-id }}
+          expected-sha: ${{ steps.config.outputs.source-sha }}
+          kind: release-assets
+      - name: Verify selected files before npm publication
+        if: steps.assets.outcome == 'success'
+        env:
+          PAYLOAD: ${{ steps.assets.outputs.payload-directory }}
+          ASSETS: ${{ toJSON(fromJSON(steps.config.outputs.config).github-release.assets) }}
+        run: |
+          while IFS= read -r name; do
+            [[ -f "$PAYLOAD/$name" ]] || { echo "::error::Missing release asset $name"; exit 1; }
+          done < <(jq -r '.[]' <<< "$ASSETS")
   build-artifact:
     uses: ./.github/workflows/check.yml
     permissions:
@@ -87,12 +116,12 @@ jobs:
       retention-days: ${{ inputs.retention-days }}
     needs: source
     if: inputs.require-artifact
-  publish:
+  npm:
     name: npm ${{ inputs.release-tag }} (${{ inputs.config-file }})
     needs:
       - source
       - build-artifact
-    if: ${{ !cancelled() && needs.source.result == 'success' && ((!inputs.require-artifact && needs.build-artifact.result == 'skipped') || (inputs.require-artifact && needs.build-artifact.result == 'success')) }}
+    if: ${{ !cancelled() && needs.source.result == 'success' && fromJSON(needs.source.outputs.config).npm != null && ((!inputs.require-artifact && needs.build-artifact.result == 'skipped') || (inputs.require-artifact && needs.build-artifact.result == 'success')) }}
     permissions:
       contents: read
       id-token: write
@@ -132,7 +161,7 @@ jobs:
           working-directory: ${{ fromJSON(needs.source.outputs.config).setup.working-directory }}
           cache: ${{ toJSON(fromJSON(needs.source.outputs.config).setup.cache) }}
       - id: publish
-        uses: $/actions/npm-publish
+        uses: $/actions/publish-npm
         with:
           release-tag: ${{ inputs.release-tag }}
           expected-sha: ${{ needs.source.outputs.source-sha }}
@@ -142,15 +171,23 @@ jobs:
           package-manager: ${{ fromJSON(needs.source.outputs.config).npm.package-manager }}
           tarball-verify-command: ${{ fromJSON(needs.source.outputs.config).npm.tarball-verify-command }}
           dist-tag: ${{ fromJSON(needs.source.outputs.config).npm.dist-tag }}
-  announce:
-    needs: [source, publish]
-    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+  github-release:
+    name: GitHub Release ${{ inputs.release-tag }}
+    needs: [source, build-artifact, npm]
+    if: >-
+      ${{ !cancelled() && needs.source.result == 'success' &&
+      ((!inputs.require-artifact && needs.build-artifact.result == 'skipped') || (inputs.require-artifact && needs.build-artifact.result == 'success')) &&
+      ((fromJSON(needs.source.outputs.config).npm == null && needs.npm.result == 'skipped') || needs.npm.result == 'success') }}
+    concurrency:
+      group: github-release-${{ github.repository }}-${{ inputs.release-tag }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     permissions:
       contents: write
     outputs:
-      prerelease: ${{ steps.announce.outputs.prerelease }}
+      prerelease: ${{ steps.release.outputs.prerelease }}
+      source-sha: ${{ steps.release.outputs.source-sha }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -160,13 +197,14 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - id: announce
-        uses: $/actions/github-release
+      - id: release
+        uses: $/actions/publish-github-release
         env:
           GH_TOKEN: ${{ github.token }}
         with:
-          mode: announce
+          artifact-id: ${{ inputs.release-artifact-id }}
+          assets: ${{ toJSON(fromJSON(needs.source.outputs.config).github-release.assets) }}
           release-tag: ${{ inputs.release-tag }}
-          expected-sha: ${{ needs.publish.outputs.source-sha }}
+          expected-sha: ${{ needs.source.outputs.source-sha }}
           working-directory: ${{ fromJSON(needs.source.outputs.config).setup.working-directory }}
-          tag-prefix: ${{ fromJSON(needs.source.outputs.config).npm.tag-prefix }}
+          tag-prefix: ${{ fromJSON(needs.source.outputs.config).github-release.tag-prefix }}

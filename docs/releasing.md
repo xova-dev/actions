@@ -9,6 +9,8 @@ and the [interface scope](architecture.md#scope-and-ownership) before live deliv
 
 Standard callers use [shared release and deployment orchestration](project-workflows.md). Product checks finish first; the toolkit then validates the native candidate, builds documentation when selected, publishes the checked tarball and deploys only after npm success.
 
+For standalone GitHub Releases, follow the [release assets example](../examples/release-assets/publish.yml). Resume an interrupted GitHub Release job with the original tag, SHA and artifact. For manual recovery, verify every configured file and digest before making the draft public.
+
 ## Package release
 
 1. Check the pinned [release-it preset](release-it.md), consumer overrides and target

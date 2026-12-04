@@ -1,0 +1,42 @@
+name: Publish downloadable release assets
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      artifact-id: ${{ steps.pack.outputs.artifact-id }}
+      source-sha: ${{ steps.pack.outputs.source-sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Build and verify the release files
+        run: |
+          mkdir -p dist
+          git archive --format=zip --output=dist/source.zip HEAD
+          cd dist
+          unzip -tq source.zip
+          sha256sum source.zip > source.zip.sha256
+      - id: pack
+        uses: xova-dev/actions/actions/artifact-pack@v1
+        with:
+          expected-sha: ${{ github.sha }}
+          output-directory: dist
+          kind: release-assets
+  publish:
+    needs: build
+    uses: xova-dev/actions/.github/workflows/publish.yml@v1
+    permissions:
+      contents: write
+      id-token: write # Part of the shared workflow contract; only its optional npm job uses OIDC.
+    with:
+      expected-sha: ${{ needs.build.outputs.source-sha }}
+      release-artifact-id: ${{ needs.build.outputs.artifact-id }}

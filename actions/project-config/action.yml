@@ -11,7 +11,7 @@ inputs:
     description: Require the commit to be reachable from an origin branch or tag in a full checkout.
     default: 'false'
   task:
-    description: code, artifact, release or deploy.
+    description: code, artifact, publish or deploy.
     required: true
   detect-changes:
     description: Allow docs-only optimization for ordinary code checks.

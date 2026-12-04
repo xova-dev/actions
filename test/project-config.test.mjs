@@ -16,21 +16,22 @@ test('configuration preserves the accepted/rejected JSON contract across every t
 })
 
 test('missing settings receive the complete defaults while empty strings and null stay distinct', () => {
-  assert.deepEqual(parseProjectConfig({ schemaVersion: 1, npm: { 'verify-command': 'npm run build' } }, 'release'), {
+  assert.deepEqual(parseProjectConfig({ schemaVersion: 1, npm: { 'verify-command': 'npm run build' } }, 'publish'), {
     schemaVersion: 1,
     setup: { toolchain: 'node', 'node-version': '24', 'install-command': 'npm ci', 'working-directory': '.', cache: { npm: '', pnpm: '', uv: '' } },
     code: null,
+    'github-release': { 'tag-prefix': 'v', assets: null },
     npm: { 'package-manager': 'npm', 'verify-command': 'npm run build', 'tarball-verify-command': '', 'tag-prefix': 'v', 'dist-tag': 'auto', environment: 'npm-publish' },
     artifact: { provider: 'none', 'check-command': '', 'build-command': '', 'output-directory': '', 'working-directory': '.', 'install-command': 'npm ci', cache: { npm: '', pnpm: '', uv: '' }, environment: '', 'concurrency-group': '', kind: 'static', component: 'app', 'wrangler-config': 'wrangler.jsonc', 'deployment-policy': 'latest-stable' },
   })
   const raw = { schemaVersion: 1, setup: { 'working-directory': 'packages/widget', 'install-command': 'pnpm install --frozen-lockfile' }, npm: { 'verify-command': 'pnpm build', 'tag-prefix': '' } }
-  const parsed = parseProjectConfig(clone(raw), 'release')
+  const parsed = parseProjectConfig(clone(raw), 'publish')
   assert.equal(parsed.npm['tag-prefix'], '')
   assert.equal(parsed.artifact['working-directory'], raw.setup['working-directory'])
   assert.equal(parsed.artifact['install-command'], raw.setup['install-command'])
   for (const field of ['working-directory', 'install-command']) {
-    assert.throws(() => parseProjectConfig({ ...raw, artifact: { [field]: '' } }, 'release'), /Invalid project configuration/)
-    assert.throws(() => parseProjectConfig({ ...raw, artifact: { [field]: null } }, 'release'), /Invalid project configuration/)
+    assert.throws(() => parseProjectConfig({ ...raw, artifact: { [field]: '' } }, 'publish'), /Invalid project configuration/)
+    assert.throws(() => parseProjectConfig({ ...raw, artifact: { [field]: null } }, 'publish'), /Invalid project configuration/)
   }
   const input = { schemaVersion: 1, code: { 'check-command': 'npm test' } }
   const first = parseProjectConfig(clone(input), 'code')
@@ -46,9 +47,9 @@ test('each task requires only the commands and delivery settings it consumes', (
     [{ schemaVersion: 1, code: { 'check-command': 'npm test' }, npm: {}, artifact: { provider: 'github-pages' } }, ['code', 'deploy']],
     [{ schemaVersion: 1, code: {}, npm: {}, artifact: sampleConfig().artifact }, ['artifact', 'deploy']],
     [{ schemaVersion: 1, code: { 'check-command': 'npm test' }, artifact: { provider: 'cloudflare-workers', 'output-directory': 'site' } }, ['code', 'deploy']],
-    [{ schemaVersion: 1, code: {}, npm: { 'verify-command': 'npm run build' } }, ['release']],
+    [{ schemaVersion: 1, code: {}, npm: { 'verify-command': 'npm run build' } }, ['publish']],
     [{ schemaVersion: 1, code: {}, npm: {}, artifact: { ...sampleConfig().artifact, provider: 'none' } }, ['artifact']],
-    [{ schemaVersion: 1, code: {}, npm: { 'verify-command': 'npm run build' }, artifact: sampleConfig().artifact }, ['artifact', 'release', 'deploy']],
+    [{ schemaVersion: 1, code: {}, npm: { 'verify-command': 'npm run build' }, artifact: sampleConfig().artifact }, ['artifact', 'publish', 'deploy']],
   ]) {
     for (const task of tasks) {
       if (accepted.includes(task)) assert.doesNotThrow(() => parseProjectConfig(clone(input), task), task)
@@ -56,11 +57,11 @@ test('each task requires only the commands and delivery settings it consumes', (
     }
   }
   for (const [section, key, accepted] of [
-    ['code', 'check-command', ['artifact', 'release', 'deploy']],
+    ['code', 'check-command', ['artifact', 'publish', 'deploy']],
     ['npm', 'verify-command', ['code', 'artifact', 'deploy']],
-    ['artifact', 'check-command', ['code', 'release', 'deploy']],
-    ['artifact', 'build-command', ['code', 'release', 'deploy']],
-    ['artifact', 'output-directory', ['code', 'release', 'deploy']],
+    ['artifact', 'check-command', ['code', 'publish', 'deploy']],
+    ['artifact', 'build-command', ['code', 'publish', 'deploy']],
+    ['artifact', 'output-directory', ['code', 'publish', 'deploy']],
   ]) {
     const input = sampleConfig()
     delete input[section][key]
@@ -121,7 +122,7 @@ test('the actual npm/docs and Matrix example configurations remain usable in the
   const docs = JSON.parse(readFileSync(join(root, 'examples/project/xova.json'), 'utf8'))
   for (const task of ['code', 'artifact']) assert.doesNotThrow(() => parseProjectConfig(clone(docs), task))
   const matrix = JSON.parse(readFileSync(join(root, 'examples/matrix/xova.json'), 'utf8'))
-  for (const task of ['code', 'artifact', 'release', 'deploy']) {
+  for (const task of ['code', 'artifact', 'publish', 'deploy']) {
     const result = parseProjectConfig(clone(matrix), task)
     assert.equal(result.setup.toolchain, 'mise')
     assert.equal(result.npm['package-manager'], 'pnpm')

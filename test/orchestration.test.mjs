@@ -8,34 +8,53 @@ const e = value => '$' + '{{ ' + value + ' }}'
 const eligible = "inputs.release-tag == '' || steps.policy.outputs.eligible == 'true'"
 
 test('publication waits for successful source and documentation while supporting an npm-only flow', () => {
-  const release = workflow('release')
+  const release = workflow('publish')
   assert.equal(release.on.workflow_call.inputs['require-artifact'].default, false)
   assert.equal(release.jobs['build-artifact'].if, 'inputs.require-artifact')
-  assert.deepEqual(release.jobs.publish.needs, ['source', 'build-artifact'])
-  const expression = release.jobs.publish.if.slice(3, -2).replaceAll('inputs.require-artifact', 'inputs.required').replaceAll('needs.build-artifact', "needs['build-artifact']")
+  assert.deepEqual(release.jobs.npm.needs, ['source', 'build-artifact'])
+  const expression = release.jobs.npm.if.slice(3, -2).replaceAll('inputs.require-artifact', 'inputs.required').replaceAll('needs.build-artifact', "needs['build-artifact']")
   // Only this status expression uses the same boolean/comparison operators in JS and Actions.
-  const permitted = Function('needs', 'inputs', 'cancelled', 'return (' + expression + ')')
-  const check = (source, documentation, required, cancelled = false) => permitted({ source: { result: source }, 'build-artifact': { result: documentation } }, { required }, () => cancelled)
+  const permitted = Function('needs', 'inputs', 'cancelled', 'fromJSON', 'return (' + expression + ')')
+  const check = (source, documentation, required, cancelled = false) => permitted({ source: { result: source, outputs: { config: JSON.stringify({ npm: {} }) } }, 'build-artifact': { result: documentation } }, { required }, () => cancelled, JSON.parse)
   assert.equal(check('success', 'skipped', false), true)
   assert.equal(check('success', 'success', true), true)
   for (const args of [['failure', 'skipped', false], ['cancelled', 'success', true], ['success', 'failure', true], ['success', 'skipped', true], ['success', 'success', true, true]])
     assert.equal(check(...args), false, args.join('/'))
   assert.equal(release.jobs['build-artifact'].with['source-sha'], e('needs.source.outputs.source-sha'))
-  assert.equal(release.jobs.publish.steps.find(step => step.uses?.startsWith('actions/checkout@')).with.ref, e('needs.source.outputs.source-sha'))
-  assert.equal(release.jobs.publish.steps.find(step => step.id === 'publish').with['expected-sha'], e('needs.source.outputs.source-sha'))
-  assert.ok(release.jobs.announce.needs.includes('publish'))
-  assert.match(release.jobs.announce.if, /needs.publish.result == 'success'/)
-  assert.equal(release.jobs.announce.steps.find(step => step.uses === '$/actions/github-release').with['expected-sha'], e('needs.publish.outputs.source-sha'))
+  assert.equal(release.jobs.npm.steps.find(step => step.uses?.startsWith('actions/checkout@')).with.ref, e('needs.source.outputs.source-sha'))
+  assert.equal(release.jobs.npm.steps.find(step => step.id === 'publish').with['expected-sha'], e('needs.source.outputs.source-sha'))
+  assert.ok(release.jobs['github-release'].needs.includes('npm'))
+  assert.match(release.jobs['github-release'].if, /needs.npm.result == 'success'/)
+  assert.equal(release.jobs['github-release'].steps.find(step => step.uses === '$/actions/publish-github-release').with['expected-sha'], e('needs.source.outputs.source-sha'))
   assert.equal(release.jobs.source.outputs['source-sha'], e('steps.config.outputs.source-sha'))
-  assert.equal(release.jobs.source.steps.find(step => step.uses === '$/actions/github-release').with['expected-sha'], e('steps.config.outputs.source-sha'))
-  assert.equal(release.jobs.announce.outputs.prerelease, e('steps.announce.outputs.prerelease'))
-  assert.equal(release.jobs.announce.steps.find(step => step.id === 'announce').with.mode, 'announce')
+  assert.equal(release.jobs.source.steps.find(step => step.uses === '$/actions/check-release-notes').with['expected-sha'], e('steps.config.outputs.source-sha'))
+  assert.equal(release.jobs['github-release'].outputs.prerelease, e('steps.release.outputs.prerelease'))
+  assert.equal(release.jobs['github-release'].steps.find(step => step.id === 'release').with['artifact-id'], e('inputs.release-artifact-id'))
+})
+
+test('standalone GitHub Release skips npm and respects required checks and cancellation', () => {
+  const { jobs } = workflow('publish')
+  function permits(job, npm, status, build = 'skipped', required = false, cancelled = false) {
+    const expression = job.if.trim().slice(3, -2).replaceAll('inputs.require-artifact', 'inputs.required')
+      .replaceAll('needs.build-artifact', "needs['build-artifact']")
+    const evaluate = Function('needs', 'inputs', 'fromJSON', 'cancelled', 'return (' + expression + ')')
+    return evaluate({ source: { result: 'success', outputs: { config: JSON.stringify({ npm }) } },
+      npm: { result: status }, 'build-artifact': { result: build } }, { required }, JSON.parse, () => cancelled)
+  }
+  const publish = jobs['github-release']
+  assert.equal(permits(jobs.npm, null, 'skipped'), false)
+  assert.equal(permits(publish, null, 'skipped'), true)
+  assert.equal(permits(publish, null, 'skipped', 'success', true), true)
+  assert.equal(permits(publish, null, 'skipped', 'failure', true), false)
+  assert.equal(permits(publish, null, 'skipped', 'skipped', false, true), false)
+  for (const result of ['skipped', 'failure', 'cancelled']) assert.equal(permits(publish, {}, result), false)
+  assert.equal(permits(publish, {}, 'success'), true)
 })
 
 test('release exposes the verified artifact ID and permits deployment only after a stable announcement', t => {
   const project = fixture(t)
-  const release = workflow('release')
-  const publish = release.jobs.publish
+  const release = workflow('publish')
+  const publish = release.jobs.npm
   const verify = publish.steps.find(step => step.env?.ARTIFACT_ID)
   assert.ok(publish.steps.indexOf(verify) < publish.steps.findIndex(step => step.id === 'publish'))
   const sha = project.git('rev-parse', 'HEAD')
@@ -46,7 +65,7 @@ test('release exposes the verified artifact ID and permits deployment only after
   assert.equal(verify.env.ARTIFACT_ID, e('needs.build-artifact.outputs.artifact-id'))
   const outputs = release.on.workflow_call.outputs
   assert.equal(outputs['artifact-id'].value, e('jobs.build-artifact.outputs.artifact-id'))
-  const expr = outputs.deployable.value.slice(3, -2).replace('.build-artifact', "['build-artifact']").replace('.artifact-id', "['artifact-id']")
+  const expr = outputs.deployable.value.slice(3, -2).replace('.github-release', "['github-release']").replace('.build-artifact', "['build-artifact']").replace('.artifact-id', "['artifact-id']")
   const deployable = Function('jobs', 'fromJSON', 'return (' + expr + ')')
   for (const [provider, prerelease, id, expected] of [
     ['cloudflare-workers', 'false', '101', 'true'], ['none', 'false', '101', 'false'],
@@ -55,7 +74,7 @@ test('release exposes the verified artifact ID and permits deployment only after
   ]) {
     const jobs = {
       source: { outputs: { config: JSON.stringify({ artifact: { provider } }) } },
-      announce: { outputs: { prerelease } },
+      'github-release': { outputs: { prerelease } },
       'build-artifact': { outputs: { 'artifact-id': id } },
     }
     assert.equal(deployable(jobs, JSON.parse), expected)
@@ -113,7 +132,7 @@ test('standalone documentation builds one artifact and deploys its verified byte
   const sha = project.commit('docs: documentation-only source')
   project.write('site/index.html', '<h1>Documentation</h1>')
   let artifact
-  const built = composite('pack-artifact', project.cwd, { 'expected-sha': sha, 'output-directory': 'site' }, {}, (_, inputs) => { artifact = inputs.path; return {} })
+  const built = composite('artifact-pack', project.cwd, { 'expected-sha': sha, 'output-directory': 'site' }, {}, (_, inputs) => { artifact = inputs.path; return {} })
   assert.equal(built.status, 0, built.logs)
   const selection = { 'expected-sha': sha, 'artifact-id': built.outputs['artifact-id'] }
   const uploads = new Set()

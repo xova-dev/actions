@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文
 
-用于公开 npm 包、静态站点及预构建 Cloudflare Worker 交付的可组合 GitHub Actions，附带 release-it 预设和简短的发布 Skill。项目拥有工具链、检查、发布材料、环境和部署策略；组织默认配置与模板仍归 `xova-dev/.github`。
+用于带附件的 GitHub Release、公开 npm 包、静态站点及预构建 Cloudflare Worker 交付的可组合 GitHub Actions，附带 release-it 预设和简短的发布 Skill。项目拥有工具链、检查、发布材料、环境和部署策略；组织默认配置与模板仍归 `xova-dev/.github`。
 
 当前尚未发布稳定接口，所有 `@v1` 都是占位引用。需要未提交接口的本地消费草稿使用 PENDING_ACTIONS_SHA；工具库交付且远端 CI 通过后，再固定到对应完整 SHA。代码和文档 CI 不代表 npm OIDC、发布或部署已经验收。
 
@@ -26,11 +26,12 @@
 ## 独立消费样例
 
 - [npm-package](examples/npm-package/publish.yml)：仅使用 npm，通过发布工作流接入，不需要 mise 或 pnpm。
-- [subpackage](examples/subpackage/publish.yml)：推送 `widget@*` 标签时，共享工作流 `release.yml` 发布 `packages/widget`；工作目录和标签前缀在[项目配置](examples/subpackage/.github/xova.json)中声明。
+- [subpackage](examples/subpackage/publish.yml)：推送 `widget@*` 标签时，共享工作流 `publish.yml` 发布 `packages/widget`；工作目录和标签前缀在[项目配置](examples/subpackage/.github/xova.json)中声明。
 - [docs-only](examples/docs-only/docs.yml)：没有 package.json 或 npm 发布，从 main 部署文档。
+- [release-assets](examples/release-assets/publish.yml) 从同一提交发布 ZIP 和 SHA-256 校验文件，无需 npm 包。
 - [multi-site](examples/multi-site/docs.yml)：两个 npm workspace 站点的蓝图，分别使用独立产物、环境和 Cloudflare 目标；需提供 workspace 和各站点受 Git 跟踪的 Wrangler 配置。
 
-前三个样例可直接运行。发布前按[接入指南](docs/adoption.zh-CN.md)替换示例包名和仓库元数据。
+前四个样例可直接运行。发布前按[接入指南](docs/adoption.zh-CN.md)替换示例包名和仓库元数据。
 
 [Matrix](examples/matrix/publish.yml) 和 [RSP](examples/rsp/publish.yml) 演示项目策略：必需 CI、显式 mise/pnpm、发布后部署，以及在取得部署并发锁后检查最新稳定版本。部署适配器本身不要求 npm 或 GitHub Release。
 

@@ -44,7 +44,7 @@ export function runStep(run, cwd, env = {}) {
       ...process.env, npm_config_registry: 'http://127.0.0.1:9', npm_config_userconfig: '/dev/null',
       // Workflow commands run independently of this process's Node test runner.
       NODE_TEST_CONTEXT: undefined,
-      XOVA_ACTION_PATH: join(root, 'actions/npm-publish'), GITHUB_REPOSITORY: 'fixture/project',
+      XOVA_ACTION_PATH: join(root, 'actions/publish-npm'), GITHUB_REPOSITORY: 'fixture/project',
       GITHUB_OUTPUT: join(cwd, 'step-output'), GITHUB_STEP_SUMMARY: join(cwd, 'step-summary'),
       RUNNER_TEMP: join(cwd, 'runner'), ...env,
     },

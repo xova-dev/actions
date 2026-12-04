@@ -13,6 +13,41 @@ import { composite } from './composite.mjs'
 
 const example = (directory, file) => parse(readFileSync(join(root, 'examples', directory, file), 'utf8'))
 
+test('standalone consumer hands the verified release files to the publisher by ID', t => {
+  const project = fixture(t)
+  project.git('rm', 'package.json')
+  cpSync(join(root, 'examples/release-assets'), project.cwd, { recursive: true })
+  const sha = project.commit('release: source downloads')
+  project.git('tag', 'v1.0.0')
+  const entry = example('release-assets', 'publish.yml')
+  const config = composite('project-config', project.cwd, { task: 'publish', 'expected-sha': sha })
+  assert.equal(config.status, 0, config.logs)
+  const settings = JSON.parse(config.outputs.config)
+  assert.equal(settings.npm, null)
+  const checked = composite('check-release-notes', project.cwd, { 'expected-sha': sha, 'release-tag': 'v1.0.0' },
+    { GITHUB_SHA: sha, GITHUB_REF: 'refs/tags/v1.0.0' })
+  assert.equal(checked.status, 0, checked.logs)
+  const build = entry.jobs.build.steps.find(step => step.run)
+  const built = runStep(build.run, project.cwd)
+  assert.equal(built.status, 0, output(built))
+  const inputs = entry.jobs.build.steps.find(step => step.id === 'pack').with
+  let directory
+  const packed = composite('artifact-pack', project.cwd, { ...inputs, 'expected-sha': sha }, {}, (_, fields) => {
+    directory = fields.path
+    return { 'artifact-id': '135' }
+  })
+  assert.equal(packed.status, 0, packed.logs)
+  const restore = actionStep('publish-github-release', 'restore')
+  assert.equal(restore.uses, '$/actions/artifact-restore')
+  const restored = composite('artifact-restore', project.cwd, { kind: restore.with.kind, 'expected-sha': sha, 'artifact-id': '135' }, {}, (_, fields) => {
+    assert.equal(fields['artifact-ids'], packed.outputs['artifact-id'])
+    return { 'download-path': directory }
+  })
+  assert.equal(restored.status, 0, restored.logs)
+  for (const file of settings['github-release'].assets)
+    assert.deepEqual(readFileSync(join(restored.outputs['payload-directory'], file)), readFileSync(join(project.cwd, 'dist', file)))
+})
+
 test('package examples publish only on matching tag pushes with separate deployment grants', () => {
   for (const directory of ['matrix', 'rsp', 'npm-package', 'subpackage']) {
     const entry = example(directory, 'publish.yml')
@@ -20,7 +55,7 @@ test('package examples publish only on matching tag pushes with separate deploym
     const job = entry.jobs.release || entry.jobs.publish
     assert.deepEqual(job.permissions, { contents: 'write', 'id-token': 'write' })
     assert.equal(job.with?.['release-tag'], undefined)
-    const tagDefault = workflow('release').on.workflow_call.inputs['release-tag'].default
+    const tagDefault = workflow('publish').on.workflow_call.inputs['release-tag'].default
     const selectTag = Function('github', 'return (' + tagDefault.slice(3, -2) + ')')
     assert.equal(selectTag({ ref_type: 'tag', ref_name: 'widget@1.2.3' }), 'widget@1.2.3')
     assert.equal(selectTag({ ref_type: 'branch', ref_name: 'main' }), '')
@@ -48,13 +83,13 @@ test('a downloaded toolkit verifies and publishes with bundled semver and no too
     cpSync(join(root, directory), join(toolkit, directory), { recursive: true })
   linkReleaseIt(project.cwd)
   const env = {
-    ...stubNpmPublication(project), XOVA_ACTION_PATH: join(toolkit, 'actions/npm-publish'),
+    ...stubNpmPublication(project), XOVA_ACTION_PATH: join(toolkit, 'actions/publish-npm'),
     RELEASE_TAG: 'v0.2.0', NPM_DIST_TAG: 'auto', VERIFY_COMMAND: 'mkdir dist && cp source.js dist/index.js',
     GITHUB_SHA: project.git('rev-parse', 'HEAD'), GITHUB_REF: 'refs/tags/v0.2.0',
   }
-  const candidate = runStep(actionStep('npm-publish', 'candidate').run, project.cwd, env)
+  const candidate = runStep(actionStep('publish-npm', 'candidate').run, project.cwd, env)
   assert.equal(candidate.status, 0, output(candidate))
-  const result = runStep(actionStep('npm-publish', 'publish').run, project.cwd, {
+  const result = runStep(actionStep('publish-npm', 'publish').run, project.cwd, {
     ...env, NPM_DIST_TAG: 'latest', EXPECTED_SHA: env.GITHUB_SHA, EXPECTED_VERSION: '0.2.0',
   })
   assert.equal(result.status, 0, output(result))
@@ -71,20 +106,20 @@ for (const [directory, packageDirectory, tag] of [
     const sha = project.commit('feat: independent consumer')
     project.git('tag', tag)
     const document = example(directory, 'publish.yml')
-    const resolved = composite('project-config', project.cwd, { task: 'release', 'expected-sha': sha })
+    const resolved = composite('project-config', project.cwd, { task: 'publish', 'expected-sha': sha })
     assert.equal(resolved.status, 0, resolved.logs)
     const config = JSON.parse(resolved.outputs.config)
-    assert.equal(document.jobs.publish.uses, 'xova-dev/actions/.github/workflows/release.yml@v1')
+    assert.equal(document.jobs.publish.uses, 'xova-dev/actions/.github/workflows/publish.yml@v1')
     const install = config.setup['install-command']
     const env = { npm_config_cache: join(project.cwd, '.cache'), npm_config_audit: 'false', npm_config_fund: 'false', npm_config_userconfig: '/dev/null' }
     // Exercise source installation offline; CI separately installs all locked dev tools.
     const installed = runStep(install + ' --omit=dev', join(project.cwd, packageDirectory), env)
     assert.equal(installed.status, 0, output(installed))
     linkReleaseIt(join(project.cwd, packageDirectory))
-    const supplied = Object.fromEntries(Object.entries(config.npm).filter(([key]) => key in action('npm-publish').inputs))
+    const supplied = Object.fromEntries(Object.entries(config.npm).filter(([key]) => key in action('publish-npm').inputs))
     supplied['working-directory'] = config.setup['working-directory']
     supplied['release-tag'] = tag
-    const result = composite('npm-publish', project.cwd, supplied, {
+    const result = composite('publish-npm', project.cwd, supplied, {
       ...env, GITHUB_SHA: sha, GITHUB_REF: 'refs/tags/' + tag, GITHUB_REPOSITORY: 'example/project',
       ...stubNpmPublication(project),
     })
@@ -172,7 +207,7 @@ test('two static Workers deploy their own verified sites with isolated Wrangler 
     project.write(source + '/index.html', site)
     project.write(source + '/.well-known/identity', site)
     let artifact
-    const build = composite('pack-artifact', project.cwd, {
+    const build = composite('artifact-pack', project.cwd, {
       'expected-sha': sha,
       'output-directory': docs['output-directory'], 'component': site, 'artifact-name': 'docs-' + site,
     }, {}, (uses, inputs) => { artifact = inputs.path; return {} })
@@ -319,7 +354,7 @@ test('RSP consumer verification installs a packed package with a cold npm cache'
     "assert.equal(require('xova-rsp-install-fixture'), 'cold-cache-installed')",
     "writeFileSync('check-passed', String(allowNetwork))",
   ].join('\n'))
-  const config = parseProjectConfig(JSON.parse(readFileSync(join(root, 'examples/rsp/xova.json'), 'utf8')), 'release')
+  const config = parseProjectConfig(JSON.parse(readFileSync(join(root, 'examples/rsp/xova.json'), 'utf8')), 'publish')
   const command = config.npm['tarball-verify-command']
   const result = await new Promise((resolve, reject) => {
     const child = spawn('bash', ['-e', '-o', 'pipefail', '-c', command], {

@@ -14,7 +14,7 @@ function runner(t) {
 }
 
 function packageOutput(project, inputs, directory) {
-  const result = composite('pack-artifact', project.cwd, {
+  const result = composite('artifact-pack', project.cwd, {
     'expected-sha': project.git('rev-parse', 'HEAD'), 'output-directory': 'out', ...inputs,
   }, {}, (uses, options) => {
     assert.match(uses, /^actions\/upload-artifact@/)
@@ -167,7 +167,7 @@ test('bundle packaging requires files only when an assets directory is declared'
   project.write('out/server/wrangler.json', { ...config, assets: { directory: '../public' } })
   for (const directory of ['out/public', 'out/public/nested/empty']) {
     mkdirSync(join(project.cwd, directory), { recursive: true })
-    const rejected = composite('pack-artifact', project.cwd, {
+    const rejected = composite('artifact-pack', project.cwd, {
       ...inputs, 'expected-sha': project.git('rev-parse', 'HEAD'), 'output-directory': 'out',
     }, {}, () => assert.fail('Empty assets directory reached upload'))
     assert.notEqual(rejected.status, 0)
@@ -183,7 +183,7 @@ test('bundle packaging rejects custom build steps and references outside its out
   for (const fields of [{ build: { command: 'exit 1' } }, { extends: '../../extra.json' },
     { main: '../../source.js' }, { assets: { directory: '../..' } }, { base_dir: '../..' }, { main: 'missing.mjs' }]) {
     project.write('out/server/wrangler.jsonc', { main: './main.mjs', ...fields })
-    const result = composite('pack-artifact', project.cwd, {
+    const result = composite('artifact-pack', project.cwd, {
       'expected-sha': project.git('rev-parse', 'HEAD'), kind: 'bundle', 'output-directory': 'out',
       'wrangler-config': 'server/wrangler.jsonc',
     }, {}, () => assert.fail('Invalid bundle reached upload'))

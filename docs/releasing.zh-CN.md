@@ -6,6 +6,8 @@
 
 标准调用方使用[共享发布和部署编排](project-workflows.zh-CN.md)。产品检查先完成，工具库再验证原生候选、按需构建文档、发布已检查的 tarball，并仅在 npm 成功后部署。
 
+独立 GitHub Release 使用[附件发布样例](../examples/release-assets/publish.yml)。若发布中断，使用原 tag、SHA 和产物重跑 GitHub Release job；人工恢复时同样先核对声明的所有附件和摘要，再公开草稿。
+
 ## 包发布
 
 1. 检查固定的 [release-it 预设](release-it.zh-CN.md)、消费方覆盖项和目标分支。用 `--dry-run` 预览显式版本；将必要的发布说明、迁移或示例纳入源码，执行项目检查。

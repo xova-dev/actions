@@ -8,7 +8,7 @@ Only after release-it's native npm publisher confirms publication does the toolk
 
 The JSON uses schemaVersion=1 and status=published. It records repository, packageName, version (the npm registry version), sourceVersion (including build metadata), npmTag, releaseTag, sourceSha, tarballSha256, runId, runAttempt and runUrl. The `npmTag` field records the resolved `npm.dist-tag` (for example, `latest` or `next`). Run fields are null when unavailable in local fixtures. The digest is the original SHA-256 already checked immediately before publication; reporting never repacks or changes the tarball.
 
-The public npm-publish action and release.yml expose source-sha, version, tarball-sha256 and receipt-artifact-name. The last output is the artifact name, not a local file path. Its safe name includes a bounded package label and a package/version fingerprint, so scoped packages and separate package identities do not collide. The artifact contains only publication-result.json; it does not upload the tarball, npm configuration, tokens or the process environment. Retention follows repository defaults.
+The public publish-npm action and publish.yml expose source-sha, version, tarball-sha256 and receipt-artifact-name. The last output is the artifact name, not a local file path. Its safe name includes a bounded package label and a package/version fingerprint, so scoped packages and separate package identities do not collide. The artifact contains only publication-result.json; it does not upload the tarball, npm configuration, tokens or the process environment. Retention follows repository defaults.
 
 ## Confirm publication
 

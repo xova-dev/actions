@@ -144,6 +144,24 @@
       "required": [],
       "additionalProperties": false
     },
+    "github-release": {
+      "type": "object",
+      "properties": {
+        "tag-prefix": {
+          "type": "string",
+          "pattern": "^[^\\r\\n\\0]*$"
+        },
+        "assets": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._+-]*[A-Za-z0-9_-])?$"
+          }
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
     "artifact": {
       "type": "object",
       "properties": {

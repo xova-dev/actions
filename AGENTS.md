@@ -10,7 +10,9 @@ deployment configuration. Organization defaults and workflow templates belong to
 - Use release-it's native CLI and npm publisher. Keep custom code limited to
   candidate, tarball and deployment invariants absent from upstream tools.
 - The default release-it run owns version/changelog and Git delivery through tag push.
-  CI publishes npm, announces the tagged changelog, then deploys stable docs. Package tests
+  CI publishes npm when configured, publishes the tagged changelog and verified
+  Release assets, then deploys stable docs. Standalone GitHub Releases use the
+  native tag and exact source without package metadata. Package tests
   consume TARBALL; publish the same bytes using the selected npm/pnpm packer.
 - Use `mise exec -- pnpm install --frozen-lockfile` and `mise exec -- pnpm check`;
   check regenerates distribution files, then runs tests and lint.

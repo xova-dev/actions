@@ -10,13 +10,13 @@
 
 [CI](../.github/workflows/ci.yml) 包含四个任务：check 验证工具库，code 和 docs 并行调用实际的 [check 工作流](../.github/workflows/check.yml)，verify 等待两条路径成功后核对输出和下载的产物。前三个产出任务互相独立。两个可复用任务使用同一提交和 `examples/project/xova.json`。代码任务使用 mise，在仓库根目录执行 `pnpm install --frozen-lockfile`。配置省略 `setup.cache`，让普通检查实际走到 pnpm 自动识别和 `lockfile-verified.jsonl` 单文件缓存。文档任务在没有包依赖的目录中跳过安装。
 
-代码路径复用已有 npm 示例的真实断言，要求导出的 answer 等于 42。`check.yml` 的产物任务检查并构建无需 package.json 的 `examples/docs-only` 项目，再调用 `pack-artifact` 上传包含隐藏文件的输出，默认保留七天。发布流程复用同一任务。
+代码路径复用已有 npm 示例的真实断言，要求导出的 answer 等于 42。`check.yml` 的产物任务检查并构建无需 package.json 的 `examples/docs-only` 项目，再调用 `artifact-pack` 上传包含隐藏文件的输出，默认保留七天。发布流程复用同一任务。
 
-verify 任务调用 [restore-artifact](../actions/restore-artifact/action.yml)，按产物 ID 下载并校验仓库、来源 SHA、组件、类型和内容摘要。随后核对两条 `source-sha` 输出均匹配原生 SHA，要求 `full-code-check-required` 为 true，并在还原的产物中检查预期 HTML 和 `.well-known/security.txt` 的完整字节。
+verify 任务调用 [artifact-restore](../actions/artifact-restore/action.yml)，按产物 ID 下载并校验仓库、来源 SHA、组件、类型和内容摘要。随后核对两条 `source-sha` 输出均匹配原生 SHA，要求 `full-code-check-required` 为 true，并在还原的产物中检查预期 HTML 和 `.well-known/security.txt` 的完整字节。
 
 本地 [CI 集成测试](../test/ci.test.mjs) 复用工作流回归的检查任务执行器，运行两条路径，再对真实 fixture 产物执行还原 action 和 CI 中的内容断言。测试拒绝导出值为 41、输出缺失或错误、跳过完整代码检查、错误仓库以及元数据/隐藏内容被修改的情况。另有反例构建摘要有效但 HTML 或安全联系人不符合预期的产物，确认内容断言能发现一致性校验之外的问题。fixture 命令清除父进程的 Node 测试执行器上下文，保证嵌套示例测试独立执行并传递断言失败。
 
-这些任务仅使用 `contents: read`，不申请生产环境、发布/部署凭证、id-token:write 或 pages:write，不调用 npm-publish、Pages 或 Cloudflare 部署。本地边界回归检查两条检查路径、嵌套构建器及其共享 setup/配置 composite 步骤，仅允许预期的初始化与产物 action，并拒绝嵌套发布器、写权限及生产环境。已有发布门禁保持不变，生产工作流不增加发布绕过或模拟模式。
+这些任务仅使用 `contents: read`，不申请生产环境、发布/部署凭证、id-token:write 或 pages:write，不调用 publish-npm、Pages 或 Cloudflare 部署。本地边界回归检查两条检查路径、嵌套构建器及其共享 setup/配置 composite 步骤，仅允许预期的初始化与产物 action，并拒绝嵌套发布器、写权限及生产环境。已有发布门禁保持不变，生产工作流不增加发布绕过或模拟模式。
 
 托管任务沿用 CI 的 push、pull_request 和 workflow_dispatch 事件。本地添加 YAML 不代表已经执行；首次托管验收须在获得单独授权、完成 Git 交付或修订已存在远端后的 dispatch 才能进行。
 

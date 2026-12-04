@@ -19,7 +19,7 @@ runs:
   using: composite
   steps:
     - id: restore
-      uses: $/actions/restore-artifact
+      uses: $/actions/artifact-restore
       with:
         expected-sha: ${{ inputs.expected-sha }}
         artifact-id: ${{ inputs.artifact-id }}

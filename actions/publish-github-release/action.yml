@@ -1,0 +1,48 @@
+name: Publish GitHub Release
+description: Publish the tagged changelog and verified assets, or resume a matching draft.
+inputs:
+  release-tag:
+    description: Existing native release tag
+    required: true
+  expected-sha:
+    description: Exact tagged source commit
+    required: true
+  tag-prefix:
+    description: Version tag prefix
+    default: v
+  working-directory:
+    description: Tagged changelog directory
+    default: .
+  artifact-id:
+    description: Same-run artifact-pack ID containing the release-assets payload.
+  assets:
+    description: JSON array of filenames to publish from the payload root.
+    default: '[]'
+outputs:
+  source-sha:
+    description: Commit of the published release.
+    value: ${{ steps.release.outputs.source-sha }}
+  prerelease:
+    description: Whether the tagged version is a prerelease
+    value: ${{ steps.release.outputs.prerelease }}
+runs:
+  using: composite
+  steps:
+    - id: restore
+      if: inputs.artifact-id != ''
+      uses: $/actions/artifact-restore
+      with:
+        artifact-id: ${{ inputs.artifact-id }}
+        expected-sha: ${{ inputs.expected-sha }}
+        kind: release-assets
+    - id: release
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        XOVA_ACTION_PATH: ${{ github.action_path }}
+        EXPECTED_SHA: ${{ inputs.expected-sha }}
+        RELEASE_ASSETS: ${{ inputs.assets }}
+        PAYLOAD_DIRECTORY: ${{ steps.restore.outputs.payload-directory }}
+        RELEASE_TAG: ${{ inputs.release-tag }}
+        TAG_PREFIX: ${{ inputs.tag-prefix }}
+      run: node "$XOVA_ACTION_PATH/../../lib/cli.mjs" github-release

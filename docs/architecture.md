@@ -6,7 +6,7 @@ English | [简体中文](architecture.zh-CN.md)
 
 [Project workflows](project-workflows.md) provide one configuration contract and shared setup for code/docs checks, release and deployment. Valibot owns definitions/defaults/task rules in config/project.mjs; the JSON Schema and runtime bundle are generated from it. Consumers install no validator dependencies.
 
-Supported capabilities are public npm Trusted Publishing and static sites on Pages or Workers and prebuilt module Workers. A single package in a subdirectory with an explicit
+Supported capabilities include standalone GitHub Releases with assets, public npm Trusted Publishing and static sites on Pages or Workers and prebuilt module Workers. A single package in a subdirectory with an explicit
 tag prefix is supported. Monorepo version orchestration, dependency bumping,
 private packages, other registries, versioned sites and PR previews are outside scope.
 
@@ -36,10 +36,12 @@ Each action.yml owns the authoritative input/output descriptions.
 | [setup](../actions/setup/action.yml) | Explicit toolchain selection, optional npm/pnpm/uv download caches via the cache JSON input, and locked installation on both hits and misses; shared by check/build/publish jobs. |
 | [project-config](../actions/project-config/action.yml) | Validate tracked JSON from a clean exact source, normalize defaults, and optionally classify ordinary CI changes. |
 | [check-source](../actions/check-source/action.yml) | Requires expected-sha; verifies HEAD and clean tracked files/index without reading configuration, then returns source-sha. |
-| [checked-ci](../actions/checked-ci/action.yml) | Requires expected-sha; workflow-file defaults to .github/workflows/ci.yml, config-file to .github/xova.json and wait-seconds to 1800. Returns source-sha/run-id only for reusable complete CI at the exact SHA; empty source outputs require complete fallback. Fatal input errors emit input-error=true and fail, blocking fallback and publication. |
-| [npm-publish](../actions/npm-publish/action.yml) | Requires release-tag and verify-command; optional expected-sha, tag-prefix (v), working-directory (.), dist-tag (auto), package-manager (npm) and tarball-verify-command. Returns source-sha/version, tarball-sha256 and receipt-artifact-name after publication. |
-| [pack-artifact](../actions/pack-artifact/action.yml) | Pass `expected-sha` and `output-directory`. Run project checks and build first, or use `check.yml` to orchestrate both commands and packing. Returns `source-sha` and `artifact-id`. |
-| [restore-artifact](../actions/restore-artifact/action.yml) | Each deploy adapter calls this internally. It downloads by ID or name, verifies the manifest and content digest, and returns `payload-directory` and `source-sha`. |
+| [check-ci-run](../actions/check-ci-run/action.yml) | Requires expected-sha; workflow-file defaults to .github/workflows/ci.yml, config-file to .github/xova.json and wait-seconds to 1800. Returns source-sha/run-id only for reusable complete CI at the exact SHA; empty source outputs require complete fallback. Fatal input errors emit input-error=true and fail, blocking fallback and publication. |
+| [check-release-notes](../actions/check-release-notes/action.yml) | Verify the native tag, candidate SHA and matching changelog section. |
+| [publish-github-release](../actions/publish-github-release/action.yml) | Publish or resume a GitHub Release from the verified source and assets. |
+| [publish-npm](../actions/publish-npm/action.yml) | Requires release-tag and verify-command; optional expected-sha, tag-prefix (v), working-directory (.), dist-tag (auto), package-manager (npm) and tarball-verify-command. Returns source-sha/version, tarball-sha256 and receipt-artifact-name after publication. |
+| [artifact-pack](../actions/artifact-pack/action.yml) | Pass `expected-sha` and `output-directory`. Run project checks and build first, or use `check.yml` to orchestrate both commands and packing. Returns `source-sha` and `artifact-id`. |
+| [artifact-restore](../actions/artifact-restore/action.yml) | Each deploy adapter calls this internally. It downloads by ID or name, verifies the manifest and content digest, and returns `payload-directory` and `source-sha`. |
 | [deploy-github-pages](../actions/deploy-github-pages/action.yml) | Requires expected-sha and either `artifact-id` or a site-specific `artifact-name`. Validates then deploys, returning `url`. Does not need checkout or npm dependencies. |
 | [deploy-cloudflare-worker](../actions/deploy-cloudflare-worker/action.yml) | `static` reads serving configuration from the selected commit. `bundle` checks `worker-name` and deploys with the packaged config without checking out source. Static previews require `preview-worker` and return the immutable `url` including the site base path. |
 | [deploy-cloudflare-pages](../actions/deploy-cloudflare-pages/action.yml) | Validates the selected artifact and uploads its static `payload/` to the production environment of `project-name`. Wrangler runs outside the checkout and records the verified source SHA on the deployment. |
@@ -48,7 +50,7 @@ Each action.yml owns the authoritative input/output descriptions.
 Operation composites install no project tools/dependencies; setup is the explicit installation action. Supply Node 24 and Bash; npm
 publication also needs tar, locked release-it 21.1.3, npm 11.5.1+, a public repository
 and Trusted Publishing. release-it requires Node ^22.22.2, ^24.15.0 or >=26.0.0.
-check-release-eligibility and checked-ci need gh. GitHub Pages callers grant contents:read, pages:write and id-token:write;
+check-release-eligibility and check-ci-run need gh. GitHub Pages callers grant contents:read, pages:write and id-token:write;
 publication grants id-token:write. The Cloudflare job passes CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID to the adapter for the Wrangler step.
 
 There is no skip-validation switch. Failed checks stop packing/upload/deployment.
@@ -104,7 +106,7 @@ create a separate npm registry version.
 
 ## Reusable workflows and policy
 
-[Project workflows](project-workflows.md) define configuration, stage ordering, permissions and policy. The [GitHub Release action](../actions/github-release/action.yml) validates the tagged notes before npm and announces them in a separate job after publication. check(task=artifact) remains the shared documentation check/build path.
+The [publication workflow](project-workflows.md) preflights the tag and notes in a read-only job. When npm is configured it publishes the verified tarball before the separate GitHub Release writer makes the release and assets public.
 
 Internal same-commit $/actions/... and nested workflow references follow the pinned toolkit repository/commit on GitHub.com; GHES is outside this workflow contract. Tests validate same-commit action references and inputs because actionlint 1.7.12 reports them as missing a ref. The deployment workflow also filters the diagnostic for the newer `concurrency.queue` key. Its regression test checks the deployment group and queue setting.
 
@@ -122,7 +124,7 @@ Artifacts from the same run contain payload/ and source.json with required field
 {"schemaVersion":3,"repository":"owner/repo","sha":"<40 lowercase hex>","component":"app","kind":"static","digest":"<SHA-256>"}
 ```
 
-`pack-artifact` and all three deployment adapters accept `component`, defaulting to `app`. Multi-site callers assign each site a distinct ID and pass it to both build and deployment.
+`artifact-pack` and all three deployment adapters accept `component`, defaulting to `app`. Multi-site callers assign each site a distinct ID and pass it to both build and deployment.
 The digest hashes sorted relative file paths and contents with length prefixes.
 Deployment requires schema version 3, the caller repository, expected-sha, the configured `artifact.component`, `artifact.kind` and a
 matching content digest. Empty sites, symlinks and nonregular files fail. Build output must be a project subdirectory. The Workers adapter restores into a fresh staging directory under the tracked configuration's relative assets path. Default retention is seven days.

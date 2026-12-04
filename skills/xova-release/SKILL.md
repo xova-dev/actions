@@ -24,9 +24,10 @@ locally; no local GitHub API credential is needed.
 **Verify CI.** Follow the project's actual trigger. Only complete, successful
 checks at the tagged SHA qualify for reuse; otherwise run the required checks.
 Consumer-owned docs-only checks, cache hits and parent CI are not full CI evidence.
-Use native failed-job reruns for transient check failures. CI tests and publishes
-the same `TARBALL`, announces that version's tagged changelog on GitHub, then
-deploys stable documentation under project policy.
+Use native failed-job reruns for transient check failures. When npm is configured,
+CI tests and publishes the same `TARBALL` first. GitHub Release publishes the tagged
+changelog and selected files from the verified release artifact. Stable documentation
+deploys under project policy.
 Keep paid or external checks within their authorized scope.
 
 **Retry failed jobs.** Inspect local and remote refs, the GitHub
@@ -35,6 +36,8 @@ is not proof of npm publication. If the tag was pushed, check its SHA and do not
 bump again or move it. If the npm job succeeded, rerun only the failed announcement.
 If npm may have published, stop; inspect logs and registry provenance before any retry.
 Once publication is confirmed, a maintainer can create a missing Release using the
-original tag's changelog and release type. Do not overwrite a conflicting Release.
+original tag's changelog and release type. For configured attachments, resume the
+matching draft and verify every selected file's digest before publishing it.
+Do not overwrite a conflicting Release.
 Rerun failed docs deployment with its original artifact. If it has expired, manually rebuild
 from the confirmed stable tag and SHA when needed.

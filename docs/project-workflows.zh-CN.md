@@ -8,8 +8,8 @@
 | --- | --- | --- |
 | 代码检查 | `check.yml`，task=code | 安装依赖并检查源码，不发布、不部署。 |
 | 组件构建 | `check.yml`，task=artifact | 检查、构建并上传绑定源码 SHA 的静态站点或 Worker bundle。 |
-| 发布前复用 CI | `ci-lookup.yml` | 复用原生 SHA 的完整 CI。设置 `run-check-on-miss: true` 可在未命中时执行完整 `check.yml`。 |
-| 包发布 | `release.yml`，config-file | 验证标签和 changelog、发布 npm、创建 GitHub Release，返回源码 SHA、已构建组件的产物 ID 和 `deployable`。 |
+| 发布前复用 CI | `check-ci.yml` | 复用原生 SHA 的完整 CI。设置 `run-check-on-miss: true` 可在未命中时执行完整 `check.yml`。 |
+| 版本发布 | `publish.yml` | 验证标签和 changelog，按配置发布 npm 包，再公开 GitHub Release 及其附件。 |
 | 生产部署 | `deploy.yml`，target=production（默认） | 按配置的生产策略部署指定产物。 |
 | Workers 预览 | `deploy.yml`，target=preview | 将已有静态产物部署到预览 Worker，返回不可变的 `url`。 |
 
@@ -46,6 +46,14 @@
 
 setup 默认使用 Node 24、npm ci 和仓库根目录。文档默认继承其工作目录与安装命令，也可单独覆盖。纯文档项目可省略 code/npm；纯 npm 项目可省略 docs，不按产品名称设置特殊分支。
 
+### GitHub Release 附件
+
+[独立发布样例](../examples/release-assets/publish.yml) 从已验证的提交构建 ZIP 和校验文件。只发布版本说明时，配置 `"github-release": {}` 即可。版本来自标签（默认 `v` 前缀加 SemVer），说明取自 `setup.working-directory` 下受 Git 跟踪的 `CHANGELOG.md`。配置 npm 时沿用 `npm.tag-prefix`；独立项目可以设置 `github-release.tag-prefix`。独立发布无需 `package.json` 或依赖安装。
+
+要分发 APK 等附件，在消费项目自己的 job 中完成构建、签名和验证，再用 `artifact-pack`（`kind: release-assets`，默认 `component: app`）上传产物目录。将同一次运行的 ID 传给 `publish.yml` 的 `release-artifact-id`，在 `github-release.assets` 中列出要公开的文件。每个名字对应目录根部的一个文件，区分大小写。部署组件仍使用单独的 `artifact-id`。npm 专属的版本、tarball 摘要和回执输出仅在 npm 成功后有值。
+
+发布器核对产物的仓库、SHA 和摘要，创建草稿，上传选定文件，核对 GitHub 返回的 SHA-256，再公开版本。中断后重跑失败的 GitHub Release job，复用匹配的草稿和已上传文件。显式声明清单时（包括 `[]`），已公开版本的附件须与清单完全一致。npm 项目省略清单时，重跑只核对已公开版本的标签、来源、说明和预发布状态，保留消费方自行添加的附件。`source-sha` 优先返回 npm 的发布输出，即使后续 GitHub Release 失败也可用于核对；独立发布时使用 GitHub Release 的输出。自定义 job 可直接调用 `publish-github-release`，使用 `contents: write` 并传入 `GH_TOKEN`。
+
 ### 依赖缓存
 
 省略缓存配置时，`check.yml` 在工具链就绪后，只检查当前代码或文档任务的依赖安装目录。`npm-shrinkwrap.json` 和 `package-lock.json` 启用 npm 缓存，两者共存时优先使用前者。`pnpm-lock.yaml` 在 `PATH` 中有 `pnpm` 时启用 pnpm 缓存。两种包管理器的锁文件同时存在，或都不存在时，跳过依赖缓存。
@@ -66,12 +74,12 @@ Setup 先恢复选定工具链。启用 npm 或 pnpm 缓存时，setup 在依赖
 | --- | --- |
 | code | code.check-command。 |
 | artifact | artifact.check-command、artifact.build-command 和 artifact.output-directory，provider=none 时也需要。 |
-| release | `npm.verify-command`。调用 `release.yml` 时显式传入 `require-artifact: true`，才会先运行产物检查并阻止失败的构建发布 npm。 |
+| publish | 配置 `github-release` 或 `npm`。配置 npm 时必须提供 `npm.verify-command`。`require-artifact: true` 将组件构建设为发布的前置条件。 |
 | deploy | `artifact.provider` 选择平台。Cloudflare Pages 需要 `project-name`。Workers 的 `static` 从源码读取配置，`bundle` 需要 `worker-name` 并从产物读取配置。 |
 
 未使用的区块可以省略其任务专属命令。任一区块的未知字段、错误类型和显式无效值仍会报错，默认值及文档继承不变。生成的 JSON Schema 描述结构规则；task 来自工作流输入，因此由解析器执行上表的任务规则。
 
-每个 check 任务仅在初始精确来源门禁中读取、归一化一次项目 JSON。安装后，两条路径都在执行项目命令前通过 `check-source` 核对来源。产物路径按配置执行检查和构建，随后由 `pack-artifact` 在打包时再次核对源码。两条路径结束后，最终 check-source 步骤再次核对受跟踪文件、暂存区和 HEAD，成功后才提供输出，不重新读取 JSON。其他任务仍独立验证自己的检出与配置；最终包候选和同一 tarball 校验独立保留。
+每个 check 任务仅在初始精确来源门禁中读取、归一化一次项目 JSON。安装后，两条路径都在执行项目命令前通过 `check-source` 核对来源。产物路径按配置执行检查和构建，随后由 `artifact-pack` 在打包时再次核对源码。两条路径结束后，最终 check-source 步骤再次核对受跟踪文件、暂存区和 HEAD，成功后才提供输出，不重新读取 JSON。其他任务仍独立验证自己的检出与配置；最终包候选和同一 tarball 校验独立保留。
 
 将同一次成功构建返回的 `source-sha` 和 `artifact-id` 传给 `deploy.yml`。矩阵调用方也可以用每个组件唯一的 `artifact-name` 选择产物。平台写权限只授予部署 job。从 `main` 独立部署时选择 `artifact.deployment-policy: always`。
 
@@ -101,7 +109,7 @@ PENDING_ACTIONS_SHA 是显式本地草稿标记。消费方交付前，必须替
 
 纯文档变更可以跳过哪些产品任务，由消费仓库决定；精简运行不算完整检查。依赖和工具缓存只做加速，命中不代表测试通过。检查偶发失败时用 GitHub 的 **Re-run failed jobs**，不重新启动整个矩阵。
 
-[RSP](../examples/rsp/publish.yml) 为 [ci-lookup.yml](../.github/workflows/ci-lookup.yml) 设置 `run-check-on-miss: true`。`release` 依赖 `verify` 并使用其 `source-sha`。无论复用 CI 还是使用同一 `config-file` 补跑完整代码检查，`verify` 成功都会返回候选 SHA。[Matrix](../examples/matrix/publish.yml) 使用默认的仅查询模式，输出为空时运行自己的产品矩阵。
+[RSP](../examples/rsp/publish.yml) 为 [check-ci.yml](../.github/workflows/check-ci.yml) 设置 `run-check-on-miss: true`。`release` 依赖 `verify` 并使用其 `source-sha`。无论复用 CI 还是使用同一 `config-file` 补跑完整代码检查，`verify` 成功都会返回候选 SHA。[Matrix](../examples/matrix/publish.yml) 使用默认的仅查询模式，输出为空时运行自己的产品矩阵。
 
 - **复用：** 在当前仓库的可信 CI 工作流中，选取候选 SHA 对应的最新一次 `push` 或 `workflow_dispatch` 运行。只有整次 CI 成功（含必需的产品矩阵），且所选运行尝试中有同一配置文件、同一 SHA 的完整代码检查成功标记，才跳过源码检查。PR、父提交或发布提交标题都不能作为依据。
 - **回退：** 没有合格运行、查询故障或等待超时，就在候选 SHA 上运行消费方的完整检查。允许等待且首次查询无匹配时，最多等 5 秒，只再查一次。查找运行和等待 CI 完成共用 `wait-seconds` 预算；设为 `0` 则都不等待。
@@ -111,7 +119,7 @@ PENDING_ACTIONS_SHA 是显式本地草稿标记。消费方交付前，必须替
 
 ## 统一阶段与运行时输入
 
-各入口均接受 `config-file`。`check.yml` 用 `task` 选择任务，可在执行项目命令前要求 `source-sha` 可从本仓库分支或标签到达。`release.yml` 接受 `release-tag` 和 `expected-sha`。`deploy.yml` 要求 `source-sha`，并通过 `artifact-id`、`artifact-name` 二选一定位产物。`latest-stable` 的生产部署还要求 `release-tag`。
+各入口均接受 `config-file`。`check.yml` 用 `task` 选择任务，可在执行项目命令前要求 `source-sha` 可从本仓库分支或标签到达。`publish.yml` 接受 `release-tag` 和 `expected-sha`。`deploy.yml` 要求 `source-sha`，并通过 `artifact-id`、`artifact-name` 二选一定位产物。`latest-stable` 的生产部署还要求 `release-tag`。
 
 发布成功且 `needs.release.outputs.deployable == 'true'` 时，调用 `deploy.yml`，传入发布输出的 `source-sha`、`artifact-id`、对应的 `release-tag` 和发布使用的 `config-file`（两边均默认为 `.github/xova.json`）。目标环境仍会判断部署策略。例如，已有更新的稳定版时，`latest-stable` 会跳过本次部署。预发布和仅发布包的流程返回 `deployable: 'false'`。使用 `provider: none` 时，构建成功仍返回 `artifact-id`，`deployable` 为 `'false'`。发布调用方授予 `id-token: write` 和 `contents: write`，部署调用方单独授予 GitHub Pages 权限或 Cloudflare 凭据。
 

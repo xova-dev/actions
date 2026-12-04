@@ -222,7 +222,7 @@ test('the public action awaits the CLI result without toolkit dependencies or re
   ].join('\n'))
   chmodSync(join(project.cwd, 'bin/gh.cjs'), 0o755)
   symlinkSync('gh.cjs', join(project.cwd, 'bin/gh'))
-  const result = composite('checked-ci', project.cwd, { 'expected-sha': sha, 'wait-seconds': '0' }, {
+  const result = composite('check-ci-run', project.cwd, { 'expected-sha': sha, 'wait-seconds': '0' }, {
     GITHUB_SHA: sha, GITHUB_RUN_ID: '99', PATH: join(project.cwd, 'bin') + ':' + process.env.PATH,
     API_CALLS: join(project.cwd, 'calls'), API_RESPONSES: join(project.cwd, 'api-responses.json'),
   })
@@ -247,7 +247,7 @@ function jobAllowed(job, results, context = {}) {
   return evaluate(job.if || 'true', { ...context, needs })
 }
 
-const shared = workflow('ci-lookup')
+const shared = workflow('check-ci')
 const defaultInputs = Object.fromEntries(Object.entries(shared.on.workflow_call.inputs).map(([key, input]) => [key, input.default]))
 const standard = { inputs: { 'run-check-on-miss': true } }
 const jobResult = (result, source = '') => ({ result, outputs: { 'source-sha': source } })
@@ -260,7 +260,7 @@ function lookupOutput(status, outputs, outcome = 'success', source = sha) {
 test('standard publication requires verification while custom matrices keep their own fallback', () => {
   const example = directory => parse(readFileSync(join(root, 'examples', directory, 'publish.yml'), 'utf8')).jobs
   const { verify, release } = example('rsp')
-  assert.equal(verify.uses, 'xova-dev/actions/.github/workflows/ci-lookup.yml@v1')
+  assert.equal(verify.uses, 'xova-dev/actions/.github/workflows/check-ci.yml@v1')
   assert.deepEqual(verify.permissions, { contents: 'read', actions: 'read' })
   assert.deepEqual(verify.with, standard.inputs)
   assert.equal(release.needs, 'verify')
@@ -291,7 +291,7 @@ test('the shared verifier reuses an exact SHA or requires a successful full fall
   assert.equal(check.with['detect-changes'], undefined)
   assert.equal(workflow('check').on.workflow_call.inputs['detect-changes'].default, false)
   const step = lookup.steps.at(-1)
-  assert.equal(step.uses, '$/actions/checked-ci')
+  assert.equal(step.uses, '$/actions/check-ci-run')
   assert.equal(step.with['expected-sha'], '${{ github.sha }}')
   for (const key of ['config-file', 'workflow-file', 'wait-seconds']) assert.equal(step.with[key], '${{ inputs.' + key + ' }}')
   for (const outcome of ['failure', 'cancelled', 'skipped']) assert.equal(lookupOutput('success', { 'source-sha': sha }, outcome), '')
@@ -318,13 +318,13 @@ test('the shared verifier reuses an exact SHA or requires a successful full fall
 
 test('fatal lookup inputs block the caller while ordinary misses need no reporting job', t => {
   const project = fixture(t)
-  const result = runStep(actionStep('checked-ci', 'ci').run, project.cwd, {
-    ...env, EXPECTED_SHA: 'b'.repeat(40), XOVA_ACTION_PATH: join(root, 'actions/checked-ci'),
+  const result = runStep(actionStep('check-ci-run', 'ci').run, project.cwd, {
+    ...env, EXPECTED_SHA: 'b'.repeat(40), XOVA_ACTION_PATH: join(root, 'actions/check-ci-run'),
   })
   assert.notEqual(result.status, 0, output(result))
   const outputs = Object.fromEntries(readFileSync(join(project.cwd, 'step-output'), 'utf8').trim().split('\n').map(line => line.split('=')))
   assert.deepEqual(outputs, { 'input-error': 'true' })
-  assert.match(action('checked-ci').outputs['input-error'].value, /steps.ci.outputs.input-error/)
+  assert.match(action('check-ci-run').outputs['input-error'].value, /steps.ci.outputs.input-error/)
   const { check, reject, lookup } = shared.jobs
   assert.equal(evaluate(lookup.outputs['input-error'], { steps: { ci: { outputs } } }), 'true')
   const reported = runStep(reject.steps[0].run, project.cwd)
@@ -352,10 +352,10 @@ test('failed and timed-out lookup steps require full fallback despite implicit s
     project.write('bin/node', '#!/bin/bash\nprintf started > "$LOOKUP_STARTED"\n' + (timeout ? 'while :; do :; done\n' : 'exit 17\n'))
     chmodSync(join(project.cwd, 'bin/node'), 0o755)
     const outputPath = join(project.cwd, 'lookup-output')
-    const failed = spawnSync('/bin/bash', ['-e', '-o', 'pipefail', '-c', 'exec ' + actionStep('checked-ci', 'ci').run], {
+    const failed = spawnSync('/bin/bash', ['-e', '-o', 'pipefail', '-c', 'exec ' + actionStep('check-ci-run', 'ci').run], {
       cwd: project.cwd, encoding: 'utf8', timeout: 1000, killSignal: 'SIGKILL',
       env: { ...process.env, PATH: join(project.cwd, 'bin'), GITHUB_OUTPUT: outputPath,
-        XOVA_ACTION_PATH: join(root, 'actions/checked-ci'), LOOKUP_STARTED: join(project.cwd, 'lookup-started') },
+        XOVA_ACTION_PATH: join(root, 'actions/check-ci-run'), LOOKUP_STARTED: join(project.cwd, 'lookup-started') },
     })
     assert.equal(existsSync(join(project.cwd, 'lookup-started')), true)
     if (timeout) assert.equal(failed.error?.code, 'ETIMEDOUT')
@@ -373,8 +373,8 @@ test('failed and timed-out lookup steps require full fallback despite implicit s
 })
 
 test('a reused CI result feeds the candidate SHA to publication of the verified tarball', async t => {
-  const publisher = workflow('release').jobs.publish.steps.find(step => step.id === 'publish')
-  assert.equal(publisher.uses, '$/actions/npm-publish')
+  const publisher = workflow('publish').jobs.npm.steps.find(step => step.id === 'publish')
+  assert.equal(publisher.uses, '$/actions/publish-npm')
   assert.match(publisher.with['tarball-verify-command'], /npm.tarball-verify-command/)
   for (const directory of ['rsp', 'matrix']) {
     const config = JSON.parse(readFileSync(join(root, 'examples', directory, 'xova.json')))
@@ -402,7 +402,7 @@ test('a reused CI result feeds the candidate SHA to publication of the verified 
   const expected = evaluate(sourceOutput, { ...context, jobs })
   assert.equal(expected, source)
   linkReleaseIt(project.cwd)
-  const published = composite('npm-publish', project.cwd, {
+  const published = composite('publish-npm', project.cwd, {
     'release-tag': 'v0.1.0', 'expected-sha': expected,
     'verify-command': 'mkdir -p dist && cp source.js dist/index.js',
     'tarball-verify-command': 'cp "$TARBALL" checked.tgz',

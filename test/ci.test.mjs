@@ -15,7 +15,7 @@ function assertReadOnlyBoundary(ci, shared, definition, setup = action('setup'))
   assert.equal(ci.env, undefined)
   assert.equal(shared.env, undefined)
   const allowed = new Set(['actions/checkout', 'actions/setup-node', 'jdx/mise-action', 'actions/cache', 'actions/cache/restore', 'actions/cache/save', 'actions/upload-artifact', 'actions/download-artifact'])
-  const local = { 'pack-artifact': definition, 'restore-artifact': action('restore-artifact'), setup, 'project-config': action('project-config'), 'check-source': action('check-source') }
+  const local = { 'artifact-pack': definition, 'artifact-restore': action('artifact-restore'), setup, 'project-config': action('project-config'), 'check-source': action('check-source') }
   function inspect(steps) {
     for (const step of steps) {
       if (!step.uses) continue
@@ -56,26 +56,26 @@ test('CI runs code/docs checks in parallel and verifies both outputs and the dow
   assert.deepEqual(verify.needs, ['code', 'docs'])
   assert.equal(verify.if, undefined, 'Failed or skipped producers must not reach verification')
   const restore = verify.steps.find(step => step.id === 'restore')
-  assert.equal(restore.uses, './actions/restore-artifact')
+  assert.equal(restore.uses, './actions/artifact-restore')
   assert.deepEqual(restore.with, { 'expected-sha': e('github.sha'), 'artifact-id': e('needs.docs.outputs.artifact-id') })
   assert.deepEqual(verify.steps.at(-1).env, {
     CODE_SOURCE_SHA: e('needs.code.outputs.source-sha'), FULL_CODE_CHECK_REQUIRED: e('needs.code.outputs.full-code-check-required'),
     DOCS_SOURCE_SHA: e('needs.docs.outputs.source-sha'), PAYLOAD_DIRECTORY: e('steps.restore.outputs.payload-directory'),
   })
-  assertReadOnlyBoundary(ci, workflow('check'), action('pack-artifact'))
+  assertReadOnlyBoundary(ci, workflow('check'), action('artifact-pack'))
 })
 
 test('CI integration rejects nested publishers, elevated grants and production environments', () => {
   for (const mutate of [
-    ({ definition }) => definition.runs.steps.push({ uses: '$/actions/npm-publish' }),
+    ({ definition }) => definition.runs.steps.push({ uses: '$/actions/publish-npm' }),
     ({ shared }) => { shared.jobs.check.permissions = { contents: 'write' } },
-    ({ shared }) => { shared.jobs.check.steps.push({ uses: './.github/workflows/release.yml' }) },
-    ({ setup }) => { setup.runs.steps.push({ uses: '$/actions/npm-publish' }) },
+    ({ shared }) => { shared.jobs.check.steps.push({ uses: './.github/workflows/publish.yml' }) },
+    ({ setup }) => { setup.runs.steps.push({ uses: '$/actions/publish-npm' }) },
     ({ ci }) => { ci.jobs.code.permissions = { 'id-token': 'write' } },
     ({ ci }) => { ci.jobs.docs.environment = 'production' },
     ({ ci }) => { ci.jobs.verify.environment = 'production' },
   ]) {
-    const graph = { ci: workflow('ci'), shared: workflow('check'), definition: action('pack-artifact'), setup: action('setup') }
+    const graph = { ci: workflow('ci'), shared: workflow('check'), definition: action('artifact-pack'), setup: action('setup') }
     mutate(graph)
     assert.throws(() => assertReadOnlyBoundary(graph.ci, graph.shared, graph.definition, graph.setup))
   }
@@ -117,7 +117,7 @@ function runPaths(project) {
 }
 
 function verify(cwd, { artifact, artifactId, ...env }) {
-  const restored = composite('restore-artifact', cwd, { 'expected-sha': env.GITHUB_SHA, 'artifact-id': artifactId }, env, (uses, options) => {
+  const restored = composite('artifact-restore', cwd, { 'expected-sha': env.GITHUB_SHA, 'artifact-id': artifactId }, env, (uses, options) => {
     assert.match(uses, /^actions\/download-artifact@/)
     assert.equal(options['artifact-ids'], uploadedId, 'Unexpected artifact ID reached download')
     cpSync(artifact, options.path, { recursive: true })

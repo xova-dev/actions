@@ -86,7 +86,7 @@ test('docs-only optimization handles real changes and never replaces final-candi
     const ordinary = project.read('code', inputs, { GITHUB_EVENT_NAME: 'push' })
     assert.equal(ordinary.status, 0, ordinary.logs)
     assert.equal(ordinary.outputs['full-code-check-required'], changed, file)
-    const release = project.read('release', inputs)
+    const release = project.read('publish', inputs)
     assert.equal(release.status, 0, release.logs)
     assert.equal(release.outputs['full-code-check-required'], 'true')
   }
@@ -115,16 +115,16 @@ test('missing bases, empty diffs and manual runs conservatively retain complete 
 
 test('configuration uses the action default and rejects empty or missing file selections', t => {
   const project = configured(t)
-  assert.equal(project.read('release').status, 0)
+  assert.equal(project.read('publish').status, 0)
   for (const value of ['', '  ', 'missing.json']) {
-    const rejected = project.read('release', { 'config-file': value })
+    const rejected = project.read('publish', { 'config-file': value })
     assert.notEqual(rejected.status, 0, value)
     assert.deepEqual(rejected.outputs, {})
   }
   const unconfigured = configured(t)
   unconfigured.git('rm', '.github/xova.json')
   unconfigured.commit('chore: remove configuration')
-  const missing = unconfigured.read('release')
+  const missing = unconfigured.read('publish')
   assert.notEqual(missing.status, 0)
   assert.match(missing.logs, /ENOENT/)
   assert.deepEqual(missing.outputs, {})
@@ -134,10 +134,10 @@ test('configured publication builds, tests and publishes the same bytes through 
   const project = configured(t)
   project.git('tag', '-f', 'v0.1.0')
   linkReleaseIt(project.cwd)
-  const resolved = project.read('release')
+  const resolved = project.read('publish')
   assert.equal(resolved.status, 0, resolved.logs)
   const { npm } = JSON.parse(resolved.outputs.config)
-  const published = composite('npm-publish', project.cwd, { ...npm, 'release-tag': 'v0.1.0', 'expected-sha': project.sha,
+  const published = composite('publish-npm', project.cwd, { ...npm, 'release-tag': 'v0.1.0', 'expected-sha': project.sha,
     'tarball-verify-command': 'test -f "$TARBALL"',
   }, { ...stubNpmPublication(project), GITHUB_SHA: project.sha, GITHUB_REF: 'refs/tags/v0.1.0' })
   assert.equal(published.status, 0, published.logs)
@@ -197,6 +197,6 @@ test('check receipts follow successful work and the final source guard', t => {
   const changed = composite('check-source', project.cwd, { 'expected-sha': project.sha })
   assert.notEqual(changed.status, 0, changed.logs)
   assert.deepEqual(changed.outputs, {})
-  for (const item of Object.values(workflow('release').jobs))
+  for (const item of Object.values(workflow('publish').jobs))
     for (const value of Object.values(item.with || {})) assert.doesNotMatch(value, /full-code-check-required|detect-changes/)
 })

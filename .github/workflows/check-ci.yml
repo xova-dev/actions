@@ -38,7 +38,7 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - id: ci
-        uses: $/actions/checked-ci
+        uses: $/actions/check-ci-run
         with:
           expected-sha: ${{ github.sha }}
           config-file: ${{ inputs.config-file }}

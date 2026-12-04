@@ -1,5 +1,5 @@
-name: Pack a deployment artifact
-description: Package a static directory or prebuilt Worker from an exact source commit.
+name: Pack a verified artifact
+description: Package a directory of release assets, static site or prebuilt Worker from an exact source commit.
 inputs:
   expected-sha:
     description: Exact checked-out commit that produced the output.
@@ -11,7 +11,7 @@ inputs:
     description: Built subdirectory relative to working-directory.
     required: true
   kind:
-    description: Expected artifact kind (static or bundle).
+    description: Expected artifact kind (static, bundle or release-assets).
     default: static
   component:
     description: Logical component recorded in the manifest.
@@ -26,7 +26,7 @@ inputs:
     default: '7'
 outputs:
   artifact-id:
-    description: ID of the uploaded deployment artifact.
+    description: ID of the uploaded verified artifact.
     value: ${{ steps.upload.outputs.artifact-id }}
   source-sha:
     description: Exact source commit of the artifact.

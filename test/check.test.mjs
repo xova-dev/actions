@@ -16,7 +16,7 @@ function configured(t, mutate = () => {}) {
 }
 
 test('release and standalone documentation use one config-driven build with explicit artifact settings', t => {
-  const call = workflow('release').jobs['build-artifact']
+  const call = workflow('publish').jobs['build-artifact']
   assert.equal(call.uses, './.github/workflows/check.yml')
   assert.equal(call.with.task, 'artifact')
   for (const key of ['config-file', 'artifact-name', 'retention-days']) assert.match(call.with[key], new RegExp('inputs.' + key))
@@ -119,8 +119,8 @@ test('independent source guards reject installation and command mutations before
 test('standard workflows expose only configuration and runtime selectors', () => {
   const contracts = {
     check: ['task', 'config-file', 'source-sha', 'require-reachable', 'detect-changes', 'artifact-name', 'retention-days'],
-    release: ['config-file', 'release-tag', 'expected-sha', 'require-artifact', 'artifact-name', 'retention-days'],
-    'ci-lookup': ['config-file', 'workflow-file', 'wait-seconds', 'run-check-on-miss'],
+    publish: ['config-file', 'release-tag', 'expected-sha', 'require-artifact', 'artifact-name', 'release-artifact-id', 'retention-days'],
+    'check-ci': ['config-file', 'workflow-file', 'wait-seconds', 'run-check-on-miss'],
     'deploy': ['config-file', 'target', 'source-sha', 'release-tag', 'artifact-id', 'artifact-name'],
   }
   for (const [name, keys] of Object.entries(contracts)) {
@@ -128,12 +128,12 @@ test('standard workflows expose only configuration and runtime selectors', () =>
     assert.equal(workflow(name).on.workflow_call.inputs['config-file'].default, '.github/xova.json')
   }
   assert.deepEqual(readdirSync(join(root, '.github/workflows')).filter(name => /\.ya?ml$/.test(name)).sort(), [...Object.keys(contracts).map(name => name + '.yml'), 'ci.yml'].sort())
-  const publish = workflow('release').jobs.publish
+  const publish = workflow('publish').jobs.npm
   assert.deepEqual(publish.permissions, { contents: 'read', 'id-token': 'write' })
-  assert.deepEqual(workflow('release').jobs.announce.permissions, { contents: 'write' })
+  assert.deepEqual(workflow('publish').jobs['github-release'].permissions, { contents: 'write' })
   assert.equal(publish.environment, '${{ fromJSON(needs.source.outputs.config).npm.environment }}')
   assert.equal(publish.concurrency['cancel-in-progress'], false)
-  for (const id of ['source', 'build-artifact']) assert.deepEqual(workflow('release').jobs[id].permissions, { contents: 'read' })
+  for (const id of ['source', 'build-artifact']) assert.deepEqual(workflow('publish').jobs[id].permissions, { contents: 'read' })
 })
 
 test('code and docs use their selected install command, directory and cache', t => {
@@ -162,7 +162,7 @@ test('code and docs use their selected install command, directory and cache', t 
     assert.equal(existsSync(join(project.cwd, 'guide/docs-installed')), task === 'artifact')
     assert.equal(existsSync(join(project.cwd, 'code-installed')), task === 'code')
   }
-  const publishSetup = workflow('release').jobs.publish.steps.find(step => step.uses === '$/actions/setup')
+  const publishSetup = workflow('publish').jobs.npm.steps.find(step => step.uses === '$/actions/setup')
   assert.match(publishSetup.with.cache, /\.setup\.cache/)
   assert.equal(publishSetup.with['cache-pnpm-verification'], undefined)
   assert.equal(workflow('check').jobs.check.steps.find(step => step.uses === '$/actions/setup').with['cache-pnpm-verification'], 'true')

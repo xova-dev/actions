@@ -1,4 +1,4 @@
-name: Restore a deployment artifact
+name: Restore a verified artifact
 description: Download one artifact from this run and verify its identity and payload.
 inputs:
   expected-sha:
@@ -12,7 +12,7 @@ inputs:
     description: Expected logical component in the manifest.
     default: app
   kind:
-    description: Expected artifact kind (static or bundle).
+    description: Expected artifact kind (static, bundle or release-assets).
     default: static
   wrangler-config:
     description: Expected final config path for a Worker bundle.

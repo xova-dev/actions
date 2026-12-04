@@ -37,7 +37,7 @@ function publicationFixture(t, manager = 'npm', version = '0.2.0', packedVersion
   project.git('tag', '-f', 'v' + version)
   const publisher = stubNpmPublication(project)
   linkReleaseIt(project.cwd)
-  const publish = (supplied = {}, env = {}, external) => composite('npm-publish', project.cwd, {
+  const publish = (supplied = {}, env = {}, external) => composite('publish-npm', project.cwd, {
     'release-tag': 'v' + version, 'verify-command': 'node build.cjs',
     'package-manager': manager, 'tarball-verify-command': 'node verify-package.cjs', ...supplied,
   }, {
@@ -100,7 +100,7 @@ test('both verification commands stream stdout and stderr before they finish', t
     'done',
     'echo "Progress was not visible before exit" >&2; exit 23',
   ].join('\n'))
-  const script = `{\n${actionStep('npm-publish', 'publish').run}\n} 2>&1 | while IFS= read -r line; do
+  const script = `{\n${actionStep('publish-npm', 'publish').run}\n} 2>&1 | while IFS= read -r line; do
     printf '%s\\n' "$line"
     case "$line" in
       build-stdout|build-stderr|package-stdout|package-stderr) touch "$RUNNER_TEMP/$line";;
@@ -176,7 +176,7 @@ test('an npm publication failure exits nonzero and exports no successful publica
   assert.notEqual(result.status, 0)
   assert.doesNotMatch(result.logs, /npm publication succeeded/)
   assert.equal(existsSync(join(project.cwd, 'publication.json')), false)
-  assert.equal(readFileSync(join(project.cwd, 'runner/output-npm-publish-1'), 'utf8'), '')
+  assert.equal(readFileSync(join(project.cwd, 'runner/output-publish-npm-1'), 'utf8'), '')
   assert.equal(existsSync(join(project.cwd, 'job-summary')), false)
   assert.deepEqual(uploaded, [])
 })
@@ -184,7 +184,7 @@ test('an npm publication failure exits nonzero and exports no successful publica
 test('a skipped native npm publisher cannot generate successful publication evidence', t => {
   const project = publicationFixture(t)
   mkdirSync(join(project.cwd, 'runner'))
-  const result = runStep(actionStep('npm-publish', 'publish').run.trimEnd() + ' --no-npm.publish', project.cwd, {
+  const result = runStep(actionStep('publish-npm', 'publish').run.trimEnd() + ' --no-npm.publish', project.cwd, {
     ...project.publisher, RELEASE_TAG: 'v0.2.0', NPM_DIST_TAG: 'latest',
     VERIFY_COMMAND: 'node build.cjs', TARBALL_VERIFY_COMMAND: 'node verify-package.cjs',
     EXPECTED_SHA: project.sha, EXPECTED_VERSION: '0.2.0',
@@ -261,7 +261,7 @@ test('npm dry-run configuration cannot be reported as successful publication', t
     const result = project.publish({}, source === 'environment' ? { npm_config_dry_run: 'true' } : {})
     assert.notEqual(result.status, 0, source + ' dry-run was accepted: ' + result.logs)
     assert.match(result.logs, /dry-run/)
-    assert.equal(readFileSync(join(project.cwd, 'runner/output-npm-publish-0'), 'utf8'), '')
+    assert.equal(readFileSync(join(project.cwd, 'runner/output-publish-npm-0'), 'utf8'), '')
     assert.equal(existsSync(join(project.cwd, 'dist')), false)
     assert.equal(existsSync(join(project.cwd, 'publication.json')), false)
   }
@@ -290,7 +290,7 @@ test('invalid or noncanonical package versions fail before checks and candidate 
     const result = project.publish()
     assert.notEqual(result.status, 0, version + ' passed candidate preflight: ' + result.logs)
     assert.match(result.logs, /[Ss]em[Vv]er/)
-    assert.equal(readFileSync(join(project.cwd, 'runner/output-npm-publish-0'), 'utf8'), '')
+    assert.equal(readFileSync(join(project.cwd, 'runner/output-publish-npm-0'), 'utf8'), '')
     assert.equal(existsSync(join(project.cwd, 'dist')), false)
     assert.equal(existsSync(join(project.cwd, 'publication.json')), false)
   }
@@ -302,7 +302,7 @@ test('dist-tags interpreted as semver ranges fail before checks and candidate ou
     const result = project.publish({ 'dist-tag': tag })
     assert.notEqual(result.status, 0, tag + ' passed candidate preflight: ' + result.logs)
     assert.match(result.logs, /dist-tag/)
-    assert.equal(readFileSync(join(project.cwd, 'runner/output-npm-publish-0'), 'utf8'), '')
+    assert.equal(readFileSync(join(project.cwd, 'runner/output-publish-npm-0'), 'utf8'), '')
     assert.equal(existsSync(join(project.cwd, 'dist')), false)
     assert.equal(existsSync(join(project.cwd, 'publication.json')), false)
   }

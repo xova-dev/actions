@@ -6,7 +6,7 @@
 
 [项目工作流](project-workflows.zh-CN.md) 以一份配置契约和共享 setup 覆盖代码/文档检查、发布与部署。Valibot 在 config/project.mjs 中定义字段、默认值和任务规则，JSON Schema 与运行时 bundle 由它生成，消费方无需安装校验依赖。
 
-支持公开 npm 包的 Trusted Publishing，以及Pages 和 Workers 上的静态站，以及预构建的模块 Worker；支持带明确标签前缀的子目录单包。不编排 monorepo 多包版本或依赖升级，不发布私有包及其他 registry，不管理多版本文档和 PR 预览站点。
+支持独立发布 GitHub Release 及其附件、公开 npm 包的 Trusted Publishing，以及Pages 和 Workers 上的静态站，以及预构建的模块 Worker；支持带明确标签前缀的子目录单包。不编排 monorepo 多包版本或依赖升级，不发布私有包及其他 registry，不管理多版本文档和 PR 预览站点。
 
 参考环境为 GitHub.com、GitHub 托管 Ubuntu、Bash 和 Node 24。Composite 允许调用方选择初始化方式与 runner，但尚未验收 Windows 等组合。工作流支持默认 `node` 或显式 `mise`，未知选择会失败。其他初始化方式使用 composite，不应推断未测试的 Yarn/Python 组合已通过。工具库自身的 mise.toml 和私有 package.json 仅配置维护环境。
 
@@ -29,16 +29,18 @@
 | [setup](../actions/setup/action.yml) | 显式选择工具链，通过 cache JSON 输入选配 npm/pnpm/uv 下载缓存，命中与未命中都安装锁定依赖；检查、构建和发布任务共同使用。 |
 | [project-config](../actions/project-config/action.yml) | 校验干净、精确来源中的受跟踪 JSON，补全默认值，可选分类普通 CI 改动。 |
 | [check-source](../actions/check-source/action.yml) | 必填 expected-sha；不读取配置，仅核对 HEAD、受跟踪文件和暂存区，成功后返回 source-sha。 |
-| [checked-ci](../actions/checked-ci/action.yml) | 必填 expected-sha；workflow-file 默认 .github/workflows/ci.yml，config-file 默认 .github/xova.json，wait-seconds 默认 1800。成功复用精确 SHA 的完整 CI 时返回 source-sha/run-id，否则返回空来源输出并完整回退；致命输入错误返回 input-error=true 且失败，禁止回退和发布。 |
-| [npm-publish](../actions/npm-publish/action.yml) | 必填 release-tag、verify-command；可选 expected-sha、tag-prefix（v）、working-directory（.）、dist-tag（auto）、package-manager（npm）及 tarball-verify-command；发布成功后返回 source-sha、version、tarball-sha256 和 receipt-artifact-name。 |
-| [pack-artifact](../actions/pack-artifact/action.yml) | 传入 `expected-sha` 和 `output-directory`。自定义流程先检查、构建，再打包已有输出。标准流程由 `check.yml` 串起这三步。返回 `source-sha`、`artifact-id`。 |
-| [restore-artifact](../actions/restore-artifact/action.yml) | 三个部署入口在内部调用。按 ID 或名称下载，验证清单和内容摘要，返回 `payload-directory` 和 `source-sha`。 |
+| [check-ci-run](../actions/check-ci-run/action.yml) | 必填 expected-sha；workflow-file 默认 .github/workflows/ci.yml，config-file 默认 .github/xova.json，wait-seconds 默认 1800。成功复用精确 SHA 的完整 CI 时返回 source-sha/run-id，否则返回空来源输出并完整回退；致命输入错误返回 input-error=true 且失败，禁止回退和发布。 |
+| [check-release-notes](../actions/check-release-notes/action.yml) | 校验原生标签、候选 SHA 和对应版本的 changelog。 |
+| [publish-github-release](../actions/publish-github-release/action.yml) | 从已验证的来源和附件发布或恢复 GitHub Release。 |
+| [publish-npm](../actions/publish-npm/action.yml) | 必填 release-tag、verify-command；可选 expected-sha、tag-prefix（v）、working-directory（.）、dist-tag（auto）、package-manager（npm）及 tarball-verify-command；发布成功后返回 source-sha、version、tarball-sha256 和 receipt-artifact-name。 |
+| [artifact-pack](../actions/artifact-pack/action.yml) | 传入 `expected-sha` 和 `output-directory`。自定义流程先检查、构建，再打包已有输出。标准流程由 `check.yml` 串起这三步。返回 `source-sha`、`artifact-id`。 |
+| [artifact-restore](../actions/artifact-restore/action.yml) | 三个部署入口在内部调用。按 ID 或名称下载，验证清单和内容摘要，返回 `payload-directory` 和 `source-sha`。 |
 | [deploy-github-pages](../actions/deploy-github-pages/action.yml) | 必填 expected-sha；通过 `artifact-id` 或站点专属 `artifact-name` 选择一份产物；验证后部署，返回 `url`，不需要检出或 npm 依赖。 |
 | [deploy-cloudflare-worker](../actions/deploy-cloudflare-worker/action.yml) | `static` 从指定提交读取服务配置。`bundle` 校验 `worker-name` 并从包内配置部署，部署 job 无需检出源码。静态预览需 `preview-worker`，返回包含站点子路径的不可变 `url`。 |
 | [deploy-cloudflare-pages](../actions/deploy-cloudflare-pages/action.yml) | 校验所选产物，将静态 `payload/` 上传到 `project-name` 指定项目的生产环境。Wrangler 在检出目录之外运行，部署记录使用已校验的来源 SHA。 |
 | [check-release-eligibility](../actions/check-release-eligibility/action.yml) | 必填 release-tag、expected-sha。`latest-only=false` 接受已发布的稳定 Release，默认还要求它是最新稳定版。API 错误或来源不符则失败。 |
 
-操作类 composite 不安装项目工具与依赖；setup 是显式的安装 action。调用方提供 Node 24、Bash；npm 发布还要求 tar、锁定的 release-it 21.1.3、npm 11.5.1+、公开仓库和 Trusted Publishing。release-it 要求 Node ^22.22.2、^24.15.0 或 >=26.0.0。check-release-eligibility 和 checked-ci 使用 gh。GitHub Pages 调用仅授予 contents:read、pages:write、id-token:write。Cloudflare 任务将 CLOUDFLARE_API_TOKEN、CLOUDFLARE_ACCOUNT_ID 传给适配器，供 Wrangler 部署步骤使用。
+操作类 composite 不安装项目工具与依赖；setup 是显式的安装 action。调用方提供 Node 24、Bash；npm 发布还要求 tar、锁定的 release-it 21.1.3、npm 11.5.1+、公开仓库和 Trusted Publishing。release-it 要求 Node ^22.22.2、^24.15.0 或 >=26.0.0。check-release-eligibility 和 check-ci-run 使用 gh。GitHub Pages 调用仅授予 contents:read、pages:write、id-token:write。Cloudflare 任务将 CLOUDFLARE_API_TOKEN、CLOUDFLARE_ACCOUNT_ID 传给适配器，供 Wrangler 部署步骤使用。
 
 没有跳过校验的开关。检查失败会阻止打包、上传或部署。验证命令明确完成必要生成与构建；package-manager 选择 npm 或 pnpm，两者打包时均禁用生命周期脚本，npm 发布使用 --ignore-scripts。默认 npm 打包器拒绝 catalog:/workspace: 依赖，pnpm 项目显式选择 pnpm；测试覆盖原生 npm 和 pnpm 12 打包。可选 tarball-verify-command 通过绝对路径 TARBALL 检查该文件。发布前再次检查源码、暂存区、HEAD 和原始 tarball SHA-256，直接发布同一文件，不重新打包。未提供该可选命令时，包身份和一致性校验不代表产品兼容性。原生 GITHUB_SHA/GITHUB_REF 必须对应标签候选，不改写 provenance 上下文。预发布默认进入 next，不能进入 latest；稳定版本默认进入 latest，允许哪个版本推进渠道仍由调用方决定。
 
@@ -56,7 +58,7 @@ provenance 要求 package.json 的 repository 标识调用方公开的 GitHub.co
 
 ## 工作流与策略
 
-[项目工作流](project-workflows.zh-CN.md) 统一维护配置、阶段顺序、权限和策略。[GitHub Release action](../actions/github-release/action.yml) 在 npm 前验证标签中的说明，发布成功后在独立任务中创建公告。check(task=artifact) 仍是共享的文档检查/构建路径。
+[版本发布工作流](project-workflows.zh-CN.md) 在只读 job 校验标签和说明；若配置 npm，先发布经验证的 tarball，再在独立写权限 job 公开 GitHub Release 和附件。
 
 内部同提交 $/actions/... 与嵌套工作流引用跟随固定的工具库仓库/提交，契约面向 GitHub.com，不覆盖 GHES。actionlint 1.7.12 会将同提交 action 引用误报为缺少 ref，因此由测试验证引用和输入。部署工作流还过滤了新版 `concurrency.queue` 字段对应的诊断，由回归测试校验部署并发组和队列设置。
 
@@ -74,7 +76,7 @@ semver/配置运行时 bundle 及可见许可证保留在 Git，下载的 action
 {"schemaVersion":3,"repository":"owner/repo","sha":"<40 lowercase hex>","component":"app","kind":"static","digest":"<SHA-256>"}
 ```
 
-`pack-artifact` 和三个部署适配器都接受 `component`，默认值为 `app`。多站点调用方为各站点分配不同的 ID，并在构建和部署时传入对应值。
+`artifact-pack` 和三个部署适配器都接受 `component`，默认值为 `app`。多站点调用方为各站点分配不同的 ID，并在构建和部署时传入对应值。
 摘要对排序后的相对文件路径与内容使用长度前缀计算。部署要求格式版本为 3，并核对调用仓库、expected-sha、配置中的 `artifact.component`、`artifact.kind` 和内容摘要。空站点、符号链接和非常规文件会失败。构建输出必须是项目子目录。Workers 适配器在全新的临时目录按受 Git 跟踪的配置还原相对资产路径。产物默认保留七天。
 每次部署 action 调用都使用新的下载目录，避免同一任务内多次调用时混合不同站点的产物。
 

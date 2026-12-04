@@ -1,5 +1,5 @@
 // Public configuration cases; task requirements evolve independently of migration evidence.
-export const tasks = ['code', 'artifact', 'release', 'deploy']
+export const tasks = ['code', 'artifact', 'publish', 'deploy']
 export const sampleConfig = () => ({
   schemaVersion: 1,
   setup: {},
@@ -19,7 +19,11 @@ export function projectCases() {
   add('complete configuration with defaults', sampleConfig())
   add('unsupported schema version', { ...sampleConfig(), schemaVersion: 2 }, () => false)
   add('minimal configuration', { schemaVersion: 1 }, () => false)
-  add('npm only', { schemaVersion: 1, npm: { 'verify-command': 'npm run build' } }, task => task === 'release')
+  add('npm only', { schemaVersion: 1, npm: { 'verify-command': 'npm run build' } }, task => task === 'publish')
+  for (const release of [{}, { assets: ['app.apk', 'app.zip'] }, { 'tag-prefix': '' }])
+    add('standalone release', { schemaVersion: 1, 'github-release': release }, task => task === 'publish')
+  for (const release of [[], { assets: ['../app.apk'] }, { assets: ['app.apk', 'app.apk'] }, { 'tag-prefix': 'other@' }])
+    add('invalid release target', { ...sampleConfig(), 'github-release': release }, () => false)
   add('docs only', { schemaVersion: 1, artifact: sampleConfig().artifact }, task => ['artifact', 'deploy'].includes(task))
   for (const input of [null, false, 0, '', [], {}, 'not an object']) add('invalid root ' + JSON.stringify(input), input, () => false)
   const defaults = sampleConfig()
@@ -29,13 +33,13 @@ export function projectCases() {
     const omitted = sampleConfig()
     delete omitted[section]
     add('omitted ' + section, omitted, task => section === 'setup' || (section === 'code' && task !== 'code')
-      || (section === 'npm' && task !== 'release') || (section === 'artifact' && ['code', 'release'].includes(task)))
+      || (section === 'npm' && task !== 'publish') || (section === 'artifact' && ['code', 'publish'].includes(task)))
     for (const value of [null, [], [1], {}, true, 0, '']) {
       const input = sampleConfig()
       input[section] = value
       add(section + ' object boundary ' + JSON.stringify(value), input, task => value !== null && !Array.isArray(value) && typeof value === 'object'
         && (section === 'setup' || (section === 'code' && task !== 'code')
-          || (section === 'npm' && task !== 'release') || (section === 'artifact' && ['code', 'release'].includes(task))))
+          || (section === 'npm' && task !== 'publish') || (section === 'artifact' && ['code', 'publish'].includes(task))))
     }
   }
   for (const section of ['', 'setup', 'code', 'npm', 'artifact']) {
@@ -76,7 +80,7 @@ export function projectCases() {
         if (rule === 'metadata') return typeof value === 'string'
         if (rule === 'patterns') return Array.isArray(value) && value.every(command)
         if (rule === 'command') return command(value)
-        if (rule === 'docs-required') return text(value) && (['code', 'release', 'deploy'].includes(task) || Boolean(value.trim()))
+        if (rule === 'docs-required') return text(value) && (['code', 'publish', 'deploy'].includes(task) || Boolean(value.trim()))
         return text(value)
       })
     }
