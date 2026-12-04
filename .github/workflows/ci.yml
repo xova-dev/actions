@@ -43,7 +43,7 @@ jobs:
     name: Docs workflow
     uses: ./.github/workflows/check.yml
     with:
-      kind: docs
+      task: artifact
       config-file: examples/project/xova.json
   verify:
     name: Outputs and artifacts
@@ -59,23 +59,20 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - name: Require the artifact ID from the docs check
-        env:
-          ARTIFACT_ID: ${{ needs.docs.outputs.artifact-id }}
-        run: |
-          if ! [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]; then
-            echo '::error::check(kind=docs) must return a positive integer artifact-id.'
-            exit 1
-          fi
-      - id: download
-        uses: actions/download-artifact@v8
+      - id: restore
+        uses: ./actions/restore-artifact
         with:
-          artifact-ids: ${{ needs.docs.outputs.artifact-id }}
-          path: ${{ runner.temp }}/documentation
+          expected-sha: ${{ github.sha }}
+          artifact-id: ${{ needs.docs.outputs.artifact-id }}
       - name: Verify workflow outputs and documentation artifact
         env:
           CODE_SOURCE_SHA: ${{ needs.code.outputs.source-sha }}
-          CODE_CHANGED: ${{ needs.code.outputs.code-changed }}
+          FULL_CODE_CHECK_REQUIRED: ${{ needs.code.outputs.full-code-check-required }}
           DOCS_SOURCE_SHA: ${{ needs.docs.outputs.source-sha }}
-          ARTIFACT_DIRECTORY: ${{ steps.download.outputs.download-path }}
-        run: node test/verify-workflows.mjs
+          PAYLOAD_DIRECTORY: ${{ steps.restore.outputs.payload-directory }}
+        run: |
+          test "$CODE_SOURCE_SHA" = "$GITHUB_SHA"
+          test "$DOCS_SOURCE_SHA" = "$GITHUB_SHA"
+          test "$FULL_CODE_CHECK_REQUIRED" = true
+          grep -Fq '<h1>Documentation</h1>' "$PAYLOAD_DIRECTORY/index.html"
+          printf '%s\n' 'Contact: mailto:security@example.invalid' | cmp - "$PAYLOAD_DIRECTORY/.well-known/security.txt"

@@ -6,8 +6,7 @@ English | [简体中文](architecture.zh-CN.md)
 
 [Project workflows](project-workflows.md) provide one configuration contract and shared setup for code/docs checks, release and deployment. Valibot owns definitions/defaults/task rules in config/project.mjs; the JSON Schema and runtime bundle are generated from it. Consumers install no validator dependencies.
 
-Supported capabilities are public npm Trusted Publishing and static documentation
-with Pages/Cloudflare adapters. A single package in a subdirectory with an explicit
+Supported capabilities are public npm Trusted Publishing and static sites on Pages or Workers and prebuilt module Workers. A single package in a subdirectory with an explicit
 tag prefix is supported. Monorepo version orchestration, dependency bumping,
 private packages, other registries, versioned sites and PR previews are outside scope.
 
@@ -38,17 +37,18 @@ Each action.yml owns the authoritative input/output descriptions.
 | [project-config](../actions/project-config/action.yml) | Validate tracked JSON from a clean exact source, normalize defaults, and optionally classify ordinary CI changes. |
 | [check-source](../actions/check-source/action.yml) | Requires expected-sha; verifies HEAD and clean tracked files/index without reading configuration, then returns source-sha. |
 | [checked-ci](../actions/checked-ci/action.yml) | Requires expected-sha; workflow-file defaults to .github/workflows/ci.yml, config-file to .github/xova.json and wait-seconds to 1800. Returns source-sha/run-id only for reusable complete CI at the exact SHA; empty source outputs require complete fallback. Fatal input errors emit input-error=true and fail, blocking fallback and publication. |
-| [npm-publish](../actions/npm-publish/action.yml) | Requires release-tag and verify-command; optional expected-sha, tag-prefix (v), working-directory (.), npm-tag (auto), package-manager (npm) and package-verify-command. Returns source-sha/version, tarball-sha256 and publication-artifact after publication. |
-| [docs-build](../actions/docs-build/action.yml) | Requires expected-sha, check-command, build-command, site-directory; optional working-directory (.), artifact-name (defaults to `documentation-<check_run_id>`), retention-days (7). Returns `source-sha` and the upload’s `artifact-id`. |
-| [docs-github-pages](../actions/docs-github-pages/action.yml) | Requires expected-sha and either `artifact-id` or a site-specific `artifact-name`. Validates then deploys, returning page-url. Does not need checkout or npm dependencies. |
-| [docs-cloudflare-workers](../actions/docs-cloudflare-workers/action.yml) | Requires expected-sha, api-token and account-id. Select one artifact by `artifact-id` or `artifact-name`. Optional working-directory and wrangler-config. The caller checks out the exact commit. The adapter validates the artifact and runs the pinned Wrangler Action in a temporary directory. `target` defaults to `production`. `target: preview` requires `preview-worker` and returns `preview-url`. |
-| [docs-cloudflare-pages](../actions/docs-cloudflare-pages/action.yml) | Validates the selected artifact and uploads its static `site/` to the production environment of `pages-project-name`. Wrangler runs outside the checkout and records the verified source SHA on the deployment. |
-| [latest-release](../actions/latest-release/action.yml) | Requires release-tag and expected-sha. `latest-only=false` accepts an already published stable Release; the default additionally requires it to be latest. API errors/source mismatches fail. |
+| [npm-publish](../actions/npm-publish/action.yml) | Requires release-tag and verify-command; optional expected-sha, tag-prefix (v), working-directory (.), npm-tag (auto), package-manager (npm) and package-verify-command. Returns source-sha/version, tarball-sha256 and publication-artifact-name after publication. |
+| [pack-artifact](../actions/pack-artifact/action.yml) | Pass `expected-sha` and `output-directory`. Run project checks and build first, or use `check.yml` to orchestrate both commands and packing. Returns `source-sha` and `artifact-id`. |
+| [restore-artifact](../actions/restore-artifact/action.yml) | Each deploy adapter calls this internally. It downloads by ID or name, verifies the manifest and content digest, and returns `payload-directory` and `source-sha`. |
+| [deploy-github-pages](../actions/deploy-github-pages/action.yml) | Requires expected-sha and either `artifact-id` or a site-specific `artifact-name`. Validates then deploys, returning `url`. Does not need checkout or npm dependencies. |
+| [deploy-cloudflare-worker](../actions/deploy-cloudflare-worker/action.yml) | `static` reads serving configuration from the selected commit. `bundle` checks `worker-name` and deploys with the packaged config without checking out source. Static previews require `preview-worker` and return the immutable `url` including the site base path. |
+| [deploy-cloudflare-pages](../actions/deploy-cloudflare-pages/action.yml) | Validates the selected artifact and uploads its static `payload/` to the production environment of `pages-project-name`. Wrangler runs outside the checkout and records the verified source SHA on the deployment. |
+| [check-release-eligibility](../actions/check-release-eligibility/action.yml) | Requires release-tag and expected-sha. `latest-only=false` accepts an already published stable Release; the default additionally requires it to be latest. API errors/source mismatches fail. |
 
 Operation composites install no project tools/dependencies; setup is the explicit installation action. Supply Node 24 and Bash; npm
 publication also needs tar, locked release-it 21.1.3, npm 11.5.1+, a public repository
 and Trusted Publishing. release-it requires Node ^22.22.2, ^24.15.0 or >=26.0.0.
-Latest-release and checked-ci need gh. GitHub Pages callers grant contents:read, pages:write and id-token:write;
+check-release-eligibility and checked-ci need gh. GitHub Pages callers grant contents:read, pages:write and id-token:write;
 publication grants id-token:write. The Cloudflare job passes CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID to the adapter for the Wrangler step.
 
 There is no skip-validation switch. Failed checks stop packing/upload/deployment.
@@ -75,7 +75,7 @@ The publication composite runs candidate preflight, then native
 release-it with --no-increment and the toolkit's isolated publication configDir.
 The candidate plugin adds package checks; release-it's built-in npm plugin publishes
 the file. Consumer release-it hooks/plugins, Git delivery and version changes are
-excluded from this CI entry. After npm succeeds, it writes publication-result.json and a job summary, then uploads only that result as an artifact. Public outputs include source-sha/version, tarball-sha256 and publication-artifact; see the [result contract](publication-results.md).
+excluded from this CI entry. After npm succeeds, it writes publication-result.json and a job summary, then uploads only that result as an artifact. Public outputs include source-sha/version, tarball-sha256 and publication-artifact-name; see the [result contract](publication-results.md).
 Preflight and subsequent candidate checks read npm's effective dry-run configuration
 and require false. A dry run inherited from environment or .npmrc must not produce
 successful publication outputs. The action rejects it rather than overriding it
@@ -104,9 +104,9 @@ create a separate npm registry version.
 
 ## Reusable workflows and policy
 
-[Project workflows](project-workflows.md) define configuration, stage ordering, permissions and policy. The [GitHub Release action](../actions/github-release/action.yml) validates the tagged notes before npm and announces them in a separate job after publication. check(kind=docs) remains the shared documentation check/build path.
+[Project workflows](project-workflows.md) define configuration, stage ordering, permissions and policy. The [GitHub Release action](../actions/github-release/action.yml) validates the tagged notes before npm and announces them in a separate job after publication. check(task=artifact) remains the shared documentation check/build path.
 
-Internal same-commit $/actions/... and nested workflow references follow the pinned toolkit repository/commit on GitHub.com; GHES is outside this workflow contract. Tests validate same-commit action references and inputs because actionlint 1.7.12 reports them as missing a ref. The preview workflow also filters the diagnostic for the newer `concurrency.queue` key. Its regression test checks the deployment group and queue setting.
+Internal same-commit $/actions/... and nested workflow references follow the pinned toolkit repository/commit on GitHub.com; GHES is outside this workflow contract. Tests validate same-commit action references and inputs because actionlint 1.7.12 reports them as missing a ref. The deployment workflow also filters the diagnostic for the newer `concurrency.queue` key. Its regression test checks the deployment group and queue setting.
 
 Tracked-source identity helpers live in lib/git.mjs and are reused by configuration, check-source and documentation. check.yml reads JSON once per job and uses separate source guards before code commands and after either path; task-specific required settings are defined in [project workflows](project-workflows.md). Publication retains its extra native event/tag/package checks and source/digest checks around native release-it. Checks on either side of consumer commands protect distinct mutation boundaries.
 
@@ -114,17 +114,17 @@ The internal CLI loads only the selected operation module. Source guards require
 
 The bundled semver/configuration runtime and visible licenses stay in Git, allowing downloaded actions to run without toolkit node_modules. Local pnpm check regenerates code/Schema and runs tests/lint; CI compares bytes without rewriting or Git delivery. See [verification](verification.md) for missing/modified distribution checks, action metadata validation and hosted integration limits.
 
-## Documentation artifact schema
+## Deployment artifact schema
 
-Artifacts from the same run contain site/ and source.json with required fields:
+Artifacts from the same run contain payload/ and source.json with required fields:
 
 ```json
-{"schemaVersion":2,"repository":"owner/repo","sha":"<40 lowercase hex>","siteId":"documentation","siteDigest":"<SHA-256>"}
+{"schemaVersion":3,"repository":"owner/repo","sha":"<40 lowercase hex>","component":"app","kind":"static","digest":"<SHA-256>"}
 ```
 
-`docs-build` and all three documentation deployment adapters accept `site-id`, defaulting to `documentation`. Multi-site callers assign each site a distinct ID and pass it to both build and deployment.
+`pack-artifact` and all three deployment adapters accept `component`, defaulting to `app`. Multi-site callers assign each site a distinct ID and pass it to both build and deployment.
 The digest hashes sorted relative file paths and contents with length prefixes.
-Deployment requires schema version 2, the caller repository, expected-sha, the configured `docs.site-id` and a
+Deployment requires schema version 3, the caller repository, expected-sha, the configured `artifact.component`, `artifact.kind` and a
 matching content digest. Empty sites, symlinks and nonregular files fail. Build output must be a project subdirectory. The Workers adapter restores into a fresh staging directory under the tracked configuration's relative assets path. Default retention is seven days.
 Each deployment action invocation uses a fresh download directory so repeated
 invocations in one job cannot merge artifacts from different sites.

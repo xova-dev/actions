@@ -9,14 +9,14 @@ jobs:
   build:
     uses: xova-dev/actions/.github/workflows/check.yml@v1
     with:
-      kind: docs
+      task: artifact
   deploy:
     needs: build
-    uses: xova-dev/actions/.github/workflows/docs-deploy.yml@v1
+    uses: xova-dev/actions/.github/workflows/deploy.yml@v1
     permissions:
       contents: read
       pages: write
       id-token: write
     with:
-      expected-sha: ${{ needs.build.outputs.source-sha }}
+      source-sha: ${{ needs.build.outputs.source-sha }}
       artifact-id: ${{ needs.build.outputs.artifact-id }}

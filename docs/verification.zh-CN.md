@@ -4,15 +4,17 @@
 
 本地 pnpm check 生成分发文件，并执行 fixture 测试和工作流/action lint。CI 只检查分发字节，不改写文件，运行相同的 fixture/lint 覆盖。本地 fixture 替换远端 npm 发布和托管 API，不发布包或部署站点。
 
+部署夹具让三个适配器消费同一份静态产物，并在删除源码检出目录后准备多模块 Worker。将 `XOVA_TEST_WRANGLER` 设为 [config/wrangler-version](../config/wrangler-version) 所指定版本的 `bin/wrangler.js` 绝对路径，运行 `mise exec -- node --test test/deployment-artifact.test.mjs` 可使用真实 CLI 验证 bundle 上传参数。夹具追加 `--dry-run`，逐字节核对输出的入口与依赖模块。
+
 ## 可复用工作流集成验证
 
 [CI](../.github/workflows/ci.yml) 包含四个任务：check 验证工具库，code 和 docs 并行调用实际的 [check 工作流](../.github/workflows/check.yml)，verify 等待两条路径成功后核对输出和下载的产物。前三个产出任务互相独立。两个可复用任务使用同一提交和 `examples/project/xova.json`。代码任务使用 mise，在仓库根目录执行 `pnpm install --frozen-lockfile`。配置省略 `setup.cache`，让普通检查实际走到 pnpm 自动识别和 `lockfile-verified.jsonl` 单文件缓存。文档任务在没有包依赖的目录中跳过安装。
 
-代码路径复用已有 npm 示例的真实断言，要求导出的 answer 等于 42。文档路径通过 docs-build composite 检查、构建 examples/docs-only 中不需要 package.json 的构建器；发布也经 check(kind=docs) 使用该 composite。上传的文档产物包含隐藏文件，默认保留七天。
+代码路径复用已有 npm 示例的真实断言，要求导出的 answer 等于 42。`check.yml` 的产物任务检查并构建无需 package.json 的 `examples/docs-only` 项目，再调用 `pack-artifact` 上传包含隐藏文件的输出，默认保留七天。发布流程复用同一任务。
 
-verify 任务执行 [test/verify-workflows.mjs](../test/verify-workflows.mjs)，不再内联验证代码。它要求两条 source-sha 输出都匹配原生 SHA，且 code-changed 为 true，确认完整代码检查已执行。通过 GitHub 下载产物后，校验仓库、来源和内容摘要，再检查预期 HTML 及 .well-known/security.txt 的完整字节。
+verify 任务调用 [restore-artifact](../actions/restore-artifact/action.yml)，按产物 ID 下载并校验仓库、来源 SHA、组件、类型和内容摘要。随后核对两条 `source-sha` 输出均匹配原生 SHA，要求 `full-code-check-required` 为 true，并在还原的产物中检查预期 HTML 和 `.well-known/security.txt` 的完整字节。
 
-本地 [CI 集成测试](../test/ci.test.mjs) 复用工作流回归的检查任务执行器，运行两条路径，再对真实 fixture 产物执行实际验证脚本。测试拒绝导出值为 41、输出缺失或错误、跳过完整代码检查、错误仓库以及元数据/隐藏内容被修改的情况。另有反例构建摘要有效但 HTML 或安全联系人不符合预期的产物，确认内容断言能发现一致性校验之外的问题。fixture 命令清除父进程的 Node 测试执行器上下文，保证嵌套示例测试独立执行并传递断言失败。
+本地 [CI 集成测试](../test/ci.test.mjs) 复用工作流回归的检查任务执行器，运行两条路径，再对真实 fixture 产物执行还原 action 和 CI 中的内容断言。测试拒绝导出值为 41、输出缺失或错误、跳过完整代码检查、错误仓库以及元数据/隐藏内容被修改的情况。另有反例构建摘要有效但 HTML 或安全联系人不符合预期的产物，确认内容断言能发现一致性校验之外的问题。fixture 命令清除父进程的 Node 测试执行器上下文，保证嵌套示例测试独立执行并传递断言失败。
 
 这些任务仅使用 `contents: read`，不申请生产环境、发布/部署凭证、id-token:write 或 pages:write，不调用 npm-publish、Pages 或 Cloudflare 部署。本地边界回归检查两条检查路径、嵌套构建器及其共享 setup/配置 composite 步骤，仅允许预期的初始化与产物 action，并拒绝嵌套发布器、写权限及生产环境。已有发布门禁保持不变，生产工作流不增加发布绕过或模拟模式。
 

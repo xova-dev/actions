@@ -1,0 +1,56 @@
+name: Pack a deployment artifact
+description: Package a static directory or prebuilt Worker from an exact source commit.
+inputs:
+  expected-sha:
+    description: Exact checked-out commit that produced the output.
+    required: true
+  wrangler-config:
+    description: Final JSON or JSONC configuration relative to the bundle root.
+    default: wrangler.jsonc
+  output-directory:
+    description: Built subdirectory relative to working-directory.
+    required: true
+  kind:
+    description: Expected artifact kind (static or bundle).
+    default: static
+  component:
+    description: Logical component recorded in the manifest.
+    default: app
+  working-directory:
+    description: Project directory in the checkout.
+    default: '.'
+  artifact-name:
+    description: Optional component-specific name for matrix callers. Defaults to a name unique to this build job.
+  retention-days:
+    description: Artifact retention within repository limits.
+    default: '7'
+outputs:
+  artifact-id:
+    description: ID of the uploaded deployment artifact.
+    value: ${{ steps.upload.outputs.artifact-id }}
+  source-sha:
+    description: Exact source commit of the artifact.
+    value: ${{ steps.bundle.outputs.source-sha }}
+runs:
+  using: composite
+  steps:
+    - name: Pack verified output
+      id: bundle
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        XOVA_ACTION_PATH: ${{ github.action_path }}
+        EXPECTED_SHA: ${{ inputs.expected-sha }}
+        OUTPUT_DIRECTORY: ${{ inputs.output-directory }}
+        WRANGLER_CONFIG: ${{ inputs.wrangler-config }}
+        ARTIFACT_KIND: ${{ inputs.kind }}
+        COMPONENT: ${{ inputs.component }}
+      run: node "$XOVA_ACTION_PATH/../../lib/cli.mjs" artifact-pack
+    - id: upload
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.artifact-name || format('artifact-{0}', job.check_run_id) }}
+        path: ${{ steps.bundle.outputs.artifact-directory }}
+        include-hidden-files: true
+        if-no-files-found: error
+        retention-days: ${{ inputs.retention-days }}

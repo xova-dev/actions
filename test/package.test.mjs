@@ -68,7 +68,7 @@ for (const manager of ['npm', 'pnpm']) {
     assert.equal(artifacts.length, 1)
     assert.deepEqual(result.outputs, {
       'source-sha': project.sha, version: '0.2.0', 'tarball-sha256': verified.digest,
-      'publication-artifact': artifacts[0].name,
+      'publication-artifact-name': artifacts[0].name,
     })
     assert.equal(artifacts[0]['if-no-files-found'], 'error')
     assert.equal(artifacts[0].path, join(dirname(verified.tarball), 'publication-result.json'))
@@ -212,7 +212,7 @@ test('a summary-writing failure warns and still uploads the successful JSON evid
   assert.equal(uploaded.length, 1)
   assert.equal(uploaded[0].path, join(dirname(published.args[1]), 'publication-result.json'))
   assert.equal(result.outputs['source-sha'], project.sha)
-  assert.equal(result.outputs['publication-artifact'], uploaded[0].name)
+  assert.equal(result.outputs['publication-artifact-name'], uploaded[0].name)
 })
 
 test('a JSON-writing failure after npm succeeds remains fatal and explicitly warns against republishing', t => {

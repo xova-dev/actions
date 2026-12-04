@@ -1,0 +1,107 @@
+name: Deploy a Cloudflare Worker
+description: Deploy verified static assets or a prebuilt Worker with the toolkit's Wrangler version.
+inputs:
+  expected-sha:
+    description: Exact source commit approved by the caller for deployment.
+    required: true
+  artifact-id:
+    description: ID of one deployment artifact from this run.
+  artifact-name:
+    description: Component-specific artifact name for matrix consumers. Supply exactly one selector.
+  kind:
+    description: Expected artifact kind (static or bundle).
+    default: static
+  component:
+    description: Expected logical component in the artifact.
+    default: app
+  working-directory:
+    description: Checked-out directory containing the selected configuration.
+    default: '.'
+  wrangler-config:
+    description: Tracked config relative to working-directory for static, or final config relative to the bundle root.
+    default: wrangler.jsonc
+  worker-name:
+    description: Expected production Worker name for bundle deployments.
+  target:
+    description: Use production for normal delivery or preview for a Workers Preview.
+    default: production
+  preview-worker:
+    description: Dedicated parent Worker for the preview, required for this target.
+    default: ''
+  api-token:
+    description: Token for the Cloudflare deployment.
+    required: true
+  account-id:
+    description: Cloudflare account for the deployment.
+    required: true
+outputs:
+  url:
+    description: Immutable preview URL or production URL when reported by Wrangler.
+    value: ${{ steps.site.outputs.preview-url || steps.bundle.outputs.url || steps.wrangler.outputs.deployment-url || '' }}
+runs:
+  using: composite
+  steps:
+    - id: restore
+      uses: $/actions/restore-artifact
+      with:
+        expected-sha: ${{ inputs.expected-sha }}
+        artifact-id: ${{ inputs.artifact-id }}
+        artifact-name: ${{ inputs.artifact-name }}
+        component: ${{ inputs.component }}
+        kind: ${{ inputs.kind }}
+        wrangler-config: ${{ inputs.wrangler-config }}
+    - id: prepare
+      name: Prepare verified Worker deployment
+      shell: bash
+      working-directory: ${{ inputs.kind == 'static' && inputs.working-directory || '.' }}
+      env:
+        XOVA_ACTION_PATH: ${{ github.action_path }}
+        PAYLOAD_DIRECTORY: ${{ steps.restore.outputs.payload-directory }}
+        EXPECTED_SHA: ${{ steps.restore.outputs.source-sha }}
+        ARTIFACT_KIND: ${{ inputs.kind }}
+        WRANGLER_CONFIG: ${{ inputs.wrangler-config }}
+        WORKER_NAME: ${{ inputs.worker-name }}
+        WORKER_ACCOUNT: ${{ inputs.account-id }}
+        DEPLOY_TARGET: ${{ inputs.target }}
+        PREVIEW_WORKER: ${{ inputs.preview-worker }}
+      run: |
+        node "$XOVA_ACTION_PATH/../../lib/cli.mjs" worker-prepare
+        wrangler_version=$(cat "$XOVA_ACTION_PATH/../../config/wrangler-version")
+        echo "wrangler-version=$wrangler_version" >> "$GITHUB_OUTPUT"
+    - id: wrangler
+      if: inputs.kind == 'static'
+      name: Deploy static Worker
+      uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+      with:
+        apiToken: ${{ inputs.api-token }}
+        accountId: ${{ inputs.account-id }}
+        workingDirectory: ${{ steps.prepare.outputs.deploy-directory }}
+        wranglerVersion: ${{ steps.prepare.outputs.wrangler-version }}
+        packageManager: npm
+        command: ${{ steps.prepare.outputs.wrangler-command }}
+    - id: bundle
+      name: Upload prebuilt Worker
+      if: inputs.kind == 'bundle'
+      shell: bash
+      env:
+        WRANGLER_VERSION: ${{ steps.prepare.outputs.wrangler-version }}
+        BUNDLE_CONFIG: ${{ steps.prepare.outputs.bundle-config }}
+        CLOUDFLARE_API_TOKEN: ${{ inputs.api-token }}
+        CLOUDFLARE_ACCOUNT_ID: ${{ inputs.account-id }}
+      run: |
+        : "${CLOUDFLARE_API_TOKEN:?}" "${CLOUDFLARE_ACCOUNT_ID:?}"
+        cd "$(mktemp -d "$RUNNER_TEMP/xova-worker-XXXXXX")"
+        export WRANGLER_OUTPUT_FILE_PATH="$PWD/result.jsonl"
+        npx --yes "wrangler@$WRANGLER_VERSION" deploy --no-bundle --config "$BUNDLE_CONFIG"
+        if test -f "$WRANGLER_OUTPUT_FILE_PATH"; then
+          jq -sr 'first(.[] | select(.type == "deploy") | .targets[]? | strings | select(test("^https://[^[:space:]*]+$"))) // "" | "url=\(.)"' "$WRANGLER_OUTPUT_FILE_PATH" >> "$GITHUB_OUTPUT"
+        fi
+    - id: site
+      name: Resolve the preview site URL
+      if: inputs.target == 'preview'
+      shell: bash
+      env:
+        XOVA_ACTION_PATH: ${{ github.action_path }}
+        DEPLOYMENT_URL: ${{ steps.wrangler.outputs.preview-deployment-url || '' }}
+        ASSETS_BASE_PATH: ${{ steps.prepare.outputs.assets-base-path }}
+      run: node "$XOVA_ACTION_PATH/../../lib/cli.mjs" worker-preview-url

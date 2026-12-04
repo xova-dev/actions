@@ -1,0 +1,52 @@
+name: Restore a deployment artifact
+description: Download one artifact from this run and verify its identity and payload.
+inputs:
+  expected-sha:
+    description: Approved source commit.
+    required: true
+  artifact-id:
+    description: Artifact ID. Supply exactly one selector.
+  artifact-name:
+    description: Artifact name for matrix callers.
+  component:
+    description: Expected logical component in the manifest.
+    default: app
+  kind:
+    description: Expected artifact kind (static or bundle).
+    default: static
+  wrangler-config:
+    description: Expected final config path for a Worker bundle.
+    default: wrangler.jsonc
+outputs:
+  source-sha:
+    description: Verified source commit.
+    value: ${{ steps.verify.outputs.source-sha }}
+  payload-directory:
+    description: Absolute path to the verified payload.
+    value: ${{ steps.verify.outputs.payload-directory }}
+runs:
+  using: composite
+  steps:
+    - id: directory
+      shell: bash
+      env:
+        XOVA_ACTION_PATH: ${{ github.action_path }}
+        ARTIFACT_ID: ${{ inputs.artifact-id }}
+        ARTIFACT_NAME: ${{ inputs.artifact-name }}
+      run: node "$XOVA_ACTION_PATH/../../lib/cli.mjs" artifact-download-directory
+    - id: download
+      uses: actions/download-artifact@v8
+      with:
+        artifact-ids: ${{ inputs.artifact-id }}
+        name: ${{ inputs.artifact-name }}
+        path: ${{ steps.directory.outputs.path }}
+    - id: verify
+      shell: bash
+      env:
+        XOVA_ACTION_PATH: ${{ github.action_path }}
+        ARTIFACT_DIRECTORY: ${{ steps.download.outputs.download-path }}
+        EXPECTED_SHA: ${{ inputs.expected-sha }}
+        COMPONENT: ${{ inputs.component }}
+        ARTIFACT_KIND: ${{ inputs.kind }}
+        WRANGLER_CONFIG: ${{ inputs.wrangler-config }}
+      run: node "$XOVA_ACTION_PATH/../../lib/cli.mjs" artifact-validate

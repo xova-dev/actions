@@ -424,18 +424,20 @@ var projectSchema = strictObject({
     "npm-tag": optional(command, "auto"),
     "environment-name": optional(command, "npm-publish")
   })),
-  docs: optional(strictObject({
+  artifact: optional(strictObject({
     provider: optional(picklist(["none", "github-pages", "cloudflare-workers", "cloudflare-pages"]), "none"),
     "check-command": optional(text, ""),
     "build-command": optional(text, ""),
-    "site-directory": optional(text, ""),
+    "output-directory": optional(text, ""),
     "working-directory": optional(command),
     "install-command": optional(command),
     cache: optional(cache),
     "environment-name": optional(text, ""),
     "concurrency-group": optional(text, ""),
-    "site-id": optional(command, "documentation"),
+    kind: optional(picklist(["static", "bundle"]), "static"),
+    component: optional(command, "app"),
     "wrangler-config": optional(command, "wrangler.jsonc"),
+    "worker-name": optional(command),
     "pages-project-name": optional(command),
     "deployment-policy": optional(picklist(["always", "latest-stable"]), "latest-stable")
   }), {})
@@ -445,12 +447,12 @@ function required(value, keys, name) {
     if (!value?.[key]?.trim()) throw new Error("Required project setting: " + name + "." + key);
 }
 function parseProjectConfig(input, task) {
-  if (!["code", "docs", "release", "deploy"].includes(task))
+  if (!["code", "artifact", "release", "deploy"].includes(task))
     throw new Error("Invalid project setting: task");
   const array2 = [
     ["", input],
     ...Object.entries(input ?? {}),
-    ...["setup", "docs"].map((section) => [section + "/cache", input?.[section]?.cache])
+    ...["setup", "artifact"].map((section) => [section + "/cache", input?.[section]?.cache])
   ].find(([, value]) => Array.isArray(value));
   if (array2) throw new Error("Invalid project configuration at /" + array2[0] + ": expected object");
   const result = safeParse(projectSchema, input);
@@ -459,21 +461,25 @@ function parseProjectConfig(input, task) {
     const path = issue.path?.map((item) => String(item.key).replaceAll("~", "~0").replaceAll("/", "~1")).join("/");
     throw new Error("Invalid project configuration at /" + (path || "") + ": " + issue.type);
   }
-  const { setup, code, npm, docs } = result.output;
-  docs["working-directory"] ??= setup["working-directory"];
-  docs["install-command"] ??= setup["install-command"];
+  const { setup, code, npm, artifact } = result.output;
+  artifact["working-directory"] ??= setup["working-directory"];
+  artifact["install-command"] ??= setup["install-command"];
   setup.cache ??= parse(cache, {});
-  docs.cache ??= { ...setup.cache };
-  if (task === "docs" || task === "release" && docs.provider !== "none")
-    required(docs, ["check-command", "build-command", "site-directory"], "docs");
+  artifact.cache ??= { ...setup.cache };
+  if (task === "artifact")
+    required(artifact, ["check-command", "build-command", "output-directory"], "artifact");
   if (task === "code") required(code, ["check-command"], "code");
   if (task === "release" && !npm) throw new Error("npm configuration is required.");
   if (task === "release") required(npm, ["verify-command"], "npm");
-  if (task === "deploy" && docs.provider === "none")
-    throw new Error("Documentation delivery requires a deployment provider.");
-  if (task === "deploy" && docs.provider === "cloudflare-pages")
-    required(docs, ["pages-project-name"], "docs");
-  return { schemaVersion: 1, setup, code: code || null, npm: npm || null, docs };
+  if (task === "deploy" && artifact.provider === "none")
+    throw new Error("Component delivery requires a deployment provider.");
+  if (task === "deploy" && artifact.provider === "cloudflare-pages")
+    required(artifact, ["pages-project-name"], "artifact");
+  if (task === "deploy" && artifact.kind === "bundle") {
+    if (artifact.provider !== "cloudflare-workers") throw new Error("Unsupported deployment provider for a Worker bundle.");
+    required(artifact, ["worker-name"], "artifact");
+  }
+  return { schemaVersion: 1, setup, code: code || null, npm: npm || null, artifact };
 }
 export {
   parseProjectConfig

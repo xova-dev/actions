@@ -3,13 +3,14 @@ import { cpSync, existsSync, readFileSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { composite } from './composite.mjs'
+import { check } from './check.mjs'
 import { actionStep, fixture, linkReleaseIt, output, root, runStep, stubNpmPublication, workflow } from './helpers.mjs'
 
 const settings = () => ({
   schemaVersion: 1, setup: { 'install-command': ':' },
   code: { 'check-command': 'node --check source.js', 'docs-only-command': 'true', 'docs-only-paths': ['docs/**', 'README.md'] },
   npm: { 'verify-command': 'mkdir dist && cp source.js dist/index.js' },
-  docs: { provider: 'github-pages', 'check-command': 'node --check source.js', 'build-command': 'mkdir site && cp source.js site/index.html', 'site-directory': 'site' },
+  artifact: { provider: 'github-pages', 'check-command': 'node --check source.js', 'build-command': 'mkdir site && cp source.js site/index.html', 'output-directory': 'site' },
 })
 function configured(t, config = settings()) {
   const project = fixture(t)
@@ -34,8 +35,8 @@ test('project configuration supplies shared defaults and remains independent of 
   assert.equal(parsed.status, 0, parsed.logs)
   const config = JSON.parse(parsed.outputs.config)
   assert.equal(config.setup.toolchain, 'node')
-  assert.equal(config.docs['install-command'], ':')
-  assert.equal(config.docs['working-directory'], config.setup['working-directory'])
+  assert.equal(config.artifact['install-command'], ':')
+  assert.equal(config.artifact['working-directory'], config.setup['working-directory'])
   assert.equal(parsed.outputs['source-sha'], project.sha)
 })
 
@@ -59,8 +60,8 @@ test('the schema rejects unknown fields, invalid types, empty commands and unsup
     config => { config.setup = null },
     config => { config.setup.toolchain = 'unknown' },
     config => { config.npm['package-manager'] = 'unknown' },
-    config => { config.docs.provider = 'unknown' },
-    config => { config.docs['deployment-policy'] = 'unknown' },
+    config => { config.artifact.provider = 'unknown' },
+    config => { config.artifact['deployment-policy'] = 'unknown' },
     config => { config.code['check-command'] = '  ' },
     config => { config.code['check-command'] = 'echo first\necho second' },
     config => { config.code['docs-only-paths'] = 'docs/**' },
@@ -99,21 +100,21 @@ test('docs-only optimization handles real changes and never replaces final-candi
     const inputs = { 'detect-changes': 'true', 'base-sha': project.sha }
     const ordinary = project.read('code', inputs, { GITHUB_EVENT_NAME: 'push' })
     assert.equal(ordinary.status, 0, ordinary.logs)
-    assert.equal(ordinary.outputs['code-changed'], changed, file)
+    assert.equal(ordinary.outputs['full-code-check-required'], changed, file)
     const release = project.read('release', inputs)
     assert.equal(release.status, 0, release.logs)
-    assert.equal(release.outputs['code-changed'], 'true')
+    assert.equal(release.outputs['full-code-check-required'], 'true')
   }
   const renamed = configured(t)
   renamed.write('docs/README.md', 'documentation')
   renamed.git('mv', 'source.js', 'docs/source.js')
   renamed.commit('docs: move source')
-  assert.equal(renamed.read('code', { 'detect-changes': 'true', 'base-sha': renamed.sha }, { GITHUB_EVENT_NAME: 'push' }).outputs['code-changed'], 'true')
+  assert.equal(renamed.read('code', { 'detect-changes': 'true', 'base-sha': renamed.sha }, { GITHUB_EVENT_NAME: 'push' }).outputs['full-code-check-required'], 'true')
   const tagged = configured(t)
   tagged.write('docs/guide.md', 'documentation')
   tagged.commit('docs: tagged candidate')
   for (const env of [{ GITHUB_EVENT_NAME: 'release' }, { GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/tags/v0.1.0' }, { GITHUB_EVENT_NAME: 'workflow_dispatch' }])
-    assert.equal(tagged.read('code', { 'detect-changes': 'true', 'base-sha': tagged.sha }, env).outputs['code-changed'], 'true')
+    assert.equal(tagged.read('code', { 'detect-changes': 'true', 'base-sha': tagged.sha }, env).outputs['full-code-check-required'], 'true')
 })
 
 test('missing bases, empty diffs and manual runs conservatively retain complete code checks', t => {
@@ -121,7 +122,7 @@ test('missing bases, empty diffs and manual runs conservatively retain complete 
   for (const base of ['', '0'.repeat(40), 'b'.repeat(40), project.sha]) {
     const result = project.read('code', { 'detect-changes': 'true', 'base-sha': base })
     assert.equal(result.status, 0, result.logs)
-    assert.equal(result.outputs['code-changed'], 'true')
+    assert.equal(result.outputs['full-code-check-required'], 'true')
   }
   const invalid = project.read('typo')
   assert.notEqual(invalid.status, 0)
@@ -164,20 +165,23 @@ test('independent docs checks and delivery share configuration without an npm pa
   const config = settings()
   delete config.npm
   delete config.code
-  config.docs['deployment-policy'] = 'always'
+  config.artifact['deployment-policy'] = 'always'
   const project = configured(t, config)
   project.git('rm', 'package.json')
   const sha = project.commit('docs: standalone site')
-  const checked = project.read('docs')
+  const checked = project.read('artifact')
   assert.equal(checked.status, 0, checked.logs)
-  const { docs } = JSON.parse(checked.outputs.config)
+  const { artifact: docs } = JSON.parse(checked.outputs.config)
   let artifact
-  const built = composite('docs-build', project.cwd, { ...docs, 'expected-sha': sha }, {}, (_, inputs) => { artifact = inputs.path; return {} })
+  const built = check(project, { task: 'artifact' }, (uses, inputs) => {
+    if (uses.startsWith('actions/upload-artifact@')) artifact = inputs.path
+    return {}
+  })
   assert.equal(built.status, 0, built.logs)
   const selected = project.read('deploy')
   assert.equal(selected.status, 0, selected.logs)
-  assert.deepEqual(JSON.parse(selected.outputs.config).docs, docs)
-  const deployed = composite('docs-github-pages', project.cwd, { 'expected-sha': sha, 'artifact-id': built.outputs['artifact-id'] }, {}, (uses, inputs) => {
+  assert.deepEqual(JSON.parse(selected.outputs.config).artifact, docs)
+  const deployed = composite('deploy-github-pages', project.cwd, { 'expected-sha': sha, 'artifact-id': built.outputs['artifact-id'] }, {}, (uses, inputs) => {
     if (uses.startsWith('actions/download-artifact@')) return { 'download-path': artifact }
     if (uses.startsWith('actions/upload-pages-artifact@'))
       assert.equal(readFileSync(join(inputs.path, 'index.html'), 'utf8'), readFileSync(join(project.cwd, 'source.js'), 'utf8'))
@@ -197,7 +201,7 @@ test('check receipts follow successful work and the final source guard', t => {
   assert.equal(job.steps.filter(step => step.uses === '$/actions/project-config').length, 1)
   assert.equal(confirm.if, undefined, 'The final guard must retain the default success condition')
   assert.equal(job.outputs['source-sha'], '$' + '{{ steps.checked.outputs.source-sha }}')
-  assert.match(job.outputs['code-changed'], /steps.checked.outputs.source-sha != ''/)
+  assert.match(job.outputs['full-code-check-required'], /steps.checked.outputs.source-sha != ''/)
   for (const step of job.steps) assert.equal(step['continue-on-error'], undefined)
   const project = configured(t)
   const command = job.steps.find(step => step.name === 'Check source').run
@@ -209,5 +213,5 @@ test('check receipts follow successful work and the final source guard', t => {
   assert.notEqual(changed.status, 0, changed.logs)
   assert.deepEqual(changed.outputs, {})
   for (const item of Object.values(workflow('release').jobs))
-    for (const value of Object.values(item.with || {})) assert.doesNotMatch(value, /code-changed|detect-changes/)
+    for (const value of Object.values(item.with || {})) assert.doesNotMatch(value, /full-code-check-required|detect-changes/)
 })

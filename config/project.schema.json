@@ -144,7 +144,7 @@
       "required": [],
       "additionalProperties": false
     },
-    "docs": {
+    "artifact": {
       "type": "object",
       "properties": {
         "provider": {
@@ -167,7 +167,7 @@
           "pattern": "^[^\\r\\n\\0]*$",
           "default": ""
         },
-        "site-directory": {
+        "output-directory": {
           "type": "string",
           "pattern": "^[^\\r\\n\\0]*$",
           "default": ""
@@ -233,15 +233,27 @@
           "pattern": "^[^\\r\\n\\0]*$",
           "default": ""
         },
-        "site-id": {
+        "kind": {
+          "enum": [
+            "static",
+            "bundle"
+          ],
+          "type": "string",
+          "default": "static"
+        },
+        "component": {
           "type": "string",
           "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$",
-          "default": "documentation"
+          "default": "app"
         },
         "wrangler-config": {
           "type": "string",
           "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$",
           "default": "wrangler.jsonc"
+        },
+        "worker-name": {
+          "type": "string",
+          "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
         },
         "pages-project-name": {
           "type": "string",

@@ -35,9 +35,9 @@ outputs:
   tarball-sha256:
     description: SHA-256 of the exact verified and published tarball.
     value: ${{ steps.publish.outputs.tarball-sha256 }}
-  publication-artifact:
-    description: Same-run artifact containing publication-result.json for the confirmed npm publication.
-    value: ${{ steps.publish.outputs.publication-artifact }}
+  publication-artifact-name:
+    description: Name of the same-run artifact containing publication-result.json for the confirmed npm publication.
+    value: ${{ steps.publish.outputs.publication-artifact-name }}
 runs:
   using: composite
   steps:
@@ -77,6 +77,6 @@ runs:
     - name: Upload npm publication receipt
       uses: actions/upload-artifact@v7
       with:
-        name: ${{ steps.publish.outputs.publication-artifact }}
+        name: ${{ steps.publish.outputs.publication-artifact-name }}
         path: ${{ steps.publish.outputs.publication-result-path }}
         if-no-files-found: error

@@ -13,6 +13,10 @@ on:
       expected-sha:
         type: string
         default: ""
+      require-artifact:
+        description: Build and verify the configured component before npm publication.
+        type: boolean
+        default: false
       artifact-name:
         type: string
         default: ''
@@ -20,12 +24,14 @@ on:
         type: number
         default: 7
     outputs:
-      release-docs:
-        description: Pass this result to docs-deploy after a successful release.
+      artifact-id:
+        description: Same-run component artifact ID returned by the successful build.
+        value: ${{ jobs.build-artifact.outputs.artifact-id }}
+      deployable:
+        description: True after announcing a stable release with a verified component artifact and a configured deployment provider.
         value: >-
-          ${{ jobs.announce.outputs.prerelease == 'true' && 'skip' ||
-          (jobs.announce.outputs.prerelease == 'false' &&
-          (jobs.source.outputs.docs-provider == 'none' && 'skip' || jobs.publish.outputs.docs-target)) || '' }}
+          ${{ jobs.announce.outputs.prerelease == 'false' && jobs.build-artifact.outputs.artifact-id != '' &&
+          fromJSON(jobs.source.outputs.config).artifact.provider != 'none' && 'true' || 'false' }}
       source-sha:
         value: ${{ jobs.publish.outputs.source-sha }}
         description: Verified and published source commit.
@@ -35,9 +41,9 @@ on:
       tarball-sha256:
         value: ${{ jobs.publish.outputs.tarball-sha256 }}
         description: SHA-256 of the exact verified and published tarball.
-      publication-artifact:
-        value: ${{ jobs.publish.outputs.publication-artifact }}
-        description: Same-run npm publication result artifact, retained independently of docs deployment.
+      publication-artifact-name:
+        value: ${{ jobs.publish.outputs.publication-artifact-name }}
+        description: Name of the same-run artifact containing the npm publication receipt.
 jobs:
   source:
     runs-on: ubuntu-latest
@@ -46,7 +52,6 @@ jobs:
       contents: read
     outputs:
       config: ${{ steps.config.outputs.config }}
-      docs-provider: ${{ fromJSON(steps.config.outputs.config).docs.provider }}
       source-sha: ${{ steps.config.outputs.source-sha }}
     steps:
       - uses: actions/checkout@v7
@@ -70,24 +75,24 @@ jobs:
           expected-sha: ${{ steps.config.outputs.source-sha }}
           working-directory: ${{ fromJSON(steps.config.outputs.config).setup.working-directory }}
           tag-prefix: ${{ fromJSON(steps.config.outputs.config).npm.tag-prefix }}
-  documentation:
+  build-artifact:
     uses: ./.github/workflows/check.yml
     permissions:
       contents: read
     with:
-      kind: docs
+      task: artifact
       config-file: ${{ inputs.config-file }}
       source-sha: ${{ needs.source.outputs.source-sha }}
       artifact-name: ${{ inputs.artifact-name }}
       retention-days: ${{ inputs.retention-days }}
     needs: source
-    if: needs.source.outputs.docs-provider != 'none'
+    if: inputs.require-artifact
   publish:
     name: npm ${{ inputs.release-tag }} (${{ inputs.config-file }})
     needs:
       - source
-      - documentation
-    if: ${{ !cancelled() && needs.source.result == 'success' && ((needs.source.outputs.docs-provider == 'none' && needs.documentation.result == 'skipped') || (needs.source.outputs.docs-provider != 'none' && needs.documentation.result == 'success')) }}
+      - build-artifact
+    if: ${{ !cancelled() && needs.source.result == 'success' && ((!inputs.require-artifact && needs.build-artifact.result == 'skipped') || (inputs.require-artifact && needs.build-artifact.result == 'success')) }}
     permissions:
       contents: read
       id-token: write
@@ -98,27 +103,22 @@ jobs:
       group: ${{ format('npm-{0}-{1}-{2}', github.repository, fromJSON(needs.source.outputs.config).setup.working-directory, inputs.release-tag) }}
       cancel-in-progress: false
     outputs:
-      docs-target: ${{ steps.docs.outputs.target }}
       source-sha: ${{ steps.publish.outputs.source-sha }}
       version: ${{ steps.publish.outputs.version }}
       tarball-sha256: ${{ steps.publish.outputs.tarball-sha256 }}
-      publication-artifact: ${{ steps.publish.outputs.publication-artifact }}
+      publication-artifact-name: ${{ steps.publish.outputs.publication-artifact-name }}
     steps:
-      - id: docs
-        name: Select the checked release documentation
-        if: needs.source.outputs.docs-provider != 'none'
+      - name: Verify the component artifact before publication
+        if: inputs.require-artifact
         env:
-          DOCS_SHA: ${{ needs.documentation.outputs.source-sha }}
+          ARTIFACT_SHA: ${{ needs.build-artifact.outputs.source-sha }}
           SOURCE_SHA: ${{ needs.source.outputs.source-sha }}
-          ARTIFACT_ID: ${{ needs.documentation.outputs.artifact-id }}
-          CONFIG_FILE: ${{ inputs.config-file }}
-          RELEASE_TAG: ${{ inputs.release-tag }}
+          ARTIFACT_ID: ${{ needs.build-artifact.outputs.artifact-id }}
         run: |
-          [[ "$DOCS_SHA" == "$SOURCE_SHA" && "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]] || {
-            echo '::error::Expected a documentation artifact for the release candidate.'
+          [[ "$ARTIFACT_SHA" == "$SOURCE_SHA" && "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]] || {
+            echo '::error::Expected a component artifact for the release candidate.'
             exit 1
           }
-          jq -nr '{sha: env.DOCS_SHA, id: env.ARTIFACT_ID, tag: env.RELEASE_TAG, config: env.CONFIG_FILE} | "target=\(tojson)"' >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.source.outputs.source-sha }}

@@ -1,0 +1,36 @@
+name: Deploy a static artifact to GitHub Pages
+description: Validate artifact identity and content before deploying, independently of npm or release policy.
+inputs:
+  expected-sha:
+    description: Exact source commit approved by the caller for deployment.
+    required: true
+  artifact-id:
+    description: ID of one deployment artifact from this run.
+  artifact-name:
+    description: Explicit site artifact name for matrix consumers. Supply exactly one selector.
+  component:
+    description: Expected logical component in the artifact.
+    default: app
+outputs:
+  url:
+    description: Deployed Pages URL.
+    value: ${{ steps.deploy.outputs.page_url }}
+runs:
+  using: composite
+  steps:
+    - id: restore
+      uses: $/actions/restore-artifact
+      with:
+        expected-sha: ${{ inputs.expected-sha }}
+        artifact-id: ${{ inputs.artifact-id }}
+        artifact-name: ${{ inputs.artifact-name }}
+        component: ${{ inputs.component }}
+    - uses: actions/upload-pages-artifact@v5
+      with:
+        name: github-pages-${{ job.check_run_id }}
+        include-hidden-files: true
+        path: ${{ steps.restore.outputs.payload-directory }}
+    - id: deploy
+      uses: actions/deploy-pages@v5
+      with:
+        artifact_name: github-pages-${{ job.check_run_id }}

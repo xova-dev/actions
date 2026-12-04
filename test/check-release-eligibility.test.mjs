@@ -30,7 +30,7 @@ function policy(t) {
       [commit]: { sha }, ...overrides,
     })
     project.write('calls', '')
-    return composite('latest-release', project.cwd, { 'release-tag': tag, 'expected-sha': sha, ...inputs }, {
+    return composite('check-release-eligibility', project.cwd, { 'release-tag': tag, 'expected-sha': sha, ...inputs }, {
       PATH: join(project.cwd, 'bin') + ':' + process.env.PATH,
       API_CALLS: join(project.cwd, 'calls'), API_RESPONSES: join(project.cwd, 'responses.json'),
     })

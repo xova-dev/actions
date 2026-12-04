@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import { parse } from 'yaml'
 import { action, actionStep, fixture, linkReleaseIt, output, root, runStep, workflow } from './helpers.mjs'
 import { composite } from './composite.mjs'
+import { check } from './check.mjs'
 
 const fields = cwd => Object.fromEntries(readFileSync(join(cwd, 'step-output'), 'utf8').trim().split('\n').filter(Boolean).map(line => {
   const split = line.indexOf('=')
@@ -28,8 +29,8 @@ function releaseCandidate(t, version = '0.2.0') {
   return { ...project, sha }
 }
 function bundle(project, env = {}) {
-  return runStep(actionStep('docs-build', 'bundle').run, project.cwd, {
-    EXPECTED_SHA: project.git('rev-parse', 'HEAD'), SITE_DIRECTORY: 'dist', SITE_ID: 'documentation', ...env,
+  return runStep(actionStep('pack-artifact', 'bundle').run, project.cwd, {
+    EXPECTED_SHA: project.git('rev-parse', 'HEAD'), OUTPUT_DIRECTORY: 'dist', ARTIFACT_KIND: 'static', COMPONENT: 'app', ...env,
   })
 }
 function artifact(project) {
@@ -103,12 +104,12 @@ test('documentation artifacts reject changed sources, unsafe paths, empty sites 
   const project = fixture(t)
   const directory = artifact(project)
   const metadata = JSON.parse(readFileSync(join(directory, 'source.json')))
-  assert.equal(metadata.schemaVersion, 2)
+  assert.equal(metadata.schemaVersion, 3)
   assert.equal(metadata.sha, project.git('rev-parse', 'HEAD'))
-  assert.equal(bundle(project, { SITE_DIRECTORY: '.' }).status === 0, false)
+  assert.equal(bundle(project, { OUTPUT_DIRECTORY: '.' }).status === 0, false)
   assert.notEqual(bundle(project, { EXPECTED_SHA: 'a'.repeat(40) }).status, 0)
   mkdirSync(join(project.cwd, 'empty'))
-  assert.notEqual(bundle(project, { SITE_DIRECTORY: 'empty' }).status, 0)
+  assert.notEqual(bundle(project, { OUTPUT_DIRECTORY: 'empty' }).status, 0)
   const outside = fixture(t)
   outside.write('secret', 'keep')
   symlinkSync(join(outside.cwd, 'secret'), join(project.cwd, 'dist/link'))
@@ -119,15 +120,15 @@ test('deployment adapters validate schema, repository, SHA and content without r
   const project = fixture(t)
   const directory = artifact(project)
   const metadata = JSON.parse(readFileSync(join(directory, 'source.json')))
-  const validate = actionStep('docs-github-pages', 'Validate documentation artifact').run
-  const env = { ARTIFACT_DIRECTORY: directory, EXPECTED_SHA: metadata.sha, SITE_ID: 'documentation' }
+  const validate = actionStep('restore-artifact', 'verify').run
+  const env = { ARTIFACT_DIRECTORY: directory, EXPECTED_SHA: metadata.sha, ARTIFACT_KIND: 'static', COMPONENT: 'app' }
   assert.equal(runStep(validate, project.cwd, env).status, 0)
-  for (const mutation of [{ schemaVersion: 1 }, { repository: 'other/project' }, { sha: 'b'.repeat(40) }, { siteId: 'other' }, { siteDigest: 'bad' }]) {
+  for (const mutation of [{ schemaVersion: 1 }, { repository: 'other/project' }, { sha: 'b'.repeat(40) }, { component: 'other' }, { digest: 'bad' }]) {
     writeFileSync(join(directory, 'source.json'), JSON.stringify({ ...metadata, ...mutation }))
     assert.notEqual(runStep(validate, project.cwd, env).status, 0)
   }
   writeFileSync(join(directory, 'source.json'), JSON.stringify(metadata))
-  writeFileSync(join(directory, 'site/index.html'), 'tampered')
+  writeFileSync(join(directory, 'payload/index.html'), 'tampered')
   assert.notEqual(runStep(validate, project.cwd, env).status, 0)
 })
 
@@ -146,8 +147,8 @@ test('Cloudflare prepares the tracked static configuration and matching artifact
   const directory = artifact(project)
   project.write('public/stale.html', 'stale')
   project.write('untracked.jsonc', config)
-  const restore = actionStep('docs-cloudflare-workers', 'restore').run
-  const env = { ARTIFACT_DIRECTORY: directory, EXPECTED_SHA: sha, SITE_ID: 'documentation', WRANGLER_CONFIG: 'wrangler.jsonc', DEPLOY_TARGET: 'production' }
+  const restore = actionStep('deploy-cloudflare-worker', 'prepare').run
+  const env = { PAYLOAD_DIRECTORY: join(directory, 'payload'), EXPECTED_SHA: sha, ARTIFACT_KIND: 'static', WRANGLER_CONFIG: 'wrangler.jsonc', DEPLOY_TARGET: 'production' }
   const result = runStep(restore, project.cwd, env)
   assert.equal(result.status, 0, output(result))
   const staged = join(fields(project.cwd)['deploy-directory'], 'site')
@@ -157,62 +158,59 @@ test('Cloudflare prepares the tracked static configuration and matching artifact
   assert.equal(existsSync(join(project.cwd, 'public/stale.html')), true)
   for (const name of ['root', 'outside', 'absolute', 'missing', 'build', 'worker', 'invalid', 'untracked'])
     assert.notEqual(runStep(restore, project.cwd, { ...env, WRANGLER_CONFIG: name + '.jsonc' }).status, 0, name)
-  assert.notEqual(runStep(restore, project.cwd, { ...env, ARTIFACT_DIRECTORY: join(project.cwd, 'absent') }).status, 0)
+  assert.notEqual(runStep(restore, project.cwd, { ...env, PAYLOAD_DIRECTORY: join(project.cwd, 'absent') }).status, 0)
   assert.notEqual(runStep(restore, project.cwd, { ...env, EXPECTED_SHA: 'a'.repeat(40) }).status, 0)
-  writeFileSync(join(directory, 'site/index.html'), 'tampered')
-  assert.notEqual(runStep(restore, project.cwd, env).status, 0)
-  writeFileSync(join(directory, 'site/index.html'), '<h1>Docs</h1>')
   project.write('source.js', 'changed deployment checkout')
   assert.notEqual(runStep(restore, project.cwd, env).status, 0)
 })
 
 test('documentation check failures stop builds and artifact uploads', t => {
   const project = fixture(t)
-  const result = composite('docs-build', project.cwd, {
-    'expected-sha': project.git('rev-parse', 'HEAD'), 'check-command': 'exit 29',
-    'build-command': 'touch build-ran', 'site-directory': 'dist',
-  }, {}, () => { assert.fail('A failing check reached artifact upload') })
+  project.write('.github/xova.json', {
+    schemaVersion: 1, setup: { 'install-command': ':' },
+    artifact: { 'check-command': 'exit 29', 'build-command': 'touch build-ran', 'output-directory': 'dist' },
+  })
+  project.commit('test: configure failing check')
+  const result = check(project, { task: 'artifact' }, uses => {
+    assert.doesNotMatch(uses, /upload-artifact/)
+    return {}
+  })
   assert.equal(result.status, 29)
   assert.equal(existsSync(join(project.cwd, 'build-ran')), false)
 })
 
-test('dirty documentation source stops before checks, builds and artifact uploads', t => {
+test('packing existing output rejects changes to tracked source or index before upload', t => {
   for (const staged of [false, true]) {
     const project = fixture(t)
-    project.write('source.js', 'uncommitted documentation source')
+    project.write('dist/index.html', 'existing output')
+    project.write('source.js', 'uncommitted source')
     if (staged) project.git('add', 'source.js')
-    const result = composite('docs-build', project.cwd, {
-      'expected-sha': project.git('rev-parse', 'HEAD'), 'check-command': 'touch check-ran',
-      'build-command': 'mkdir dist && cp source.js dist/index.html && git restore --staged --worktree source.js',
-      'site-directory': 'dist',
+    const result = composite('pack-artifact', project.cwd, {
+      'expected-sha': project.git('rev-parse', 'HEAD'), 'output-directory': 'dist',
     }, {}, () => { assert.fail('Dirty source reached artifact upload') })
     assert.notEqual(result.status, 0, result.logs)
-    assert.equal(existsSync(join(project.cwd, 'check-ran')), false)
-    assert.equal(existsSync(join(project.cwd, 'dist')), false)
   }
 })
 
 test('artifact directory allocation failures stop before provider download', t => {
   const project = fixture(t)
   project.write('not-a-directory', 'keep')
-  for (const name of ['docs-github-pages', 'docs-cloudflare-workers', 'docs-cloudflare-pages']) {
-    project.write('step-output', '')
-    const result = runStep(actionStep(name, 'directory').run, project.cwd, {
-      XOVA_ACTION_PATH: join(root, 'actions', name), ARTIFACT_ID: '123', RUNNER_TEMP: join(project.cwd, 'not-a-directory'),
-    })
-    assert.match(output(result), /EEXIST|ENOTDIR/)
-    assert.notEqual(result.status, 0, output(result))
-    assert.equal(readFileSync(join(project.cwd, 'step-output'), 'utf8'), '')
-  }
+  project.write('step-output', '')
+  const result = runStep(actionStep('restore-artifact', 'directory').run, project.cwd, {
+    ARTIFACT_ID: '123', RUNNER_TEMP: join(project.cwd, 'not-a-directory'),
+  })
+  assert.match(output(result), /EEXIST|ENOTDIR/)
+  assert.notEqual(result.status, 0, output(result))
+  assert.equal(readFileSync(join(project.cwd, 'step-output'), 'utf8'), '')
 })
 
 test('documentation adapters reject missing, ambiguous and malformed selectors before download', t => {
   const project = fixture(t)
-  for (const name of ['docs-github-pages', 'docs-cloudflare-workers', 'docs-cloudflare-pages']) {
+  for (const name of ['deploy-github-pages', 'deploy-cloudflare-worker', 'deploy-cloudflare-pages']) {
     for (const inputs of [{}, { 'artifact-id': '42', 'artifact-name': 'api' }, { 'artifact-id': '1,2' }, { 'artifact-id': '1x' }]) {
       const result = composite(name, project.cwd, inputs, {}, () => assert.fail('Invalid selector reached download'))
       assert.notEqual(result.status, 0)
-      assert.match(result.logs, /Supply one documentation artifact/)
+      assert.match(result.logs, /Supply one artifact/)
     }
   }
 })
@@ -247,6 +245,10 @@ function checkInputs(contract, call, location) {
 }
 
 test('all consumer and same-commit recipe calls satisfy actual action/workflow contracts', () => {
+  for (const name of readdirSync(join(root, 'actions'))) {
+    for (const item of action(name).runs.steps)
+      if (item.uses?.startsWith('$/actions/')) checkInputs(action(item.uses.slice('$/actions/'.length)), item, name)
+  }
   const files = []
   for (const directory of readdirSync(join(root, 'examples')))
     for (const file of readdirSync(join(root, 'examples', directory)))

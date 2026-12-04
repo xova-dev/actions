@@ -198,7 +198,7 @@ test('the shipped final guard distinguishes real complete checks from docs-only 
   assert.equal(complete.steps.at(-1).name, 'Full code checks (.github/xova.json) at ' + source)
   const reduced = check(project, { 'detect-changes': true }, undefined, { event_name: 'push', ref: 'refs/heads/main', event: { before: base } })
   assert.equal(reduced.status, 0, reduced.logs)
-  assert.equal(reduced.outputs['code-changed'], 'false')
+  assert.equal(reduced.outputs['full-code-check-required'], 'false')
   assert.equal(reduced.steps.at(-1).name, 'Confirm checked source')
   project.write('source.js', 'invalid javascript {')
   project.commit('test: failing source')

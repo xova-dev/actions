@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "docs": {
+  "artifact": {
     "provider": "cloudflare-workers",
     "check-command": "npm run docs:check --workspace=handbook",
     "build-command": "npm run docs:build --workspace=handbook",
-    "site-directory": "sites/handbook/dist",
-    "site-id": "handbook",
+    "output-directory": "sites/handbook/dist",
+    "component": "handbook",
     "environment-name": "docs-handbook",
     "wrangler-config": "sites/handbook/wrangler.jsonc",
     "deployment-policy": "always"

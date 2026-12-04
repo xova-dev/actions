@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
-import { cpSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { validate } from '../lib/docs.mjs'
 import { check } from './check.mjs'
+import { composite } from './composite.mjs'
 import { action, fixture, output, root, runStep, workflow } from './helpers.mjs'
 
 const e = value => '$' + '{{ ' + value + ' }}'
+const uploadedId = '12345678901'
 
 function assertReadOnlyBoundary(ci, shared, definition, setup = action('setup')) {
   assert.deepEqual(ci.permissions, { contents: 'read' })
@@ -14,11 +15,11 @@ function assertReadOnlyBoundary(ci, shared, definition, setup = action('setup'))
   assert.equal(ci.env, undefined)
   assert.equal(shared.env, undefined)
   const allowed = new Set(['actions/checkout', 'actions/setup-node', 'jdx/mise-action', 'actions/cache', 'actions/cache/restore', 'actions/cache/save', 'actions/upload-artifact', 'actions/download-artifact'])
-  const local = { 'docs-build': definition, setup, 'project-config': action('project-config'), 'check-source': action('check-source') }
+  const local = { 'pack-artifact': definition, 'restore-artifact': action('restore-artifact'), setup, 'project-config': action('project-config'), 'check-source': action('check-source') }
   function inspect(steps) {
     for (const step of steps) {
       if (!step.uses) continue
-      if (step.uses.startsWith('$/actions/')) {
+      if (step.uses.startsWith('$/actions/') || step.uses.startsWith('./actions/')) {
         const dependency = local[step.uses.slice('$/actions/'.length)]
         assert.ok(dependency, 'Unexpected local action in CI integration: ' + step.uses)
         assert.equal(dependency.runs.using, 'composite')
@@ -49,34 +50,19 @@ test('CI runs code/docs checks in parallel and verifies both outputs and the dow
   assert.equal(config.setup.toolchain, 'mise')
   assert.equal(config.setup['install-command'], 'pnpm install --frozen-lockfile')
   assert.equal(config.setup.cache, undefined)
-  assert.equal(config.docs['install-command'], ':')
+  assert.equal(config.artifact['install-command'], ':')
   assert.equal(config.npm, undefined)
   const verify = ci.jobs.verify
   assert.deepEqual(verify.needs, ['code', 'docs'])
   assert.equal(verify.if, undefined, 'Failed or skipped producers must not reach verification')
-  assert.equal(verify.steps.find(step => step.uses?.startsWith('actions/download-artifact@')).with['artifact-ids'], e('needs.docs.outputs.artifact-id'))
+  const restore = verify.steps.find(step => step.id === 'restore')
+  assert.equal(restore.uses, './actions/restore-artifact')
+  assert.deepEqual(restore.with, { 'expected-sha': e('github.sha'), 'artifact-id': e('needs.docs.outputs.artifact-id') })
   assert.deepEqual(verify.steps.at(-1).env, {
-    CODE_SOURCE_SHA: e('needs.code.outputs.source-sha'), CODE_CHANGED: e('needs.code.outputs.code-changed'),
-    DOCS_SOURCE_SHA: e('needs.docs.outputs.source-sha'), ARTIFACT_DIRECTORY: e('steps.download.outputs.download-path'),
+    CODE_SOURCE_SHA: e('needs.code.outputs.source-sha'), FULL_CODE_CHECK_REQUIRED: e('needs.code.outputs.full-code-check-required'),
+    DOCS_SOURCE_SHA: e('needs.docs.outputs.source-sha'), PAYLOAD_DIRECTORY: e('steps.restore.outputs.payload-directory'),
   })
-  assert.equal(verify.steps.at(-1).run, 'node test/verify-workflows.mjs')
-  assertReadOnlyBoundary(ci, workflow('check'), action('docs-build'))
-})
-
-test('CI rejects missing or malformed docs artifact IDs before downloading', t => {
-  const { steps } = workflow('ci').jobs.verify
-  const downloadIndex = steps.findIndex(step => step.uses?.startsWith('actions/download-artifact@'))
-  const guard = steps[downloadIndex - 1]
-  assert.equal(guard.env.ARTIFACT_ID, steps[downloadIndex].with['artifact-ids'])
-  const { cwd } = fixture(t)
-  for (const id of ['', '0', '-1', '1,2', 'abc', '12345678901']) {
-    const result = runStep(guard.run, cwd, { ARTIFACT_ID: id })
-    if (id === '12345678901') assert.equal(result.status, 0, output(result))
-    else {
-      assert.notEqual(result.status, 0)
-      assert.match(output(result), /check\(kind=docs\).*artifact-id/)
-    }
-  }
+  assertReadOnlyBoundary(ci, workflow('check'), action('pack-artifact'))
 })
 
 test('CI integration rejects nested publishers, elevated grants and production environments', () => {
@@ -89,7 +75,7 @@ test('CI integration rejects nested publishers, elevated grants and production e
     ({ ci }) => { ci.jobs.docs.environment = 'production' },
     ({ ci }) => { ci.jobs.verify.environment = 'production' },
   ]) {
-    const graph = { ci: workflow('ci'), shared: workflow('check'), definition: action('docs-build'), setup: action('setup') }
+    const graph = { ci: workflow('ci'), shared: workflow('check'), definition: action('pack-artifact'), setup: action('setup') }
     mutate(graph)
     assert.throws(() => assertReadOnlyBoundary(graph.ci, graph.shared, graph.definition, graph.setup))
   }
@@ -102,8 +88,6 @@ function project(t) {
     cpSync(join(root, 'examples', directory), join(value.cwd, 'examples', directory), { recursive: true })
   for (const file of ['source.mjs', 'check.test.mjs'])
     value.write('examples/npm-package/' + file, readFileSync(join(root, 'examples/npm-package', file), 'utf8'))
-  value.write('test/verify-workflows.mjs', readFileSync(join(root, 'test/verify-workflows.mjs'), 'utf8'))
-  symlinkSync(join(root, 'lib'), join(value.cwd, 'lib'), 'dir')
   value.commit('test: configure workflow integration')
   return value
 }
@@ -123,12 +107,25 @@ function runPaths(project) {
       assert.equal(values['include-hidden-files'], 'true')
       assert.equal(artifact, undefined, 'The docs path uploaded more than one artifact')
       artifact = values.path
+      return { 'artifact-id': uploadedId }
     }
     return {}
   })
   assert.equal(docs.status, 0, docs.logs)
   assert.ok(artifact)
-  return { CODE_SOURCE_SHA: code.outputs['source-sha'], CODE_CHANGED: code.outputs['code-changed'], DOCS_SOURCE_SHA: docs.outputs['source-sha'], GITHUB_SHA: sha, ARTIFACT_DIRECTORY: artifact }
+  return { CODE_SOURCE_SHA: code.outputs['source-sha'], FULL_CODE_CHECK_REQUIRED: code.outputs['full-code-check-required'], DOCS_SOURCE_SHA: docs.outputs['source-sha'], GITHUB_SHA: sha, artifact, artifactId: docs.outputs['artifact-id'] }
+}
+
+function verify(cwd, { artifact, artifactId, ...env }) {
+  const restored = composite('restore-artifact', cwd, { 'expected-sha': env.GITHUB_SHA, 'artifact-id': artifactId }, env, (uses, options) => {
+    assert.match(uses, /^actions\/download-artifact@/)
+    assert.equal(options['artifact-ids'], uploadedId, 'Unexpected artifact ID reached download')
+    cpSync(artifact, options.path, { recursive: true })
+    return { 'download-path': options.path }
+  })
+  if (restored.status !== 0) return restored
+  const result = runStep(workflow('ci').jobs.verify.steps.at(-1).run, cwd, { ...env, PAYLOAD_DIRECTORY: restored.outputs['payload-directory'] })
+  return { status: result.status, logs: output(result), restored: true }
 }
 
 test('the shared code path runs the existing npm assertions and rejects a wrong exported value', t => {
@@ -145,27 +142,31 @@ test('the shared code path runs the existing npm assertions and rejects a wrong 
 test('the shared CI verifier accepts real workflow outputs and rejects missing/wrong receipts and altered artifacts', t => {
   const value = project(t)
   const env = runPaths(value)
-  const run = workflow('ci').jobs.verify.steps.at(-1).run
-  const verified = runStep(run, value.cwd, env)
-  assert.equal(verified.status, 0, output(verified))
+  const verified = verify(value.cwd, env)
+  assert.equal(verified.status, 0, verified.logs)
+  for (const artifactId of ['', '0', '-1', '1,2', 'abc']) {
+    const rejected = verify(value.cwd, { ...env, artifactId })
+    assert.notEqual(rejected.status, 0)
+    assert.match(rejected.logs, /Supply one artifact/)
+  }
   for (const changed of [
     { CODE_SOURCE_SHA: '' }, { CODE_SOURCE_SHA: 'b'.repeat(40) },
-    { CODE_CHANGED: '' }, { CODE_CHANGED: 'false' },
+    { FULL_CODE_CHECK_REQUIRED: '' }, { FULL_CODE_CHECK_REQUIRED: 'false' },
     { DOCS_SOURCE_SHA: '' }, { DOCS_SOURCE_SHA: 'b'.repeat(40) },
     { GITHUB_SHA: '' }, { GITHUB_SHA: 'invalid' }, { GITHUB_REPOSITORY: 'other/project' },
   ]) {
-    const rejected = runStep(run, value.cwd, { ...env, ...changed })
+    const rejected = verify(value.cwd, { ...env, ...changed })
     assert.notEqual(rejected.status, 0, JSON.stringify(changed))
   }
-  const metadataPath = join(env.ARTIFACT_DIRECTORY, 'source.json')
+  const metadataPath = join(env.artifact, 'source.json')
   const metadata = readFileSync(metadataPath, 'utf8')
   writeFileSync(metadataPath, JSON.stringify({ ...JSON.parse(metadata), sha: 'b'.repeat(40) }))
-  assert.notEqual(runStep(run, value.cwd, env).status, 0)
+  assert.notEqual(verify(value.cwd, env).status, 0)
   writeFileSync(metadataPath, metadata)
-  writeFileSync(join(env.ARTIFACT_DIRECTORY, 'site/.well-known/security.txt'), 'changed hidden bytes')
-  const changed = runStep(run, value.cwd, env)
+  writeFileSync(join(env.artifact, 'payload/.well-known/security.txt'), 'changed hidden bytes')
+  const changed = verify(value.cwd, env)
   assert.notEqual(changed.status, 0)
-  assert.match(output(changed), /digest/)
+  assert.match(changed.logs, /digest/)
 })
 
 test('the verifier also rejects unexpected HTML and hidden content with valid artifact digests', t => {
@@ -175,7 +176,8 @@ test('the verifier also rejects unexpected HTML and hidden content with valid ar
     value.write(builder, readFileSync(join(value.cwd, builder), 'utf8').replaceAll(before, after))
     value.commit('test: produce unexpected documentation')
     const env = runPaths(value)
-    assert.doesNotThrow(() => validate({ ...env, EXPECTED_SHA: env.GITHUB_SHA, GITHUB_REPOSITORY: 'fixture/project', SITE_ID: 'documentation' }))
-    assert.notEqual(runStep(workflow('ci').jobs.verify.steps.at(-1).run, value.cwd, env).status, 0)
+    const result = verify(value.cwd, env)
+    assert.equal(result.restored, true, result.logs)
+    assert.notEqual(result.status, 0)
   }
 })

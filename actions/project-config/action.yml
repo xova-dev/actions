@@ -7,8 +7,11 @@ inputs:
   expected-sha:
     description: Exact checked-out source commit.
     required: true
+  require-reachable:
+    description: Require the commit to be reachable from an origin branch or tag in a full checkout.
+    default: 'false'
   task:
-    description: code, docs, release or deploy.
+    description: code, artifact, release or deploy.
     required: true
   detect-changes:
     description: Allow docs-only optimization for ordinary code checks.
@@ -21,14 +24,14 @@ outputs:
     description: Validated configuration with explicit defaults.
     value: ${{ steps.config.outputs.config }}
   setup:
-    description: Setup settings for the selected task, including documentation overrides for docs checks.
+    description: Setup settings for the selected task, including artifact-specific overrides.
     value: ${{ steps.config.outputs.setup }}
   source-sha:
     description: Exact configuration source.
     value: ${{ steps.config.outputs.source-sha }}
-  code-changed:
+  full-code-check-required:
     description: Whether complete code checks are required.
-    value: ${{ steps.config.outputs.code-changed }}
+    value: ${{ steps.config.outputs.full-code-check-required }}
 runs:
   using: composite
   steps:
@@ -38,6 +41,7 @@ runs:
         XOVA_ACTION_PATH: ${{ github.action_path }}
         CONFIG_FILE: ${{ inputs.config-file }}
         EXPECTED_SHA: ${{ inputs.expected-sha }}
+        REQUIRE_REACHABLE: ${{ inputs.require-reachable }}
         PROJECT_TASK: ${{ inputs.task }}
         DETECT_CHANGES: ${{ inputs.detect-changes }}
         BASE_SHA: ${{ inputs.base-sha }}

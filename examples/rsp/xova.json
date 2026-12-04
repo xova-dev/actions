@@ -22,12 +22,12 @@
     "package-verify-command": "RSP_INSTALL_ALLOW_NETWORK=1 pnpm test:pack",
     "environment-name": "npm-publish"
   },
-  "docs": {
+  "artifact": {
     "cache": { "pnpm": "pnpm-lock.yaml" },
     "provider": "cloudflare-workers",
     "check-command": "pnpm docs:check",
     "build-command": "pnpm docs:build",
-    "site-directory": "docs/.vitepress/dist",
+    "output-directory": "docs/.vitepress/dist",
     "environment-name": "docs-production",
     "concurrency-group": "docs-production",
     "deployment-policy": "latest-stable"

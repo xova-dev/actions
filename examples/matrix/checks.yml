@@ -26,7 +26,7 @@ jobs:
       detect-changes: ${{ inputs.detect-changes }}
   compatibility:
     needs: quality
-    if: needs.quality.outputs.code-changed == 'true'
+    if: needs.quality.outputs.full-code-check-required == 'true'
     name: ${{ matrix.os }} / Node ${{ matrix.node }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -72,7 +72,7 @@ jobs:
         run: pnpm test:pack --profile ${{ (inputs.full || (matrix.os == 'ubuntu-latest' && matrix.node == '24.x')) && 'full' || (runner.os == 'Linux' && 'daily' || 'platform') }}
   electron:
     needs: quality
-    if: needs.quality.outputs.code-changed == 'true'
+    if: needs.quality.outputs.full-code-check-required == 'true'
     name: Electron / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20

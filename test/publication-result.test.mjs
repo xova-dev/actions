@@ -21,13 +21,13 @@ test('publication evidence escapes summary fields and uses distinct safe artifac
   assert.doesNotMatch(receipt, /not-part-of-the-result|TARBALL|NPM_TOKEN/)
   assert.equal(JSON.parse(receipt).runUrl, null)
   const other = publicationResult(env, checked, '@scope/a-name', 'a'.repeat(64))
-  assert.notEqual(scoped['publication-artifact'], other['publication-artifact'])
-  for (const result of [scoped, other]) assert.match(result['publication-artifact'], /^[a-zA-Z0-9._-]+$/)
+  assert.notEqual(scoped['publication-artifact-name'], other['publication-artifact-name'])
+  for (const result of [scoped, other]) assert.match(result['publication-artifact-name'], /^[a-zA-Z0-9._-]+$/)
 })
 
 test('the release workflow exposes the saved result', () => {
   const definition = workflow('release')
-  for (const key of ['tarball-sha256', 'publication-artifact']) {
+  for (const key of ['tarball-sha256', 'publication-artifact-name']) {
     assert.equal(definition.on.workflow_call.outputs[key].value, '$' + '{{ jobs.publish.outputs.' + key + ' }}')
     assert.equal(definition.jobs.publish.outputs[key], '$' + '{{ steps.publish.outputs.' + key + ' }}')
   }

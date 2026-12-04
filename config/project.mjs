@@ -33,18 +33,20 @@ export const projectSchema = v.strictObject({
     'npm-tag': v.optional(command, 'auto'),
     'environment-name': v.optional(command, 'npm-publish'),
   })),
-  docs: v.optional(v.strictObject({
+  artifact: v.optional(v.strictObject({
     provider: v.optional(v.picklist(['none', 'github-pages', 'cloudflare-workers', 'cloudflare-pages']), 'none'),
     'check-command': v.optional(text, ''),
     'build-command': v.optional(text, ''),
-    'site-directory': v.optional(text, ''),
+    'output-directory': v.optional(text, ''),
     'working-directory': v.optional(command),
     'install-command': v.optional(command),
     cache: v.optional(cache),
     'environment-name': v.optional(text, ''),
     'concurrency-group': v.optional(text, ''),
-    'site-id': v.optional(command, 'documentation'),
+    kind: v.optional(v.picklist(['static', 'bundle']), 'static'),
+    component: v.optional(command, 'app'),
     'wrangler-config': v.optional(command, 'wrangler.jsonc'),
+    'worker-name': v.optional(command),
     'pages-project-name': v.optional(command),
     'deployment-policy': v.optional(v.picklist(['always', 'latest-stable']), 'latest-stable'),
   }), {}),
@@ -56,11 +58,11 @@ function required(value, keys, name) {
 }
 
 export function parseProjectConfig(input, task) {
-  if (!['code', 'docs', 'release', 'deploy'].includes(task))
+  if (!['code', 'artifact', 'release', 'deploy'].includes(task))
     throw new Error('Invalid project setting: task')
   // Valibot accepts empty arrays as object shapes; JSON object inputs must reject them.
   const array = [['', input], ...Object.entries(input ?? {}),
-    ...['setup', 'docs'].map(section => [section + '/cache', input?.[section]?.cache])].find(([, value]) => Array.isArray(value))
+    ...['setup', 'artifact'].map(section => [section + '/cache', input?.[section]?.cache])].find(([, value]) => Array.isArray(value))
   if (array) throw new Error('Invalid project configuration at /' + array[0] + ': expected object')
   const result = v.safeParse(projectSchema, input)
   if (!result.success) {
@@ -69,19 +71,23 @@ export function parseProjectConfig(input, task) {
     // Default library diagnostics may include input values; report only location/type.
     throw new Error('Invalid project configuration at /' + (path || '') + ': ' + issue.type)
   }
-  const { setup, code, npm, docs } = result.output
-  docs['working-directory'] ??= setup['working-directory']
-  docs['install-command'] ??= setup['install-command']
+  const { setup, code, npm, artifact } = result.output
+  artifact['working-directory'] ??= setup['working-directory']
+  artifact['install-command'] ??= setup['install-command']
   setup.cache ??= v.parse(cache, {})
-  docs.cache ??= { ...setup.cache }
-  if (task === 'docs' || (task === 'release' && docs.provider !== 'none'))
-    required(docs, ['check-command', 'build-command', 'site-directory'], 'docs')
+  artifact.cache ??= { ...setup.cache }
+  if (task === 'artifact')
+    required(artifact, ['check-command', 'build-command', 'output-directory'], 'artifact')
   if (task === 'code') required(code, ['check-command'], 'code')
   if (task === 'release' && !npm) throw new Error('npm configuration is required.')
   if (task === 'release') required(npm, ['verify-command'], 'npm')
-  if (task === 'deploy' && docs.provider === 'none')
-    throw new Error('Documentation delivery requires a deployment provider.')
-  if (task === 'deploy' && docs.provider === 'cloudflare-pages')
-    required(docs, ['pages-project-name'], 'docs')
-  return { schemaVersion: 1, setup, code: code || null, npm: npm || null, docs }
+  if (task === 'deploy' && artifact.provider === 'none')
+    throw new Error('Component delivery requires a deployment provider.')
+  if (task === 'deploy' && artifact.provider === 'cloudflare-pages')
+    required(artifact, ['pages-project-name'], 'artifact')
+  if (task === 'deploy' && artifact.kind === 'bundle') {
+    if (artifact.provider !== 'cloudflare-workers') throw new Error('Unsupported deployment provider for a Worker bundle.')
+    required(artifact, ['worker-name'], 'artifact')
+  }
+  return { schemaVersion: 1, setup, code: code || null, npm: npm || null, artifact }
 }

@@ -19,14 +19,18 @@ jobs:
       contents: write
       id-token: write
     with:
+      require-artifact: true
       expected-sha: ${{ needs.verify.outputs.source-sha }}
   deploy:
     needs: release
-    uses: xova-dev/actions/.github/workflows/docs-deploy.yml@v1
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.release.outputs.deployable == 'true' }}
+    uses: xova-dev/actions/.github/workflows/deploy.yml@v1
     permissions:
       contents: read
     with:
-      release-docs: ${{ needs.release.outputs.release-docs }}
+      source-sha: ${{ needs.release.outputs.source-sha }}
+      artifact-id: ${{ needs.release.outputs.artifact-id }}
+      release-tag: ${{ github.ref_name }}
     secrets:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

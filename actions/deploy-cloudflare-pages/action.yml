@@ -1,0 +1,60 @@
+name: Deploy a static artifact to Cloudflare Pages
+description: Upload the verified site directory to an existing Pages project with Wrangler.
+inputs:
+  expected-sha:
+    description: Exact source commit approved for deployment.
+    required: true
+  artifact-id:
+    description: ID of one deployment artifact from this run.
+  artifact-name:
+    description: Site-specific artifact name. Supply exactly one selector.
+  component:
+    description: Expected logical component in the artifact.
+    default: app
+  pages-project-name:
+    description: Existing Cloudflare Pages project.
+    required: true
+  api-token:
+    description: Token for the Pages deployment.
+    required: true
+  account-id:
+    description: Cloudflare account owning the Pages project.
+    required: true
+outputs:
+  url:
+    description: Deployment URL reported by Cloudflare Pages.
+    value: ${{ steps.upload.outputs.url || '' }}
+runs:
+  using: composite
+  steps:
+    - id: restore
+      uses: $/actions/restore-artifact
+      with:
+        expected-sha: ${{ inputs.expected-sha }}
+        artifact-id: ${{ inputs.artifact-id }}
+        artifact-name: ${{ inputs.artifact-name }}
+        component: ${{ inputs.component }}
+    - id: upload
+      name: Upload verified site to Cloudflare Pages
+      shell: bash
+      env:
+        XOVA_ACTION_PATH: ${{ github.action_path }}
+        OUTPUT_DIRECTORY: ${{ steps.restore.outputs.payload-directory }}
+        PAGES_PROJECT: ${{ inputs.pages-project-name }}
+        SOURCE_SHA: ${{ steps.restore.outputs.source-sha }}
+        CLOUDFLARE_API_TOKEN: ${{ inputs.api-token }}
+        CLOUDFLARE_ACCOUNT_ID: ${{ inputs.account-id }}
+      run: |
+        : "${PAGES_PROJECT:?}" "${CLOUDFLARE_API_TOKEN:?}" "${CLOUDFLARE_ACCOUNT_ID:?}"
+        if [[ -e "$OUTPUT_DIRECTORY/_worker.js" ]]; then
+          echo 'Static Pages deployments cannot contain a root _worker.js file or directory.' >&2
+          exit 1
+        fi
+        workdir=$(mktemp -d "$RUNNER_TEMP/xova-pages-XXXXXX")
+        cd "$workdir"
+        export WRANGLER_OUTPUT_FILE_PATH="$workdir/result.jsonl"
+        wrangler_version=$(cat "$XOVA_ACTION_PATH/../../config/wrangler-version")
+        npx --yes "wrangler@$wrangler_version" pages deploy "$OUTPUT_DIRECTORY" --project-name="$PAGES_PROJECT" --commit-hash="$SOURCE_SHA"
+        if test -f "$WRANGLER_OUTPUT_FILE_PATH"; then
+          jq -sr 'first(.[] | select(.type == "pages-deploy") | .url | strings | select(test("^https://[^[:space:]]+$"))) // "" | "url=\(.)"' "$WRANGLER_OUTPUT_FILE_PATH" >> "$GITHUB_OUTPUT"
+        fi

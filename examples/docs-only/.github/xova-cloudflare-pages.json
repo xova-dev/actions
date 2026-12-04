@@ -3,13 +3,13 @@
   "setup": {
     "install-command": ":"
   },
-  "docs": {
+  "artifact": {
     "provider": "cloudflare-pages",
     "pages-project-name": "handbook",
     "check-command": "node --check build.mjs",
     "build-command": "node build.mjs",
-    "site-directory": "_site",
-    "site-id": "handbook",
+    "output-directory": "_site",
+    "component": "handbook",
     "deployment-policy": "always"
   }
 }

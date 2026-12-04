@@ -8,7 +8,7 @@ import { fixture, root, workflow } from './helpers.mjs'
 
 function configured(t, mutate = () => {}) {
   const project = fixture(t)
-  const config = { schemaVersion: 1, setup: { 'install-command': ':' }, code: { 'check-command': 'node --check source.js' }, docs: { 'check-command': 'node --check source.js', 'build-command': 'mkdir -p site/.well-known && cp source.js site/index.html && cp source.js site/.well-known/metadata', 'site-directory': 'site' } }
+  const config = { schemaVersion: 1, setup: { 'install-command': ':' }, code: { 'check-command': 'node --check source.js' }, artifact: { 'check-command': 'node --check source.js', 'build-command': 'mkdir -p site/.well-known && cp source.js site/index.html && cp source.js site/.well-known/metadata', 'output-directory': 'site' } }
   mutate(config)
   project.write('.github/xova.json', config)
   project.commit('chore: configure checks')
@@ -16,13 +16,13 @@ function configured(t, mutate = () => {}) {
 }
 
 test('release and standalone documentation use one config-driven build with explicit artifact settings', t => {
-  const call = workflow('release').jobs.documentation
+  const call = workflow('release').jobs['build-artifact']
   assert.equal(call.uses, './.github/workflows/check.yml')
-  assert.equal(call.with.kind, 'docs')
+  assert.equal(call.with.task, 'artifact')
   for (const key of ['config-file', 'artifact-name', 'retention-days']) assert.match(call.with[key], new RegExp('inputs.' + key))
   const project = configured(t)
   const uploads = []
-  const built = check(project, { kind: 'docs', 'artifact-name': 'docs-api', 'retention-days': 3 }, (uses, inputs) => {
+  const built = check(project, { task: 'artifact', 'artifact-name': 'docs-api', 'retention-days': 3 }, (uses, inputs) => {
     if (uses.startsWith('actions/upload-artifact@')) {
       uploads.push(inputs)
       return { 'artifact-id': '749' }
@@ -32,25 +32,26 @@ test('release and standalone documentation use one config-driven build with expl
   assert.equal(built.status, 0, built.logs)
   assert.equal(built.outputs['source-sha'], project.git('rev-parse', 'HEAD'))
   assert.equal(built.outputs['artifact-id'], '749')
+  assert.equal(built.outputs['full-code-check-required'], '')
   assert.equal(uploads.length, 1)
   assert.equal(uploads[0].name, 'docs-api')
   assert.equal(uploads[0]['retention-days'], '3')
   assert.equal(uploads[0]['include-hidden-files'], 'true')
-  assert.match(readFileSync(join(uploads[0].path, 'site/.well-known/metadata'), 'utf8'), /answer/)
+  assert.match(readFileSync(join(uploads[0].path, 'payload/.well-known/metadata'), 'utf8'), /answer/)
 })
 
 test('the shared check job stops invalid configuration, installation/check failures and changed sources before success', t => {
-  for (const [name, mutate, kind] of [
-    ['invalid configuration', config => { config.unknown = true }, 'docs'],
-    ['installation failure', config => { config.setup['install-command'] = 'exit 17' }, 'docs'],
-    ['dirty installation', config => { config.setup['install-command'] = 'printf changed > source.js' }, 'docs'],
-    ['documentation failure', config => { config.docs['check-command'] = 'exit 18' }, 'docs'],
-    ['dirty documentation', config => { config.docs['build-command'] = 'mkdir site && cp source.js site/index.html && printf changed > source.js' }, 'docs'],
+  for (const [name, mutate, task] of [
+    ['invalid configuration', config => { config.unknown = true }, 'artifact'],
+    ['installation failure', config => { config.setup['install-command'] = 'exit 17' }, 'artifact'],
+    ['dirty installation', config => { config.setup['install-command'] = 'printf changed > source.js' }, 'artifact'],
+    ['documentation failure', config => { config.artifact['check-command'] = 'exit 18' }, 'artifact'],
+    ['dirty documentation', config => { config.artifact['build-command'] = 'mkdir site && cp source.js site/index.html && printf changed > source.js' }, 'artifact'],
     ['code failure', config => { config.code['check-command'] = 'exit 19' }, 'code'],
     ['dirty code', config => { config.code['check-command'] = 'printf changed > source.js' }, 'code'],
   ]) {
     const project = configured(t, mutate)
-    const result = check(project, { kind }, uses => { assert.doesNotMatch(uses, /upload-artifact/, name); return {} })
+    const result = check(project, { task }, uses => { assert.doesNotMatch(uses, /upload-artifact/, name); return {} })
     assert.notEqual(result.status, 0, name)
     assert.deepEqual(result.outputs, {}, name)
   }
@@ -59,7 +60,7 @@ test('the shared check job stops invalid configuration, installation/check failu
   assert.equal(existsSync(join(wrongSource.cwd, 'site')), false)
   for (const file of ['', ' ', 'missing.json']) {
     const project = configured(t, config => { config.setup['install-command'] = 'touch install-ran' })
-    const rejected = check(project, { kind: 'docs', 'config-file': file })
+    const rejected = check(project, { task: 'artifact', 'config-file': file })
     assert.notEqual(rejected.status, 0)
     assert.deepEqual(rejected.outputs, {})
     assert.equal(existsSync(join(project.cwd, 'install-ran')), false)
@@ -69,16 +70,16 @@ test('the shared check job stops invalid configuration, installation/check failu
 test('code and docs checks accept incomplete commands belonging only to other tasks', t => {
   const code = configured(t, config => {
     config.npm = {}
-    config.docs = { provider: 'github-pages' }
+    config.artifact = { provider: 'github-pages' }
   })
-  const checked = check(code, { kind: 'code' })
+  const checked = check(code, { task: 'code' })
   assert.equal(checked.status, 0, checked.logs)
   assert.equal(checked.outputs['source-sha'], code.git('rev-parse', 'HEAD'))
   const docs = configured(t, config => {
     config.code = {}
     config.npm = {}
   })
-  const built = check(docs, { kind: 'docs' })
+  const built = check(docs, { task: 'artifact' })
   assert.equal(built.status, 0, built.logs)
   assert.equal(built.outputs['source-sha'], docs.git('rev-parse', 'HEAD'))
 })
@@ -89,25 +90,25 @@ test('independent source guards reject installation and command mutations before
     'printf changed > source.js && git add source.js && git restore --worktree source.js',
     'git -c commit.gpgsign=false commit --allow-empty -qm fixture',
   ]
-  for (const kind of ['code', 'docs']) {
+  for (const task of ['code', 'artifact']) {
     for (const mutate of mutations) {
       const installed = configured(t, config => {
         config.setup['install-command'] = mutate
         config.code['check-command'] = 'touch check-ran && git restore source.js'
-        config.docs['check-command'] = 'touch check-ran && git restore source.js'
+        config.artifact['check-command'] = 'touch check-ran && git restore source.js'
       })
-      const stopped = check(installed, { kind }, uses => { assert.doesNotMatch(uses, /upload-artifact/); return {} })
-      assert.notEqual(stopped.status, 0, kind + ' / installation / ' + mutate)
+      const stopped = check(installed, { task }, uses => { assert.doesNotMatch(uses, /upload-artifact/); return {} })
+      assert.notEqual(stopped.status, 0, task + ' / installation / ' + mutate)
       assert.deepEqual(stopped.outputs, {})
       assert.equal(existsSync(join(installed.cwd, 'check-ran')), false)
-      const checked = configured(t, config => { config[kind]['check-command'] = mutate })
-      const rejected = check(checked, { kind }, uses => { assert.doesNotMatch(uses, /upload-artifact/); return {} })
-      assert.notEqual(rejected.status, 0, kind + ' / check / ' + mutate)
+      const checked = configured(t, config => { config[task]['check-command'] = mutate })
+      const rejected = check(checked, { task }, uses => { assert.doesNotMatch(uses, /upload-artifact/); return {} })
+      assert.notEqual(rejected.status, 0, task + ' / check / ' + mutate)
       assert.deepEqual(rejected.outputs, {})
     }
   }
   const project = configured(t)
-  const changedAfterUpload = check(project, { kind: 'docs' }, uses => {
+  const changedAfterUpload = check(project, { task: 'artifact' }, uses => {
     if (uses.startsWith('actions/upload-artifact@')) project.write('.github/xova.json', '{}')
     return {}
   })
@@ -117,11 +118,10 @@ test('independent source guards reject installation and command mutations before
 
 test('standard workflows expose only configuration and runtime selectors', () => {
   const contracts = {
-    check: ['kind', 'config-file', 'source-sha', 'detect-changes', 'artifact-name', 'retention-days'],
-    release: ['config-file', 'release-tag', 'expected-sha', 'artifact-name', 'retention-days'],
+    check: ['task', 'config-file', 'source-sha', 'require-reachable', 'detect-changes', 'artifact-name', 'retention-days'],
+    release: ['config-file', 'release-tag', 'expected-sha', 'require-artifact', 'artifact-name', 'retention-days'],
     'ci-lookup': ['config-file', 'workflow-file', 'wait-seconds', 'run-check-on-miss'],
-    'docs-deploy': ['config-file', 'release-docs', 'expected-sha', 'release-tag', 'artifact-id', 'artifact-name'],
-    'docs-preview': ['config-file', 'source-sha', 'artifact-id', 'artifact-name'],
+    'deploy': ['config-file', 'target', 'source-sha', 'release-tag', 'artifact-id', 'artifact-name'],
   }
   for (const [name, keys] of Object.entries(contracts)) {
     assert.deepEqual(Object.keys(workflow(name).on.workflow_call.inputs), keys)
@@ -133,34 +133,34 @@ test('standard workflows expose only configuration and runtime selectors', () =>
   assert.deepEqual(workflow('release').jobs.announce.permissions, { contents: 'write' })
   assert.match(publish.environment, /config\).npm.environment-name/)
   assert.equal(publish.concurrency['cancel-in-progress'], false)
-  for (const id of ['source', 'documentation']) assert.deepEqual(workflow('release').jobs[id].permissions, { contents: 'read' })
+  for (const id of ['source', 'build-artifact']) assert.deepEqual(workflow('release').jobs[id].permissions, { contents: 'read' })
 })
 
 test('code and docs use their selected install command, directory and cache', t => {
-  for (const kind of ['code', 'docs']) {
+  for (const task of ['code', 'artifact']) {
     const project = configured(t, config => {
       config.setup.cache = { npm: 'package.json' }
       config.setup['install-command'] = 'touch code-installed'
-      config.docs['working-directory'] = 'guide'
-      config.docs['install-command'] = 'touch docs-installed'
-      config.docs.cache = {}
+      config.artifact['working-directory'] = 'guide'
+      config.artifact['install-command'] = 'touch docs-installed'
+      config.artifact.cache = {}
       config.code['check-command'] = 'test -f code-installed && test -n "$NPM_CONFIG_CACHE"'
-      config.docs['check-command'] = 'test -f docs-installed'
+      config.artifact['check-command'] = 'test -f docs-installed'
     })
     project.write('guide/source.js', 'export const answer = 42')
     project.write('guide/package-lock.json', '{}')
     project.write('package-lock.json', '{}')
     project.commit('docs: add guide source')
     const caches = []
-    const checked = check(project, { kind }, (uses, inputs) => {
+    const checked = check(project, { task }, (uses, inputs) => {
       if (uses.startsWith('actions/cache@')) caches.push(inputs.key)
       return {}
     })
     assert.equal(checked.status, 0, checked.logs)
     const hash = createHash('sha256').update(readFileSync(join(project.cwd, 'package.json'))).digest('hex')
-    assert.deepEqual(caches, kind === 'code' ? [`node-cache-fixture-os-${process.arch}-npm-${hash}`] : [])
-    assert.equal(existsSync(join(project.cwd, 'guide/docs-installed')), kind === 'docs')
-    assert.equal(existsSync(join(project.cwd, 'code-installed')), kind === 'code')
+    assert.deepEqual(caches, task === 'code' ? [`node-cache-fixture-os-${process.arch}-npm-${hash}`] : [])
+    assert.equal(existsSync(join(project.cwd, 'guide/docs-installed')), task === 'artifact')
+    assert.equal(existsSync(join(project.cwd, 'code-installed')), task === 'code')
   }
   const publishSetup = workflow('release').jobs.publish.steps.find(step => step.uses === '$/actions/setup')
   assert.match(publishSetup.with.cache, /\.setup\.cache/)
@@ -169,15 +169,15 @@ test('code and docs use their selected install command, directory and cache', t 
 })
 
 test('checks detect the lockfile in their own install directory when cache is omitted', t => {
-  const project = configured(t, config => { config.docs['working-directory'] = 'user guide' })
+  const project = configured(t, config => { config.artifact['working-directory'] = 'user guide' })
   project.write('package-lock.json', '{}')
   project.write('user guide/package-lock.json', '{}')
   project.write('user guide/npm-shrinkwrap.json', '{"lockfileVersion":3}')
   project.write('user guide/source.js', 'export const answer = 42')
   project.commit('test: configure independent installs')
-  for (const [kind, lock] of [['code', 'package-lock.json'], ['docs', 'user guide/npm-shrinkwrap.json']]) {
+  for (const [task, lock] of [['code', 'package-lock.json'], ['artifact', 'user guide/npm-shrinkwrap.json']]) {
     const caches = []
-    const checked = check(project, { kind }, (uses, inputs) => {
+    const checked = check(project, { task }, (uses, inputs) => {
       if (uses.startsWith('actions/cache@')) caches.push(inputs.key)
       return {}
     })

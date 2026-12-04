@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { parse } from 'yaml'
 
 export const root = fileURLToPath(new URL('../', import.meta.url))
+export const wranglerVersion = readFileSync(join(root, 'config/wrangler-version'), 'utf8').trim()
 export const workflow = name => parse(readFileSync(join(root, '.github/workflows', name + '.yml'), 'utf8'))
 export const action = name => parse(readFileSync(join(root, 'actions', name, 'action.yml'), 'utf8'))
 export const actionStep = (name, id) => action(name).runs.steps.find(item => item.id === id || item.name === id)

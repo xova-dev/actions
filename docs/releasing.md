@@ -26,7 +26,7 @@ Standard callers use [shared release and deployment orchestration](project-workf
    section of the tagged package's `CHANGELOG.md` (including migration notes).
    Missing, empty or ambiguous sections fail before npm. Only stable versions
    reach documentation deployment, using the matching source and artifact. docs-only
-   sites can deploy independently. latest-release is optional, not a provider rule.
+   sites can deploy independently. check-release-eligibility is optional, not a provider rule.
 
 If OS/Node matrices are required, complete them for the exact candidate or include
 them in the release graph. Shared actions do not guess required jobs; skipped or
@@ -51,10 +51,13 @@ missing checks do not become successful checks.
 - **Repository preflight fails:** correct package.json repository to match the
   consumer GitHub repository, including case, then reverify the candidate.
   A Git remote or a Trusted Publisher entry does not fill missing package metadata.
-- **Announcement succeeded, docs deployment failed:** rerun the failed deployment job with the original artifact. If it has expired and the site needs an immediate update, manually rebuild from the confirmed stable tag and SHA and apply the site deployment policy.
+- **Announcement succeeded, docs deployment failed.** If the original artifact is available, rerun the failed deployment job in the original run. If it expired, confirm the published stable Release tag and its commit SHA. From a trusted consumer workflow, rebuild that SHA once and deploy in the same run, using the same compatible toolkit pin and project config for both jobs. This recovery requires no npm publication or tag changes.
+  - **Before migration (`docs` config).** Use the original toolkit SHA. Call `check.yml` with `kind: docs` and `source-sha`, then pass its `source-sha` as `expected-sha`, its `artifact-id` and the confirmed `release-tag` to `docs-deploy.yml`.
+  - **After migration (`artifact` config).** Call `check.yml` with `task: artifact` and `source-sha`, then pass its `source-sha`, its `artifact-id` and the confirmed `release-tag` to `deploy.yml` with `target: production`.
+  - Keep the production environment and concurrency gate. With `latest-stable`, a superseded release is skipped. Use the [historical preview](project-workflows.md#previewing-historical-versions) to inspect it.
 
 For stable-release sites, select deployment-policy=latest-stable in shared deployment.
-It runs latest-release within the serialized provider job and conditions the adapter
+It runs check-release-eligibility within the serialized provider job and conditions the adapter
 on eligible=true; only custom composite callers wire these steps themselves. An old release, prerelease or draft
 yields false. A first prerelease needs no existing stable release: the policy
 checks its type before requesting latest. Missing releases, API failures and

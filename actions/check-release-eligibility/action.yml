@@ -1,4 +1,4 @@
-name: Select the latest stable GitHub Release
+name: Check GitHub Release eligibility for deployment
 description: Optional caller policy for updating a stable release site; not required by deployment adapters.
 inputs:
   latest-only:
@@ -25,4 +25,4 @@ runs:
         RELEASE_TAG: ${{ inputs.release-tag }}
         EXPECTED_SHA: ${{ inputs.expected-sha }}
         LATEST_ONLY: ${{ inputs.latest-only }}
-      run: node "$XOVA_ACTION_PATH/../../lib/cli.mjs" latest-release
+      run: node "$XOVA_ACTION_PATH/../../lib/cli.mjs" check-release-eligibility

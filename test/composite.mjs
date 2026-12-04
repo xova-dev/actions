@@ -38,7 +38,14 @@ export function composite(name, cwd, supplied = {}, env = {}, external = () => (
       continue
     }
     let fields
-    if (item.uses) {
+    if (item.uses?.startsWith('$/actions/')) {
+      const nestedInputs = Object.fromEntries(Object.entries(item.with || {}).map(([key, value]) => [key, interpolate(value)]))
+      const nested = composite(item.uses.slice('$/actions/'.length), cwd, nestedInputs, { ...env, ...environment }, external)
+      logs += nested.logs
+      if (nested.status !== 0) return { status: nested.status, logs, outputs: {} }
+      Object.assign(environment, nested.environment)
+      fields = nested.outputs
+    } else if (item.uses) {
       fields = external(item.uses, Object.fromEntries(Object.entries(item.with || {}).map(([key, value]) => [key, interpolate(value)])))
       if (item.uses.startsWith('actions/upload-artifact@')) fields = { 'artifact-id': '123', ...fields }
     } else {

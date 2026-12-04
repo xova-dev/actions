@@ -3,11 +3,11 @@
   "setup": {
     "install-command": ":"
   },
-  "docs": {
+  "artifact": {
     "provider": "github-pages",
     "check-command": "node --check build.mjs",
     "build-command": "node build.mjs",
-    "site-directory": "_site",
+    "output-directory": "_site",
     "environment-name": "documentation-live",
     "deployment-policy": "always"
   }

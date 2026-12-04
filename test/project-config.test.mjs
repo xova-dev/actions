@@ -21,16 +21,16 @@ test('missing settings receive the complete defaults while empty strings and nul
     setup: { toolchain: 'node', 'node-version': '24', 'install-command': 'npm ci', 'working-directory': '.', cache: { npm: '', pnpm: '', uv: '' } },
     code: null,
     npm: { 'package-manager': 'npm', 'verify-command': 'npm run build', 'package-verify-command': '', 'tag-prefix': 'v', 'npm-tag': 'auto', 'environment-name': 'npm-publish' },
-    docs: { provider: 'none', 'check-command': '', 'build-command': '', 'site-directory': '', 'working-directory': '.', 'install-command': 'npm ci', cache: { npm: '', pnpm: '', uv: '' }, 'environment-name': '', 'concurrency-group': '', 'site-id': 'documentation', 'wrangler-config': 'wrangler.jsonc', 'deployment-policy': 'latest-stable' },
+    artifact: { provider: 'none', 'check-command': '', 'build-command': '', 'output-directory': '', 'working-directory': '.', 'install-command': 'npm ci', cache: { npm: '', pnpm: '', uv: '' }, 'environment-name': '', 'concurrency-group': '', kind: 'static', component: 'app', 'wrangler-config': 'wrangler.jsonc', 'deployment-policy': 'latest-stable' },
   })
   const raw = { schemaVersion: 1, setup: { 'working-directory': 'packages/widget', 'install-command': 'pnpm install --frozen-lockfile' }, npm: { 'verify-command': 'pnpm build', 'tag-prefix': '' } }
   const parsed = parseProjectConfig(clone(raw), 'release')
   assert.equal(parsed.npm['tag-prefix'], '')
-  assert.equal(parsed.docs['working-directory'], raw.setup['working-directory'])
-  assert.equal(parsed.docs['install-command'], raw.setup['install-command'])
+  assert.equal(parsed.artifact['working-directory'], raw.setup['working-directory'])
+  assert.equal(parsed.artifact['install-command'], raw.setup['install-command'])
   for (const field of ['working-directory', 'install-command']) {
-    assert.throws(() => parseProjectConfig({ ...raw, docs: { [field]: '' } }, 'release'), /Invalid project configuration/)
-    assert.throws(() => parseProjectConfig({ ...raw, docs: { [field]: null } }, 'release'), /Invalid project configuration/)
+    assert.throws(() => parseProjectConfig({ ...raw, artifact: { [field]: '' } }, 'release'), /Invalid project configuration/)
+    assert.throws(() => parseProjectConfig({ ...raw, artifact: { [field]: null } }, 'release'), /Invalid project configuration/)
   }
   const input = { schemaVersion: 1, code: { 'check-command': 'npm test' } }
   const first = parseProjectConfig(clone(input), 'code')
@@ -43,12 +43,12 @@ test('missing settings receive the complete defaults while empty strings and nul
 
 test('each task requires only the commands and delivery settings it consumes', () => {
   for (const [input, accepted] of [
-    [{ schemaVersion: 1, code: { 'check-command': 'npm test' }, npm: {}, docs: { provider: 'github-pages' } }, ['code', 'deploy']],
-    [{ schemaVersion: 1, code: {}, npm: {}, docs: sampleConfig().docs }, ['docs', 'deploy']],
-    [{ schemaVersion: 1, code: { 'check-command': 'npm test' }, docs: { provider: 'cloudflare-workers', 'site-directory': 'site' } }, ['code', 'deploy']],
+    [{ schemaVersion: 1, code: { 'check-command': 'npm test' }, npm: {}, artifact: { provider: 'github-pages' } }, ['code', 'deploy']],
+    [{ schemaVersion: 1, code: {}, npm: {}, artifact: sampleConfig().artifact }, ['artifact', 'deploy']],
+    [{ schemaVersion: 1, code: { 'check-command': 'npm test' }, artifact: { provider: 'cloudflare-workers', 'output-directory': 'site' } }, ['code', 'deploy']],
     [{ schemaVersion: 1, code: {}, npm: { 'verify-command': 'npm run build' } }, ['release']],
-    [{ schemaVersion: 1, code: {}, npm: {}, docs: { ...sampleConfig().docs, provider: 'none' } }, ['docs']],
-    [{ schemaVersion: 1, code: {}, npm: { 'verify-command': 'npm run build' }, docs: sampleConfig().docs }, ['docs', 'release', 'deploy']],
+    [{ schemaVersion: 1, code: {}, npm: {}, artifact: { ...sampleConfig().artifact, provider: 'none' } }, ['artifact']],
+    [{ schemaVersion: 1, code: {}, npm: { 'verify-command': 'npm run build' }, artifact: sampleConfig().artifact }, ['artifact', 'release', 'deploy']],
   ]) {
     for (const task of tasks) {
       if (accepted.includes(task)) assert.doesNotThrow(() => parseProjectConfig(clone(input), task), task)
@@ -56,11 +56,11 @@ test('each task requires only the commands and delivery settings it consumes', (
     }
   }
   for (const [section, key, accepted] of [
-    ['code', 'check-command', ['docs', 'release', 'deploy']],
-    ['npm', 'verify-command', ['code', 'docs', 'deploy']],
-    ['docs', 'check-command', ['code', 'deploy']],
-    ['docs', 'build-command', ['code', 'deploy']],
-    ['docs', 'site-directory', ['code', 'deploy']],
+    ['code', 'check-command', ['artifact', 'release', 'deploy']],
+    ['npm', 'verify-command', ['code', 'artifact', 'deploy']],
+    ['artifact', 'check-command', ['code', 'release', 'deploy']],
+    ['artifact', 'build-command', ['code', 'release', 'deploy']],
+    ['artifact', 'output-directory', ['code', 'release', 'deploy']],
   ]) {
     const input = sampleConfig()
     delete input[section][key]
@@ -85,14 +85,14 @@ test('dependency caches are explicit, strict and inherited or replaced for docum
   input.setup.cache = { npm: 'pnpm-lock.yaml', pnpm: 'pnpm-lock.yaml', uv: 'tests/skills/uv.lock' }
   for (const task of tasks) {
     const parsed = parseProjectConfig(clone(input), task)
-    assert.deepEqual(parsed.docs.cache, input.setup.cache)
-    parsed.docs.cache.uv = ''
+    assert.deepEqual(parsed.artifact.cache, input.setup.cache)
+    parsed.artifact.cache.uv = ''
     assert.equal(parsed.setup.cache.uv, 'tests/skills/uv.lock')
-    assert.deepEqual(parseProjectConfig({ ...clone(input), docs: { ...input.docs, cache: { pnpm: 'pnpm-lock.yaml' } } }, task).docs.cache,
+    assert.deepEqual(parseProjectConfig({ ...clone(input), artifact: { ...input.artifact, cache: { pnpm: 'pnpm-lock.yaml' } } }, task).artifact.cache,
       { npm: '', pnpm: 'pnpm-lock.yaml', uv: '' })
-    assert.deepEqual(parseProjectConfig({ ...clone(input), docs: { ...input.docs, cache: {} } }, task).docs.cache,
+    assert.deepEqual(parseProjectConfig({ ...clone(input), artifact: { ...input.artifact, cache: {} } }, task).artifact.cache,
       { npm: '', pnpm: '', uv: '' })
-    for (const section of ['setup', 'docs']) {
+    for (const section of ['setup', 'artifact']) {
       for (const cache of [null, [], ['pnpm-lock.yaml'], 'pnpm', { unknown: 'lock' }, { npm: false }, { pnpm: ' ' }, { uv: 'a\nb' }]) {
         const invalid = clone(input)
         invalid[section].cache = cache
@@ -107,7 +107,7 @@ test('diagnostics report the setting path without exposing rejected values', () 
   for (const input of [
     { schemaVersion: 1, setup: { toolchain: secret } },
     { schemaVersion: 1, code: { 'check-command': secret + '\ninvalid' } },
-    { schemaVersion: 1, docs: { provider: secret } },
+    { schemaVersion: 1, artifact: { provider: secret } },
   ]) {
     assert.throws(() => parseProjectConfig(input, 'code'), error => {
       assert.match(error.message, /Invalid project configuration at \//)
@@ -119,12 +119,12 @@ test('diagnostics report the setting path without exposing rejected values', () 
 
 test('the actual npm/docs and Matrix example configurations remain usable in their intended paths', () => {
   const docs = JSON.parse(readFileSync(join(root, 'examples/project/xova.json'), 'utf8'))
-  for (const task of ['code', 'docs']) assert.doesNotThrow(() => parseProjectConfig(clone(docs), task))
+  for (const task of ['code', 'artifact']) assert.doesNotThrow(() => parseProjectConfig(clone(docs), task))
   const matrix = JSON.parse(readFileSync(join(root, 'examples/matrix/xova.json'), 'utf8'))
-  for (const task of ['code', 'docs', 'release', 'deploy']) {
+  for (const task of ['code', 'artifact', 'release', 'deploy']) {
     const result = parseProjectConfig(clone(matrix), task)
     assert.equal(result.setup.toolchain, 'mise')
     assert.equal(result.npm['package-manager'], 'pnpm')
-    assert.equal(result.docs['concurrency-group'], 'github-pages')
+    assert.equal(result.artifact['concurrency-group'], 'github-pages')
   }
 })

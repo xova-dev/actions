@@ -2,7 +2,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-Composable GitHub Actions for public npm publication and documentation delivery,
+Composable GitHub Actions for public npm publication, static sites and prebuilt Cloudflare Workers,
 plus release-it presets and a short release Skill. Projects own their tools,
 checks, release contents, environments and deployment policy. Organization defaults
 and workflow templates stay in `xova-dev/.github`.
@@ -12,9 +12,9 @@ Use PENDING_ACTIONS_SHA for local consumer drafts that need uncommitted interfac
 then pin the delivered toolkit's full SHA after its remote CI passes. Code/docs CI
 does not establish npm OIDC, publication or deployment acceptance.
 
-Start with [project workflows](docs/project-workflows.md): one declarative configuration for ordinary CI, manual documentation preview, independent site deployment and tag releases. Product matrices and event policy remain in consumers; setup and common checks stay here. Custom jobs compose [operation actions](docs/architecture.md#public-actions) directly.
+Start with [project workflows](docs/project-workflows.md): one declarative configuration for ordinary CI, manual documentation preview, independent component deployment and tag releases. Product matrices and event policy remain in consumers; setup and common checks stay here. Custom jobs compose [operation actions](docs/architecture.md#public-actions) directly.
 
-Ordinary CI runs `code` and `docs` in parallel. Checks detect [npm or pnpm dependency caches](docs/project-workflows.md#dependency-caches) from the lockfile in each install directory. Successful npm jobs save a [publication result](docs/publication-results.md).
+Ordinary CI runs `code` and `artifact` in parallel. Checks detect [npm or pnpm dependency caches](docs/project-workflows.md#dependency-caches) from the lockfile in each install directory. Successful npm jobs save a [publication result](docs/publication-results.md).
 
 ## Choose an entry
 

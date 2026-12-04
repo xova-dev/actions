@@ -7,11 +7,11 @@
   "code": {
     "check-command": "node --test examples/npm-package/check.test.mjs"
   },
-  "docs": {
+  "artifact": {
     "working-directory": "examples/docs-only",
     "install-command": ":",
     "check-command": "node --check build.mjs",
     "build-command": "node build.mjs",
-    "site-directory": "_site"
+    "output-directory": "_site"
   }
 }

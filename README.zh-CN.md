@@ -2,13 +2,13 @@
 
 [English](README.md) | 简体中文
 
-用于公开 npm 包发布与文档交付的可组合 GitHub Actions，附带 release-it 预设和简短的发布 Skill。项目拥有工具链、检查、发布材料、环境和部署策略；组织默认配置与模板仍归 `xova-dev/.github`。
+用于公开 npm 包、静态站点及预构建 Cloudflare Worker 交付的可组合 GitHub Actions，附带 release-it 预设和简短的发布 Skill。项目拥有工具链、检查、发布材料、环境和部署策略；组织默认配置与模板仍归 `xova-dev/.github`。
 
 当前尚未发布稳定接口，所有 `@v1` 都是占位引用。需要未提交接口的本地消费草稿使用 PENDING_ACTIONS_SHA；工具库交付且远端 CI 通过后，再固定到对应完整 SHA。代码和文档 CI 不代表 npm OIDC、发布或部署已经验收。
 
-优先使用[项目工作流](docs/project-workflows.zh-CN.md)：一份声明式配置覆盖普通 CI、手动文档预览、纯文档部署和 tag 发布。产品矩阵和事件策略留在消费方，setup 和通用校验留在本仓库；自定义任务直接组合[操作 actions](docs/architecture.zh-CN.md#公共-actions)。
+优先使用[项目工作流](docs/project-workflows.zh-CN.md)：一份声明式配置覆盖普通 CI、手动文档预览、独立组件部署和 tag 发布。产品矩阵和事件策略留在消费方，setup 和通用校验留在本仓库；自定义任务直接组合[操作 actions](docs/architecture.zh-CN.md#公共-actions)。
 
-普通 CI 并行运行 `code` 和 `docs`。检查任务根据各自安装目录中的锁文件自动选择 [npm 或 pnpm 依赖缓存](docs/project-workflows.zh-CN.md#依赖缓存)。npm 发布成功后保存[发布结果](docs/publication-results.zh-CN.md)。
+普通 CI 并行运行 `code` 和 `artifact`。检查任务根据各自安装目录中的锁文件自动选择 [npm 或 pnpm 依赖缓存](docs/project-workflows.zh-CN.md#依赖缓存)。npm 发布成功后保存[发布结果](docs/publication-results.zh-CN.md)。
 
 ## 选择入口
 

@@ -11,7 +11,7 @@ function lintFixture(t) {
   const workflow = 'on: push\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n'
   project.write('.github/workflows/check.yml', workflow)
   project.write('examples/sample/check.yml', workflow)
-  const action = readFileSync(join(root, 'actions/latest-release/action.yml'), 'utf8')
+  const action = readFileSync(join(root, 'actions/check-release-eligibility/action.yml'), 'utf8')
   project.write('actions/fixture/action.yml', action)
   const lint = () => spawnSync(process.execPath, [join(root, 'scripts/lint.mjs')], {
     cwd: project.cwd, encoding: 'utf8', timeout: 30000,

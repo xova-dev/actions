@@ -1,11 +1,11 @@
 // Public configuration cases; task requirements evolve independently of migration evidence.
-export const tasks = ['code', 'docs', 'release', 'deploy']
+export const tasks = ['code', 'artifact', 'release', 'deploy']
 export const sampleConfig = () => ({
   schemaVersion: 1,
   setup: {},
   code: { 'check-command': 'npm test' },
   npm: { 'verify-command': 'npm run build' },
-  docs: { provider: 'github-pages', 'check-command': 'npm test', 'build-command': 'npm run docs:build', 'site-directory': 'site' },
+  artifact: { provider: 'github-pages', 'check-command': 'npm test', 'build-command': 'npm run docs:build', 'output-directory': 'site' },
 })
 const clone = value => JSON.parse(JSON.stringify(value))
 const text = value => typeof value === 'string' && /^[^\r\n\0]*$/.test(value)
@@ -19,25 +19,25 @@ export function projectCases() {
   add('complete configuration with defaults', sampleConfig())
   add('minimal configuration', { schemaVersion: 1 }, () => false)
   add('npm only', { schemaVersion: 1, npm: { 'verify-command': 'npm run build' } }, task => task === 'release')
-  add('docs only', { schemaVersion: 1, docs: sampleConfig().docs }, task => ['docs', 'deploy'].includes(task))
+  add('docs only', { schemaVersion: 1, artifact: sampleConfig().artifact }, task => ['artifact', 'deploy'].includes(task))
   for (const input of [null, false, 0, '', [], {}, 'not an object']) add('invalid root ' + JSON.stringify(input), input, () => false)
   const defaults = sampleConfig()
   defaults.setup = { 'working-directory': 'packages/widget', 'install-command': 'pnpm install --frozen-lockfile' }
   add('documentation inherits setup', defaults)
-  for (const section of ['setup', 'code', 'npm', 'docs']) {
+  for (const section of ['setup', 'code', 'npm', 'artifact']) {
     const omitted = sampleConfig()
     delete omitted[section]
     add('omitted ' + section, omitted, task => section === 'setup' || (section === 'code' && task !== 'code')
-      || (section === 'npm' && task !== 'release') || (section === 'docs' && ['code', 'release'].includes(task)))
+      || (section === 'npm' && task !== 'release') || (section === 'artifact' && ['code', 'release'].includes(task)))
     for (const value of [null, [], [1], {}, true, 0, '']) {
       const input = sampleConfig()
       input[section] = value
       add(section + ' object boundary ' + JSON.stringify(value), input, task => value !== null && !Array.isArray(value) && typeof value === 'object'
         && (section === 'setup' || (section === 'code' && task !== 'code')
-          || (section === 'npm' && task !== 'release') || (section === 'docs' && ['code', 'release'].includes(task))))
+          || (section === 'npm' && task !== 'release') || (section === 'artifact' && ['code', 'release'].includes(task))))
     }
   }
-  for (const section of ['', 'setup', 'code', 'npm', 'docs']) {
+  for (const section of ['', 'setup', 'code', 'npm', 'artifact']) {
     for (const key of ['unexpected', '__proto__', 'constructor', 'prototype', 'toString']) {
       const input = sampleConfig()
       Object.defineProperty(section ? input[section] : input, key, { value: 'unexpected', enumerable: true })
@@ -51,10 +51,11 @@ export function projectCases() {
     ['code.docs-only-paths', 'patterns'], ['npm.package-manager', ['npm', 'pnpm']],
     ...['verify-command', 'npm-tag', 'environment-name'].map(key => ['npm.' + key, 'command']),
     ...['tag-prefix', 'package-verify-command'].map(key => ['npm.' + key, 'text']),
-    ['docs.provider', ['none', 'github-pages', 'cloudflare-workers', 'cloudflare-pages']], ['docs.deployment-policy', ['always', 'latest-stable']],
-    ...['check-command', 'build-command', 'site-directory'].map(key => ['docs.' + key, 'docs-required']),
-    ...['working-directory', 'install-command', 'site-id', 'wrangler-config', 'pages-project-name'].map(key => ['docs.' + key, 'command']),
-    ...['environment-name', 'concurrency-group'].map(key => ['docs.' + key, 'text']),
+    ['artifact.kind', ['static', 'bundle']],
+    ['artifact.provider', ['none', 'github-pages', 'cloudflare-workers', 'cloudflare-pages']], ['artifact.deployment-policy', ['always', 'latest-stable']],
+    ...['check-command', 'build-command', 'output-directory'].map(key => ['artifact.' + key, 'docs-required']),
+    ...['working-directory', 'install-command', 'component', 'wrangler-config', 'worker-name', 'pages-project-name'].map(key => ['artifact.' + key, 'command']),
+    ...['environment-name', 'concurrency-group'].map(key => ['artifact.' + key, 'text']),
   ]
   const values = [null, false, 0, 1, [], {}, '', ' ', '\t', '\n', 'value', '中文', 'first\nsecond', 'tail\n', 'tail\r', 'tail\r\n', '\u0000', '\\', ['docs/**'], [''], [null], ['\n'], ['tail\n']]
   for (const [path, rule] of fields) {
@@ -62,32 +63,41 @@ export function projectCases() {
       const input = sampleConfig()
       const [section, key] = path.split('.')
       ;(key ? input[section] : input)[key || section] = value
-      if (path === 'docs.provider' && value === 'cloudflare-pages')
-        input.docs['pages-project-name'] = 'handbook'
+      if (path === 'artifact.kind' && value === 'bundle') {
+        input.artifact.provider = 'cloudflare-workers'
+        input.artifact['worker-name'] = 'fixture'
+      }
+      if (path === 'artifact.provider' && value === 'cloudflare-pages')
+        input.artifact['pages-project-name'] = 'handbook'
       add(path + ' = ' + JSON.stringify(value), input, task => {
-        if (Array.isArray(rule)) return rule.includes(value) && !(path === 'docs.provider' && value === 'none' && task === 'deploy')
+        if (Array.isArray(rule)) return rule.includes(value) && !(path === 'artifact.provider' && value === 'none' && task === 'deploy')
         if (rule === 'version') return value === 1
         if (rule === 'metadata') return typeof value === 'string'
         if (rule === 'patterns') return Array.isArray(value) && value.every(command)
         if (rule === 'command') return command(value)
-        if (rule === 'docs-required') return text(value) && (['code', 'deploy'].includes(task) || Boolean(value.trim()))
+        if (rule === 'docs-required') return text(value) && (['code', 'release', 'deploy'].includes(task) || Boolean(value.trim()))
         return text(value)
       })
     }
   }
   for (const provider of ['github-pages', 'cloudflare-workers']) {
     const input = sampleConfig()
-    input.docs.provider = provider
-    input.docs['site-directory'] = ''
-    add('empty build path / ' + provider, input, task => task === 'code' || task === 'deploy')
+    input.artifact.provider = provider
+    input.artifact['output-directory'] = ''
+    add('empty build path / ' + provider, input, task => task !== 'artifact')
   }
   for (const provider of ['pages', 'cloudflare']) {
     const input = sampleConfig()
-    input.docs.provider = provider
+    input.artifact.provider = provider
     add('old provider / ' + provider, input, () => false)
   }
   const pages = sampleConfig()
-  pages.docs.provider = 'cloudflare-pages'
+  pages.artifact.provider = 'cloudflare-pages'
   add('missing pages-project-name', pages, task => task !== 'deploy')
+  for (const provider of ['github-pages', 'cloudflare-pages', 'cloudflare-workers']) {
+    const input = sampleConfig()
+    Object.assign(input.artifact, { provider, kind: 'bundle', 'pages-project-name': 'fixture' })
+    add('bundle with unsupported provider or missing Worker name / ' + provider, input, task => task !== 'deploy')
+  }
   return cases
 }

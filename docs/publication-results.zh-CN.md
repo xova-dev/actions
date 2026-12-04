@@ -8,7 +8,7 @@
 
 JSON 使用 schemaVersion=1、status=published，记录 repository、packageName、version（npm registry 版本）、sourceVersion（包含构建元数据）、npmTag、releaseTag、sourceSha、tarballSha256、runId、runAttempt 和 runUrl。本地 fixture 缺少运行信息时，对应字段为 null。摘要使用发布前已复核的原始 tarball SHA-256，报告过程不重新打包或修改 tarball。
 
-公开 npm-publish action，以及 release.yml 都输出 source-sha、version、tarball-sha256 和 publication-artifact。最后一项是产物名称，不是本地路径。安全名称包含限长包名标签和包名/版本指纹，避免 scoped package 与不同包身份相互冲突。产物仅包含 publication-result.json，不上传 tarball、npm 配置、token 或进程环境，保留期沿用仓库默认值。
+公开 npm-publish action，以及 release.yml 都输出 source-sha、version、tarball-sha256 和 publication-artifact-name。最后一项是产物名称，不是本地路径。安全名称包含限长包名标签和包名/版本指纹，避免 scoped package 与不同包身份相互冲突。产物仅包含 publication-result.json，不上传 tarball、npm 配置、token 或进程环境，保留期沿用仓库默认值。
 
 ## 核实发布
 
