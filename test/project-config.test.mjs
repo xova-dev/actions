@@ -43,9 +43,9 @@ test('missing settings receive the complete defaults while empty strings and nul
 
 test('each task requires only the commands and delivery settings it consumes', () => {
   for (const [input, accepted] of [
-    [{ schemaVersion: 1, code: { 'check-command': 'npm test' }, npm: {}, docs: { provider: 'pages' } }, ['code', 'deploy']],
+    [{ schemaVersion: 1, code: { 'check-command': 'npm test' }, npm: {}, docs: { provider: 'github-pages' } }, ['code', 'deploy']],
     [{ schemaVersion: 1, code: {}, npm: {}, docs: sampleConfig().docs }, ['docs', 'deploy']],
-    [{ schemaVersion: 1, code: { 'check-command': 'npm test' }, docs: { provider: 'cloudflare', 'site-directory': 'site' } }, ['code', 'deploy']],
+    [{ schemaVersion: 1, code: { 'check-command': 'npm test' }, docs: { provider: 'cloudflare-workers', 'site-directory': 'site' } }, ['code', 'deploy']],
     [{ schemaVersion: 1, code: {}, npm: { 'verify-command': 'npm run build' } }, ['release']],
     [{ schemaVersion: 1, code: {}, npm: {}, docs: { ...sampleConfig().docs, provider: 'none' } }, ['docs']],
     [{ schemaVersion: 1, code: {}, npm: { 'verify-command': 'npm run build' }, docs: sampleConfig().docs }, ['docs', 'release', 'deploy']],

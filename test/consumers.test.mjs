@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { test } from 'node:test'
 import { parse } from 'yaml'
@@ -192,4 +193,60 @@ test('two static Workers deploy their own verified sites with isolated Wrangler 
   }
   assert.equal(groups.size, 2)
   assert.equal(downloads.size, 2, 'Repeated actions shared an artifact download directory')
+})
+
+test('Cloudflare Pages uploads the verified static example with its source SHA', t => {
+  const project = fixture(t)
+  const runnerTemp = mkdtempSync(join(tmpdir(), 'xova-pages-runner-'))
+  t.after(() => rmSync(runnerTemp, { recursive: true, force: true }))
+  cpSync(join(root, 'examples/docs-only/build.mjs'), join(project.cwd, 'build.mjs'))
+  const config = example('docs-only', '.github/xova-cloudflare-pages.json')
+  project.write('.github/xova.json', config)
+  const sha = project.commit('docs: prepare Pages site')
+  const selected = composite('project-config', project.cwd, { task: 'deploy', 'expected-sha': sha })
+  assert.equal(selected.status, 0, selected.logs)
+  const { docs } = JSON.parse(selected.outputs.config)
+  let artifact
+  const build = () => {
+    const result = composite('docs-build', project.cwd, { ...docs, 'expected-sha': sha }, {}, (_, inputs) => { artifact = inputs.path; return {} })
+    assert.equal(result.status, 0, result.logs)
+    return result.outputs['artifact-id']
+  }
+  project.write('bin/npx', `#!${process.execPath}
+require('node:fs').writeFileSync(process.env.RECORD, JSON.stringify({ cwd: process.cwd(), args: process.argv.slice(2) }))
+`)
+  chmodSync(join(project.cwd, 'bin/npx'), 0o755)
+  const record = join(project.cwd, 'upload.json')
+  const inputs = { ...docs, 'expected-sha': sha, 'artifact-id': build(), 'api-token': 'fixture', 'account-id': 'fixture' }
+  const deploy = (overrides = {}) => composite('docs-cloudflare-pages', project.cwd, { ...inputs, ...overrides }, {
+    RUNNER_TEMP: runnerTemp,
+    PATH: join(project.cwd, 'bin') + ':' + process.env.PATH, RECORD: record,
+  }, (uses, download) => {
+    assert.match(uses, /^actions\/download-artifact@/)
+    assert.equal(download['artifact-ids'], inputs['artifact-id'])
+    return { 'download-path': artifact }
+  })
+  const result = deploy()
+  assert.equal(result.status, 0, result.logs)
+  const upload = JSON.parse(readFileSync(record))
+  assert.deepEqual(upload.args, ['--yes', 'wrangler@4.170.0', 'pages', 'deploy', join(artifact, 'site'),
+    '--project-name=' + docs['pages-project-name'], '--commit-hash=' + sha])
+  const gitProbe = runStep('git rev-parse --is-inside-work-tree', upload.cwd)
+  assert.equal(gitProbe.status, 128, `Wrangler must run outside Git: ${upload.cwd}\n${output(gitProbe)}`)
+  for (const file of ['index.html', '.well-known/security.txt'])
+    assert.deepEqual(readFileSync(join(upload.args[4], file)), readFileSync(join(project.cwd, docs['site-directory'], file)))
+  rmSync(record)
+  for (const overrides of [{ 'expected-sha': 'a'.repeat(40) }, { 'site-id': 'other-site' }])
+    assert.notEqual(deploy(overrides).status, 0)
+  writeFileSync(join(artifact, 'site/index.html'), 'changed')
+  assert.notEqual(deploy().status, 0)
+  for (const entry of ['_worker.js', '_worker.js/index.js']) {
+    project.write(join(docs['site-directory'], entry), 'export default {}')
+    inputs['artifact-id'] = build()
+    const rejected = deploy()
+    assert.notEqual(rejected.status, 0)
+    assert.match(rejected.logs, /root _worker\.js file or directory/)
+    rmSync(join(project.cwd, docs['site-directory'], '_worker.js'), { recursive: true })
+  }
+  assert.equal(existsSync(record), false)
 })

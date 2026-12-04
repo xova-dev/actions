@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "docs": {
-    "provider": "cloudflare",
+    "provider": "cloudflare-workers",
     "check-command": "npm run docs:check --workspace=handbook",
     "build-command": "npm run docs:build --workspace=handbook",
     "site-directory": "sites/handbook/dist",

@@ -68,7 +68,7 @@ test('the shared check job stops invalid configuration, installation/check failu
 test('code and docs checks accept incomplete commands belonging only to other tasks', t => {
   const code = configured(t, config => {
     config.npm = {}
-    config.docs = { provider: 'pages' }
+    config.docs = { provider: 'github-pages' }
   })
   const checked = check(code, { kind: 'code' })
   assert.equal(checked.status, 0, checked.logs)

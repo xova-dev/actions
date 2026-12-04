@@ -34,7 +34,7 @@ export const projectSchema = v.strictObject({
     'environment-name': v.optional(command, 'npm-publish'),
   })),
   docs: v.optional(v.strictObject({
-    provider: v.optional(v.picklist(['none', 'pages', 'cloudflare']), 'none'),
+    provider: v.optional(v.picklist(['none', 'github-pages', 'cloudflare-workers', 'cloudflare-pages']), 'none'),
     'check-command': v.optional(text, ''),
     'build-command': v.optional(text, ''),
     'site-directory': v.optional(text, ''),
@@ -45,6 +45,7 @@ export const projectSchema = v.strictObject({
     'concurrency-group': v.optional(text, ''),
     'site-id': v.optional(command, 'documentation'),
     'wrangler-config': v.optional(command, 'wrangler.jsonc'),
+    'pages-project-name': v.optional(command),
     'deployment-policy': v.optional(v.picklist(['always', 'latest-stable']), 'latest-stable'),
   }), {}),
 })
@@ -79,5 +80,7 @@ export function parseProjectConfig(input, task) {
   if (task === 'release') required(npm, ['verify-command'], 'npm')
   if (task === 'deploy' && docs.provider === 'none')
     throw new Error('Documentation delivery requires a deployment provider.')
+  if (task === 'deploy' && docs.provider === 'cloudflare-pages')
+    required(docs, ['pages-project-name'], 'docs')
   return { schemaVersion: 1, setup, code: code || null, npm: npm || null, docs }
 }

@@ -22,7 +22,7 @@
 
 1. 消费方锁定 release-it 21.1.3，使用 Node ^22.22.2、^24.15.0 或 >=26.0.0，以及 npm 11.5.1+，参考环境为 Node 24。提供 Bash/tar，catalog/workspace 展开显式选择 pnpm。打包/发布关闭生命周期脚本，测试消费 TARBALL，见[候选契约](architecture.zh-CN.md#公共-actions)。
 2. npm Trusted Publishing 配置实际消费方 owner/repository、调用工作流文件名（如 publish.yml）和 npm.environment-name（默认 npm-publish，样例 public-npm/widget-npm）。npm 认证调用方，不是工具库文件名。允许直接 publish，不使用 stage publish 或长期 token。公开 provenance 要求 package.json 公共 repository 元数据匹配，包含大小写；本地 origin 不足以替代。见 [Trusted Publishing](https://docs.npmjs.com/trusted-publishers/) 和 [provenance](https://docs.npmjs.com/generating-provenance-statements/)。
-3. 单独配置 Pages 设置和生产环境。Cloudflare 使用受 Git 跟踪的静态 Wrangler 配置，以及显式 CLOUDFLARE_API_TOKEN/CLOUDFLARE_ACCOUNT_ID。共享工作流从配置读取环境/锁，直接 composite 任务自行设置门禁；检查不接触生产凭证。
+3. 为所选部署目标配置生产环境。两个 Cloudflare 目标都使用 CLOUDFLARE_API_TOKEN 和 CLOUDFLARE_ACCOUNT_ID。Workers 需要受 Git 跟踪的静态 Wrangler 配置，Pages Direct Upload 需要已有 Pages 项目名。共享工作流从配置读取环境/锁，直接 composite 任务自行设置门禁；检查不接触生产凭证。
 4. 首次使用后分别验收托管运行、registry 版本/dist-tag 和站点。本地测试不证明 OIDC 或平台验收。
 
 ## 独立样例

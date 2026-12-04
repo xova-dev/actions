@@ -11,7 +11,7 @@
 | 发布前复用 CI | `ci-lookup.yml` | 只读查询原生 SHA 的完整 CI，输出为空时由消费方运行产品检查。 |
 | 包发布 | `release.yml`，config-file | 校验 tag/SHA/changelog、构建文档、发布 npm、创建 GitHub Release；独立部署任务可使用 `docs-source-sha`。 |
 | 独立文档发布 | `docs-deploy.yml`，config-file | 验证并部署同次运行中已检查的站点，没有 npm 路径。 |
-| 手动 Cloudflare 预览 | `docs-preview.yml`，source-sha | 检查并构建一次，或复用同次运行的指定产物，返回预览部署 URL。 |
+| 手动 Workers 预览 | `docs-preview.yml`，source-sha | 检查并构建一次，或复用同次运行的指定产物，返回预览部署 URL。 |
 
 这些入口保留独立权限边界，PR 检查只需 contents:read。所有标准工作流使用 config-file（默认 .github/xova.json），显式空值或文件缺失均失败。命令、setup 和部署参数以该文件为准，不提供工作流输入覆盖或回退；自定义任务/runner 直接组合底层操作 actions。运行时标签、预期 SHA、产物名称和保留天数继续使用显式输入。
 
@@ -32,7 +32,7 @@
     "package-verify-command": "pnpm test:pack"
   },
   "docs": {
-    "provider": "pages",
+    "provider": "github-pages",
     "check-command": "pnpm docs:typecheck",
     "build-command": "pnpm docs:build",
     "site-directory": "docs/.vitepress/dist",
@@ -64,7 +64,7 @@ Setup 先恢复选定工具链。原生 setup-node 缓存 npm/pnpm 下载存储�
 | code | code.check-command。 |
 | docs | docs.check-command、docs.build-command 和 docs.site-directory，provider=none 时也需要。 |
 | release | npm.verify-command；仅当 docs.provider 不是 none 时要求上述三项文档构建配置。 |
-| deploy | pages/cloudflare 平台。Cloudflare 从 `docs.working-directory` 读取受 Git 跟踪的 `docs.wrangler-config`，默认 `wrangler.jsonc`。 |
+| deploy | 选择 `github-pages`、`cloudflare-workers` 或 `cloudflare-pages`。Workers 从 `docs.working-directory` 读取 `docs.wrangler-config`，默认文件为 `wrangler.jsonc`。Cloudflare Pages 必须提供 `docs.pages-project-name`。 |
 
 未使用的区块可以省略其任务专属命令。任一区块的未知字段、错误类型和显式无效值仍会报错，默认值及文档继承不变。生成的 JSON Schema 描述结构规则；task 来自工作流输入，因此由解析器执行上表的任务规则。
 
@@ -113,17 +113,23 @@ PENDING_ACTIONS_SHA 是显式本地草稿标记。消费方交付前，必须替
 
 各入口均接受 config-file。check 还接受 kind/source-sha/detect-changes；release 接受 release-tag/expected-sha。部署要求 expected-sha，latest-stable 还要求 release-tag。文档产物设置不影响 npm 发布回执。
 
-发布先构建文档。稳定版公告成功后，构建器返回的 SHA 与已发布包来源一致时，通过 `docs-source-sha` 交给部署。需要自动部署时，单独调用 `docs-deploy.yml`，依赖**成功的 release** 且 `docs-source-sha` 非空，将 `docs-artifact-id` 作为 `artifact-id` 传入，并沿用同一配置；不需要部署就省略该任务。不要给 `release.yml` 传平台密钥或 Pages 权限。发布调用方的 `id-token: write` 用于 npm，`contents: write` 只供独立公告任务使用。部署调用方对 Pages **只授予** `contents: read`、`pages: write`、`id-token: write`；Cloudflare 只需 `contents: read` 和平台密钥。
+发布先构建文档。稳定版公告成功后，构建器返回的 SHA 与已发布包来源一致时，通过 `docs-source-sha` 交给部署。需要自动部署时，单独调用 `docs-deploy.yml`，依赖**成功的 release** 且 `docs-source-sha` 非空，将 `docs-artifact-id` 作为 `artifact-id` 传入，并沿用同一配置；不需要部署就省略该任务。不要给 `release.yml` 传平台密钥或 Pages 权限。发布调用方的 `id-token: write` 用于 npm，`contents: write` 只供独立公告任务使用。部署调用方对 GitHub Pages **只授予** `contents: read`、`pages: write`、`id-token: write`；Cloudflare 只需 `contents: read` 和平台密钥。
 
 配置统一维护 setup、命令、平台、环境和策略。多站点分别选择受 Git 跟踪的配置文件，以及独立产物名称和 site-id，见[多站点蓝图](../examples/multi-site/docs.yml)。[接入指南](adoption.zh-CN.md)维护管理员配置，[发布指南](releasing.zh-CN.md)维护操作，[验证指南](verification.zh-CN.md)定义测试边界。
 
-### Cloudflare 静态资产
+升级工具库固定版本时，在同一提交中把 `docs.provider` 的 `pages` 改为 `github-pages`，或把 `cloudflare` 改为 `cloudflare-workers`。
+
+### Cloudflare Pages Direct Upload
+
+选择 `cloudflare-pages`，填写已有 Pages 项目名。从 `main` 独立部署时，由调用工作流限定分支，并设置 `deployment-policy` 为 `always`。`check.yml` 和 `docs-deploy.yml` 使用同一个配置文件。部署任务需要 `contents: read`、`CLOUDFLARE_ACCOUNT_ID` 和具备 Pages 写权限的 `CLOUDFLARE_API_TOKEN`。Wrangler 将已校验的 `site/` 上传到项目的生产环境，并记录来源 SHA。若站点根目录含 `_worker.js` 文件或同名目录，适配器会在上传前报错，因为 Pages 会将其作为服务端入口。[Pages 项目配置示例](../examples/docs-only/.github/xova-cloudflare-pages.json)
+
+### Cloudflare Workers 静态资产
 
 `docs.site-directory` 指定构建输出。部署时校验本次运行产物的仓库、提交和摘要，再在独立目录按配置中的相对 `assets.directory` 还原站点，包含隐藏文件。使用独立 JSONC 配置，资产目录应为其子目录，省略 `main`、`build.command` 和继承配置。toolkit 通过官方 Wrangler Action 运行固定版本的 Wrangler，部署阶段无需安装或构建消费项目。
 
 升级时移除消费方的 `docs-recover.yml` 入口，删除 `docs.deploy-command`。多站点通过 `docs.wrangler-config` 指定各自受 Git 跟踪的配置文件。
 
-### 手动 Cloudflare 预览
+### 手动 Cloudflare Workers 预览
 
 为每个站点设置唯一的 `docs.site-id`。[多站点示例](../examples/multi-site/docs.yml)的两个站点分别使用 `handbook` 和 `api`。在同一次手动运行中复用构建产物时，`check.yml` 的 `artifact-name` 和 `docs-preview.yml` 的 `artifact-name` 都填写 `${{ format('docs-{0}', matrix.site) }}`。这样 `handbook` 预览读取 `docs-handbook`，`api` 预览读取 `docs-api`。预览的名称参数原名为 `checked-artifact`。两个产物选择器均省略时，预览工作流构建一次，通过返回的 ID 下载。
 

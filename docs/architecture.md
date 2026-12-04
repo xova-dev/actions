@@ -42,12 +42,13 @@ Each action.yml owns the authoritative input/output descriptions.
 | [docs-build](../actions/docs-build/action.yml) | Requires expected-sha, check-command, build-command, site-directory; optional working-directory (.), artifact-name (defaults to `documentation-<check_run_id>`), retention-days (7). Returns `source-sha` and the upload’s `artifact-id`. |
 | [docs-pages](../actions/docs-pages/action.yml) | Requires expected-sha and either `artifact-id` or a site-specific `artifact-name`. Validates then deploys, returning page-url. Does not need checkout or npm dependencies. |
 | [docs-cloudflare](../actions/docs-cloudflare/action.yml) | Requires expected-sha, api-token and account-id. Select one artifact by `artifact-id` or `artifact-name`. Optional working-directory and wrangler-config. The caller checks out the exact commit. The adapter validates the artifact and runs the pinned Wrangler Action in a temporary directory. `target` defaults to `production`. `target: preview` requires `preview-worker` and returns `preview-url`. |
+| [docs-cloudflare-pages](../actions/docs-cloudflare-pages/action.yml) | Validates the selected artifact and uploads its static `site/` to the production environment of `pages-project-name`. Wrangler runs outside the checkout and records the verified source SHA on the deployment. |
 | [latest-release](../actions/latest-release/action.yml) | Requires release-tag and expected-sha. `latest-only=false` accepts an already published stable Release; the default additionally requires it to be latest. API errors/source mismatches fail. |
 
 Operation composites install no project tools/dependencies; setup is the explicit installation action. Supply Node 24 and Bash; npm
 publication also needs tar, locked release-it 21.1.3, npm 11.5.1+, a public repository
 and Trusted Publishing. release-it requires Node ^22.22.2, ^24.15.0 or >=26.0.0.
-Latest-release and checked-ci need gh. Pages callers grant contents:read, pages:write and id-token:write;
+Latest-release and checked-ci need gh. GitHub Pages callers grant contents:read, pages:write and id-token:write;
 publication grants id-token:write. The Cloudflare job passes CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID to the adapter for the Wrangler step.
 
 There is no skip-validation switch. Failed checks stop packing/upload/deployment.
@@ -121,10 +122,10 @@ Artifacts from the same run contain site/ and source.json with required fields:
 {"schemaVersion":2,"repository":"owner/repo","sha":"<40 lowercase hex>","siteId":"documentation","siteDigest":"<SHA-256>"}
 ```
 
-`docs-build`, `docs-pages` and `docs-cloudflare` accept `site-id`, defaulting to `documentation`. Multi-site callers assign each site a distinct ID and pass it to both build and deployment.
+`docs-build` and all three documentation deployment adapters accept `site-id`, defaulting to `documentation`. Multi-site callers assign each site a distinct ID and pass it to both build and deployment.
 The digest hashes sorted relative file paths and contents with length prefixes.
 Deployment requires schema version 2, the caller repository, expected-sha, the configured `docs.site-id` and a
-matching content digest. Empty sites, symlinks and nonregular files fail. Build output must be a project subdirectory. Cloudflare restores into a fresh staging directory under the tracked configuration's relative assets path. Default retention is seven days.
+matching content digest. Empty sites, symlinks and nonregular files fail. Build output must be a project subdirectory. The Workers adapter restores into a fresh staging directory under the tracked configuration's relative assets path. Default retention is seven days.
 Each deployment action invocation uses a fresh download directory so repeated
 invocations in one job cannot merge artifacts from different sites.
 

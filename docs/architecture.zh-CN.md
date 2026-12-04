@@ -34,9 +34,10 @@
 | [docs-build](../actions/docs-build/action.yml) | 必填 expected-sha、check-command、build-command、site-directory；可选 working-directory（.）、artifact-name（默认 `documentation-<check_run_id>`）、retention-days（7）；上传产物，返回 `source-sha` 和 `artifact-id`。 |
 | [docs-pages](../actions/docs-pages/action.yml) | 必填 expected-sha；通过 `artifact-id` 或站点专属 `artifact-name` 选择一份产物；验证后部署，返回 page-url，不需要检出或 npm 依赖。 |
 | [docs-cloudflare](../actions/docs-cloudflare/action.yml) | 必填 expected-sha、api-token 和 account-id，通过 `artifact-id` 或 `artifact-name` 选择一份产物，可选 working-directory 和 wrangler-config。调用方检出精确提交，适配器验证产物并在临时目录运行固定版本的 Wrangler Action。`target` 默认为 `production`。选择 `preview` 时要求 `preview-worker`，并返回 `preview-url`。 |
+| [docs-cloudflare-pages](../actions/docs-cloudflare-pages/action.yml) | 校验所选产物，将静态 `site/` 上传到 `pages-project-name` 指定项目的生产环境。Wrangler 在检出目录之外运行，部署记录使用已校验的来源 SHA。 |
 | [latest-release](../actions/latest-release/action.yml) | 必填 release-tag、expected-sha。`latest-only=false` 接受已发布的稳定 Release，默认还要求它是最新稳定版。API 错误或来源不符则失败。 |
 
-操作类 composite 不安装项目工具与依赖；setup 是显式的安装 action。调用方提供 Node 24、Bash；npm 发布还要求 tar、锁定的 release-it 21.1.3、npm 11.5.1+、公开仓库和 Trusted Publishing。release-it 要求 Node ^22.22.2、^24.15.0 或 >=26.0.0。latest-release 和 checked-ci 使用 gh。Pages 调用仅授予 contents:read、pages:write、id-token:write。Cloudflare 任务将 CLOUDFLARE_API_TOKEN、CLOUDFLARE_ACCOUNT_ID 传给适配器，供 Wrangler 部署步骤使用。
+操作类 composite 不安装项目工具与依赖；setup 是显式的安装 action。调用方提供 Node 24、Bash；npm 发布还要求 tar、锁定的 release-it 21.1.3、npm 11.5.1+、公开仓库和 Trusted Publishing。release-it 要求 Node ^22.22.2、^24.15.0 或 >=26.0.0。latest-release 和 checked-ci 使用 gh。GitHub Pages 调用仅授予 contents:read、pages:write、id-token:write。Cloudflare 任务将 CLOUDFLARE_API_TOKEN、CLOUDFLARE_ACCOUNT_ID 传给适配器，供 Wrangler 部署步骤使用。
 
 没有跳过校验的开关。检查失败会阻止打包、上传或部署。验证命令明确完成必要生成与构建；package-manager 选择 npm 或 pnpm，两者打包时均禁用生命周期脚本，npm 发布使用 --ignore-scripts。默认 npm 打包器拒绝 catalog:/workspace: 依赖，pnpm 项目显式选择 pnpm；测试覆盖原生 npm 和 pnpm 12 打包。可选 package-verify-command 通过绝对路径 TARBALL 检查该文件。发布前再次检查源码、暂存区、HEAD 和原始 tarball SHA-256，直接发布同一文件，不重新打包。未提供该可选命令时，包身份和一致性校验不代表产品兼容性。原生 GITHUB_SHA/GITHUB_REF 必须对应标签候选，不改写 provenance 上下文。预发布默认进入 next，不能进入 latest；稳定版本默认进入 latest，允许哪个版本推进渠道仍由调用方决定。
 
@@ -72,8 +73,8 @@ semver/配置运行时 bundle 及可见许可证保留在 Git，下载的 action
 {"schemaVersion":2,"repository":"owner/repo","sha":"<40 lowercase hex>","siteId":"documentation","siteDigest":"<SHA-256>"}
 ```
 
-`docs-build`、`docs-pages` 和 `docs-cloudflare` 都接受 `site-id`，默认值为 `documentation`。多站点调用方为各站点分配不同的 ID，并在构建和部署时传入对应值。
-摘要对排序后的相对文件路径与内容使用长度前缀计算。部署要求格式版本为 2，并核对调用仓库、expected-sha、配置中的 `docs.site-id` 和内容摘要。空站点、符号链接和非常规文件会失败。构建输出必须是项目子目录。Cloudflare 在全新的临时目录按受 Git 跟踪的配置还原相对资产路径。产物默认保留七天。
+`docs-build` 和三个文档部署适配器 都接受 `site-id`，默认值为 `documentation`。多站点调用方为各站点分配不同的 ID，并在构建和部署时传入对应值。
+摘要对排序后的相对文件路径与内容使用长度前缀计算。部署要求格式版本为 2，并核对调用仓库、expected-sha、配置中的 `docs.site-id` 和内容摘要。空站点、符号链接和非常规文件会失败。构建输出必须是项目子目录。Workers 适配器在全新的临时目录按受 Git 跟踪的配置还原相对资产路径。产物默认保留七天。
 每次部署 action 调用都使用新的下载目录，避免同一任务内多次调用时混合不同站点的产物。
 
 构建上传与 Pages 重新打包都显式包含隐藏文件，保留 .well-known/ 等内容。上游 Pages 上传器仍排除 .git 和 .github，部署内容不应放入这两个目录。本地消费测试验证隐藏文件字节和托管上传器选项，不代表真实 Pages 打包或传输已验收。

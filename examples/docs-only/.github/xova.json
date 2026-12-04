@@ -4,7 +4,7 @@
     "install-command": ":"
   },
   "docs": {
-    "provider": "pages",
+    "provider": "github-pages",
     "check-command": "node --check build.mjs",
     "build-command": "node build.mjs",
     "site-directory": "_site",

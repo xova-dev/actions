@@ -82,7 +82,7 @@ jobs:
           artifact-name: ${{ inputs.artifact-name }}
         if: inputs.release-tag == '' || steps.policy.outputs.eligible == 'true'
     needs: validate
-    if: needs.validate.outputs.provider == 'pages'
+    if: needs.validate.outputs.provider == 'github-pages'
   cloudflare:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -106,7 +106,7 @@ jobs:
         with:
           ref: ${{ inputs.expected-sha }}
           persist-credentials: false
-        if: inputs.release-tag == '' || steps.policy.outputs.eligible == 'true'
+        if: needs.validate.outputs.provider == 'cloudflare-workers' && (inputs.release-tag == '' || steps.policy.outputs.eligible == 'true')
       - uses: $/actions/docs-cloudflare
         with:
           site-id: ${{ fromJSON(needs.validate.outputs.config).docs.site-id }}
@@ -117,8 +117,18 @@ jobs:
           wrangler-config: ${{ fromJSON(needs.validate.outputs.config).docs.wrangler-config }}
           api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        if: inputs.release-tag == '' || steps.policy.outputs.eligible == 'true'
+        if: needs.validate.outputs.provider == 'cloudflare-workers' && (inputs.release-tag == '' || steps.policy.outputs.eligible == 'true')
+      - uses: $/actions/docs-cloudflare-pages
+        if: needs.validate.outputs.provider == 'cloudflare-pages' && (inputs.release-tag == '' || steps.policy.outputs.eligible == 'true')
+        with:
+          site-id: ${{ fromJSON(needs.validate.outputs.config).docs.site-id }}
+          expected-sha: ${{ inputs.expected-sha }}
+          artifact-id: ${{ inputs.artifact-id }}
+          artifact-name: ${{ inputs.artifact-name }}
+          pages-project-name: ${{ fromJSON(needs.validate.outputs.config).docs.pages-project-name }}
+          api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     needs: validate
-    if: needs.validate.outputs.provider == 'cloudflare'
+    if: needs.validate.outputs.provider == 'cloudflare-workers' || needs.validate.outputs.provider == 'cloudflare-pages'
     permissions:
       contents: read

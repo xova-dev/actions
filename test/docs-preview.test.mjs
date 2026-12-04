@@ -79,7 +79,7 @@ test('preview deploys verified bytes to the dedicated Worker and reports the imm
     project.write(site + '.json', {
       schemaVersion: 1, setup: { 'install-command': ':' },
       docs: {
-        provider: 'cloudflare', 'site-id': site, 'site-directory': 'dist',
+        provider: 'cloudflare-workers', 'site-id': site, 'site-directory': 'dist',
         'check-command': `test -s ${site}.md`, 'build-command': `mkdir -p dist/zh-CN && cp ${site}.md dist/zh-CN/index.html`,
       },
     })

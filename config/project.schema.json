@@ -151,8 +151,9 @@
         "provider": {
           "enum": [
             "none",
-            "pages",
-            "cloudflare"
+            "github-pages",
+            "cloudflare-workers",
+            "cloudflare-pages"
           ],
           "type": "string",
           "default": "none"
@@ -242,6 +243,10 @@
           "type": "string",
           "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$",
           "default": "wrangler.jsonc"
+        },
+        "pages-project-name": {
+          "type": "string",
+          "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
         },
         "deployment-policy": {
           "enum": [

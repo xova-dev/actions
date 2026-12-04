@@ -5,7 +5,7 @@ export const sampleConfig = () => ({
   setup: {},
   code: { 'check-command': 'npm test' },
   npm: { 'verify-command': 'npm run build' },
-  docs: { provider: 'pages', 'check-command': 'npm test', 'build-command': 'npm run docs:build', 'site-directory': 'site' },
+  docs: { provider: 'github-pages', 'check-command': 'npm test', 'build-command': 'npm run docs:build', 'site-directory': 'site' },
 })
 const clone = value => JSON.parse(JSON.stringify(value))
 const text = value => typeof value === 'string' && /^[^\r\n\0]*$/.test(value)
@@ -51,9 +51,9 @@ export function projectCases() {
     ['code.docs-only-paths', 'patterns'], ['npm.package-manager', ['npm', 'pnpm']],
     ...['verify-command', 'npm-tag', 'environment-name'].map(key => ['npm.' + key, 'command']),
     ...['tag-prefix', 'package-verify-command'].map(key => ['npm.' + key, 'text']),
-    ['docs.provider', ['none', 'pages', 'cloudflare']], ['docs.deployment-policy', ['always', 'latest-stable']],
+    ['docs.provider', ['none', 'github-pages', 'cloudflare-workers', 'cloudflare-pages']], ['docs.deployment-policy', ['always', 'latest-stable']],
     ...['check-command', 'build-command', 'site-directory'].map(key => ['docs.' + key, 'docs-required']),
-    ...['working-directory', 'install-command', 'site-id', 'wrangler-config'].map(key => ['docs.' + key, 'command']),
+    ...['working-directory', 'install-command', 'site-id', 'wrangler-config', 'pages-project-name'].map(key => ['docs.' + key, 'command']),
     ...['environment-name', 'concurrency-group'].map(key => ['docs.' + key, 'text']),
   ]
   const values = [null, false, 0, 1, [], {}, '', ' ', '\t', '\n', 'value', '中文', 'first\nsecond', 'tail\n', 'tail\r', 'tail\r\n', '\u0000', '\\', ['docs/**'], [''], [null], ['\n'], ['tail\n']]
@@ -62,6 +62,8 @@ export function projectCases() {
       const input = sampleConfig()
       const [section, key] = path.split('.')
       ;(key ? input[section] : input)[key || section] = value
+      if (path === 'docs.provider' && value === 'cloudflare-pages')
+        input.docs['pages-project-name'] = 'handbook'
       add(path + ' = ' + JSON.stringify(value), input, task => {
         if (Array.isArray(rule)) return rule.includes(value) && !(path === 'docs.provider' && value === 'none' && task === 'deploy')
         if (rule === 'version') return value === 1
@@ -73,11 +75,19 @@ export function projectCases() {
       })
     }
   }
-  for (const provider of ['pages', 'cloudflare']) {
+  for (const provider of ['github-pages', 'cloudflare-workers']) {
     const input = sampleConfig()
     input.docs.provider = provider
     input.docs['site-directory'] = ''
     add('empty build path / ' + provider, input, task => task === 'code' || task === 'deploy')
   }
+  for (const provider of ['pages', 'cloudflare']) {
+    const input = sampleConfig()
+    input.docs.provider = provider
+    add('old provider / ' + provider, input, () => false)
+  }
+  const pages = sampleConfig()
+  pages.docs.provider = 'cloudflare-pages'
+  add('missing pages-project-name', pages, task => task !== 'deploy')
   return cases
 }

@@ -15,8 +15,8 @@ test('publication waits for successful source and documentation while supporting
   const permitted = Function('needs', 'inputs', 'cancelled', 'return (' + expression + ')')
   const check = (source, documentation, provider, cancelled = false) => permitted({ source: { result: source }, documentation: { result: documentation } }, { provider }, () => cancelled)
   assert.equal(check('success', 'skipped', 'none'), true)
-  assert.equal(check('success', 'success', 'pages'), true)
-  for (const args of [['failure', 'skipped', 'none'], ['cancelled', 'success', 'pages'], ['success', 'failure', 'pages'], ['success', 'skipped', 'pages'], ['success', 'success', 'pages', true]])
+  assert.equal(check('success', 'success', 'github-pages'), true)
+  for (const args of [['failure', 'skipped', 'none'], ['cancelled', 'success', 'github-pages'], ['success', 'failure', 'github-pages'], ['success', 'skipped', 'github-pages'], ['success', 'success', 'github-pages', true]])
     assert.equal(check(...args), false, args.join('/'))
   assert.equal(release.jobs.documentation.with['source-sha'], e('needs.source.outputs.source-sha'))
   assert.equal(release.jobs.publish.steps.find(step => step.uses?.startsWith('actions/checkout@')).with.ref, e('needs.source.outputs.source-sha'))
@@ -44,9 +44,9 @@ test('publication waits for successful source and documentation while supporting
 test('deployment requires a tracked valid provider and a tag for stable policy before selecting a platform', t => {
   const run = workflow('docs-deploy').jobs.validate.steps.find(step => step.name === 'Require a release for stable deployment policy').run
   for (const [provider, policy, tag, accepted] of [
-    ['pages', 'always', '', true], ['cloudflare', 'latest-stable', 'v0.1.0', true],
-    ['pages', 'latest-stable', '', false], ['none', 'always', '', false],
-    ['typo', 'always', '', false], ['pages', 'typo', 'v0.1.0', false],
+    ['github-pages', 'always', '', true], ['cloudflare-workers', 'latest-stable', 'v0.1.0', true],
+    ['github-pages', 'latest-stable', '', false], ['none', 'always', '', false],
+    ['typo', 'always', '', false], ['github-pages', 'typo', 'v0.1.0', false],
   ]) {
     const project = fixture(t)
     project.write('.github/xova.json', { schemaVersion: 1, docs: { provider, 'deployment-policy': policy, 'site-directory': 'site' } })
@@ -57,13 +57,19 @@ test('deployment requires a tracked valid provider and a tag for stable policy b
   }
 })
 
-test('both providers evaluate latest-stable after their shared environment and concurrency gate', () => {
+test('each provider runs only its eligible adapter inside the environment and concurrency gate', () => {
   const deployment = workflow('docs-deploy')
   assert.deepEqual(deployment.jobs.cloudflare.permissions, { contents: 'read' })
   assert.equal(deployment.jobs.cloudflare.steps.some(step => step.uses === '$/actions/setup'), false)
-  for (const provider of ['pages', 'cloudflare']) {
-    const name = 'docs-' + provider
-    const job = deployment.jobs[provider]
+  for (const [provider, jobId, name] of [
+    ['github-pages', 'pages', 'docs-pages'],
+    ['cloudflare-workers', 'cloudflare', 'docs-cloudflare'],
+    ['cloudflare-pages', 'cloudflare', 'docs-cloudflare-pages'],
+  ]) {
+    const job = deployment.jobs[jobId]
+    const selected = Function('provider', 'return ' + job.if.replaceAll('needs.validate.outputs.provider', 'provider'))
+    assert.equal(selected(provider), true)
+    assert.equal(selected(jobId === 'pages' ? 'cloudflare-pages' : 'github-pages'), false)
     assert.ok(job.environment)
     assert.equal(job.concurrency['cancel-in-progress'], false)
     assert.match(job.concurrency.group, /docs.concurrency-group/)
@@ -72,9 +78,10 @@ test('both providers evaluate latest-stable after their shared environment and c
     assert.ok(policy >= 0 && adapter > policy)
     assert.equal(job.steps[policy].if, "inputs.release-tag != ''")
     assert.equal(job.steps[policy].with['latest-only'], e("fromJSON(needs.validate.outputs.config).docs.deployment-policy == 'latest-stable'"))
-    assert.equal(job.steps[adapter].if, eligible)
-    for (const step of job.steps.filter(step => step.uses?.startsWith('actions/checkout@') || step.uses === '$/actions/setup'))
-      assert.equal(step.if, eligible)
+    const condition = id => `needs.validate.outputs.provider == '${id}' && (${eligible})`
+    assert.equal(job.steps[adapter].if, jobId === 'pages' ? eligible : condition(provider))
+    if (jobId === 'cloudflare')
+      assert.equal(job.steps.find(step => step.uses?.startsWith('actions/checkout@')).if, condition('cloudflare-workers'))
   }
 })
 

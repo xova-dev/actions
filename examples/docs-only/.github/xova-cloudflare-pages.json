@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "setup": {
+    "install-command": ":"
+  },
+  "docs": {
+    "provider": "cloudflare-pages",
+    "pages-project-name": "handbook",
+    "check-command": "node --check build.mjs",
+    "build-command": "node build.mjs",
+    "site-directory": "_site",
+    "site-id": "handbook",
+    "deployment-policy": "always"
+  }
+}

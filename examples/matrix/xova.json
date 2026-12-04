@@ -26,7 +26,7 @@
     "environment-name": "npm-publish"
   },
   "docs": {
-    "provider": "pages",
+    "provider": "github-pages",
     "check-command": "pnpm docs:typecheck",
     "build-command": "pnpm docs:build",
     "site-directory": "docs/.vitepress/dist",

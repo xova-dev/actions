@@ -9,7 +9,7 @@ const settings = () => ({
   schemaVersion: 1, setup: { 'install-command': ':' },
   code: { 'check-command': 'node --check source.js', 'docs-only-command': 'true', 'docs-only-paths': ['docs/**', 'README.md'] },
   npm: { 'verify-command': 'mkdir dist && cp source.js dist/index.js' },
-  docs: { provider: 'pages', 'check-command': 'node --check source.js', 'build-command': 'mkdir site && cp source.js site/index.html', 'site-directory': 'site' },
+  docs: { provider: 'github-pages', 'check-command': 'node --check source.js', 'build-command': 'mkdir site && cp source.js site/index.html', 'site-directory': 'site' },
 })
 function configured(t, config = settings()) {
   const project = fixture(t)

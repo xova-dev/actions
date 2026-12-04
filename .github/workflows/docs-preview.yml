@@ -58,7 +58,7 @@ jobs:
       - name: Require a Cloudflare site
         env:
           PROVIDER: ${{ fromJSON(steps.config.outputs.config).docs.provider }}
-        run: test "$PROVIDER" = cloudflare
+        run: test "$PROVIDER" = cloudflare-workers
   documentation:
     needs: source
     if: inputs.artifact-id == '' && inputs.artifact-name == ''

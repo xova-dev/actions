@@ -24,7 +24,7 @@
   },
   "docs": {
     "cache": { "pnpm": "pnpm-lock.yaml" },
-    "provider": "cloudflare",
+    "provider": "cloudflare-workers",
     "check-command": "pnpm docs:check",
     "build-command": "pnpm docs:build",
     "site-directory": "docs/.vitepress/dist",

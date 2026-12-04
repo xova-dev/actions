@@ -11,7 +11,7 @@ Declare commands once in `.github/xova.json`. Shared workflows own setup, source
 | CI reuse before release | `ci-lookup.yml` | Read complete CI evidence for the native SHA. An empty output requires consumer-owned product checks. |
 | Package release | `release.yml`, config-file | Validate tag/SHA/changelog, build docs, publish npm and announce on GitHub. A separate deployment caller can consume `docs-source-sha`. |
 | Independent documentation delivery | `docs-deploy.yml`, config-file | Validate and deploy the already checked site from the same run; no npm path. |
-| Manual Cloudflare preview | `docs-preview.yml`, source-sha | Check and build once or reuse a named same-run artifact. Return the preview deployment URL. |
+| Manual Workers preview | `docs-preview.yml`, source-sha | Check and build once or reuse a named same-run artifact. Return the preview deployment URL. |
 
 These are separate permission boundaries: PR checks need contents:read only. All standard workflows use config-file (default .github/xova.json). Empty selections and missing files fail. Commands/setup/deployment come from that file without workflow-input overrides or fallback. Custom jobs/runners compose the operation actions directly. Runtime release tag, expected SHA, artifact name and retention remain explicit inputs.
 
@@ -32,7 +32,7 @@ These are separate permission boundaries: PR checks need contents:read only. All
     "package-verify-command": "pnpm test:pack"
   },
   "docs": {
-    "provider": "pages",
+    "provider": "github-pages",
     "check-command": "pnpm docs:typecheck",
     "build-command": "pnpm docs:build",
     "site-directory": "docs/.vitepress/dist",
@@ -64,7 +64,7 @@ Required settings follow the selected task:
 | code | code.check-command. |
 | docs | docs.check-command, docs.build-command and docs.site-directory, including provider=none. |
 | release | npm.verify-command; the three docs build settings above only when docs.provider is not none. |
-| deploy | A pages/cloudflare provider. Cloudflare reads the tracked `docs.wrangler-config` (default `wrangler.jsonc`) relative to `docs.working-directory`. |
+| deploy | `github-pages`, `cloudflare-workers` or `cloudflare-pages`. Workers reads `docs.wrangler-config` relative to `docs.working-directory` (default file `wrangler.jsonc`). Cloudflare Pages requires `docs.pages-project-name`. |
 
 Unused sections may omit their task-specific commands. Unknown fields, invalid types and explicitly invalid values still fail in every section; defaults and docs inheritance are unchanged. The generated JSON Schema describes structural rules, while the parser enforces this task table because task is a workflow input.
 
@@ -113,17 +113,23 @@ Only source checks are reused. Publication still verifies the actual tarball and
 
 All entries accept config-file. check also accepts kind/source-sha/detect-changes; release accepts release-tag/expected-sha. Deployment requires expected-sha and a release-tag for latest-stable. Documentation artifact settings do not affect the npm publication receipt.
 
-Release builds docs before npm. After a stable announcement, `docs-source-sha` carries the documentation builder’s SHA when it matches the published package source. For automatic deployment use a sibling `docs-deploy.yml` job **after successful release**, only if `docs-source-sha` is nonempty, with `docs-artifact-id` as `artifact-id` and the same config. Omit the job to skip deployment. Do not pass provider secrets or Pages grants into `release.yml`. Its caller grants `id-token: write` for npm and `contents: write` for the isolated announcement. At the deployment call boundary grant Pages **only** `contents: read`, `pages: write`, `id-token: write`; Cloudflare needs only `contents: read` and its provider secrets.
+Release builds docs before npm. After a stable announcement, `docs-source-sha` carries the documentation builder’s SHA when it matches the published package source. For automatic deployment use a sibling `docs-deploy.yml` job **after successful release**, only if `docs-source-sha` is nonempty, with `docs-artifact-id` as `artifact-id` and the same config. Omit the job to skip deployment. Do not pass provider secrets or Pages grants into `release.yml`. Its caller grants `id-token: write` for npm and `contents: write` for the isolated announcement. At the deployment call boundary grant GitHub Pages **only** `contents: read`, `pages: write`, `id-token: write`; Cloudflare needs only `contents: read` and its provider secrets.
 
 Configuration owns setup, commands, providers, environments and policies. Multiple sites select separate tracked configuration files with distinct artifact names and site IDs; see the [multi-site blueprint](../examples/multi-site/docs.yml). [Adoption](adoption.md) covers administrator setup, [releasing](releasing.md) covers operations, and [verification](verification.md) defines test limits.
 
-### Cloudflare static assets
+When upgrading the toolkit pin, change `docs.provider` from `pages` to `github-pages` or from `cloudflare` to `cloudflare-workers` in the same commit.
+
+### Cloudflare Pages Direct Upload
+
+Select `cloudflare-pages` and set the existing Pages project name. For independent delivery from `main`, have the caller select that branch and set `deployment-policy` to `always`. Pass the same config file to `check.yml` and `docs-deploy.yml`. The deployment job needs `contents: read`, `CLOUDFLARE_ACCOUNT_ID` and a `CLOUDFLARE_API_TOKEN` with Pages write access. Wrangler uploads the verified `site/` to the project’s production environment and records the source SHA. The adapter rejects a root `_worker.js` file or directory, which Pages treats as a server-side entry point. See the [Pages project configuration](../examples/docs-only/.github/xova-cloudflare-pages.json).
+
+### Cloudflare Workers static assets
 
 `docs.site-directory` selects the build output. Deployment verifies the same-run artifact's repository, commit and digest, then restores it under the configuration's relative `assets.directory` in a fresh directory, including dotfiles. Supply a standalone JSONC configuration with an assets subdirectory and no `main`, `build.command` or inherited configuration. The toolkit pins Wrangler and invokes the official Wrangler Action. Deployment needs no consumer install or build.
 
 When upgrading, remove the consumer `docs-recover.yml` entry and `docs.deploy-command`. For multiple sites set `docs.wrangler-config` to the tracked file for each site.
 
-### Manual Cloudflare previews
+### Manual Cloudflare Workers previews
 
 Give each site a unique `docs.site-id`. The two sites in the [multi-site example](../examples/multi-site/docs.yml) use `handbook` and `api`. To reuse a build in the same manual run, set both `artifact-name` on `check.yml` and `artifact-name` on `docs-preview.yml` to `${{ format('docs-{0}', matrix.site) }}`. The `handbook` preview then reads `docs-handbook`, and the `api` preview reads `docs-api`. The preview name selector was previously called `checked-artifact`. With both artifact selectors omitted, preview builds once and downloads by the returned ID.
 
