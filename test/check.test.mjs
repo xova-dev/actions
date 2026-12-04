@@ -118,8 +118,8 @@ test('standard workflows expose only configuration and runtime selectors', () =>
   const contracts = {
     check: ['kind', 'config-file', 'source-sha', 'detect-changes', 'artifact-name', 'retention-days'],
     release: ['config-file', 'release-tag', 'expected-sha', 'artifact-name', 'retention-days'],
-    'ci-lookup': ['config-file', 'workflow-file', 'wait-seconds'],
-    'docs-deploy': ['config-file', 'expected-sha', 'release-tag', 'artifact-id', 'artifact-name'],
+    'ci-lookup': ['config-file', 'workflow-file', 'wait-seconds', 'run-check-on-miss'],
+    'docs-deploy': ['config-file', 'release-docs', 'expected-sha', 'release-tag', 'artifact-id', 'artifact-name'],
     'docs-preview': ['config-file', 'source-sha', 'artifact-id', 'artifact-name'],
   }
   for (const [name, keys] of Object.entries(contracts)) {

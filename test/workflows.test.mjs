@@ -119,7 +119,7 @@ test('deployment adapters validate schema, repository, SHA and content without r
   const project = fixture(t)
   const directory = artifact(project)
   const metadata = JSON.parse(readFileSync(join(directory, 'source.json')))
-  const validate = actionStep('docs-pages', 'Validate documentation artifact').run
+  const validate = actionStep('docs-github-pages', 'Validate documentation artifact').run
   const env = { ARTIFACT_DIRECTORY: directory, EXPECTED_SHA: metadata.sha, SITE_ID: 'documentation' }
   assert.equal(runStep(validate, project.cwd, env).status, 0)
   for (const mutation of [{ schemaVersion: 1 }, { repository: 'other/project' }, { sha: 'b'.repeat(40) }, { siteId: 'other' }, { siteDigest: 'bad' }]) {
@@ -146,7 +146,7 @@ test('Cloudflare prepares the tracked static configuration and matching artifact
   const directory = artifact(project)
   project.write('public/stale.html', 'stale')
   project.write('untracked.jsonc', config)
-  const restore = actionStep('docs-cloudflare', 'restore').run
+  const restore = actionStep('docs-cloudflare-workers', 'restore').run
   const env = { ARTIFACT_DIRECTORY: directory, EXPECTED_SHA: sha, SITE_ID: 'documentation', WRANGLER_CONFIG: 'wrangler.jsonc', DEPLOY_TARGET: 'production' }
   const result = runStep(restore, project.cwd, env)
   assert.equal(result.status, 0, output(result))
@@ -195,7 +195,7 @@ test('dirty documentation source stops before checks, builds and artifact upload
 test('artifact directory allocation failures stop before provider download', t => {
   const project = fixture(t)
   project.write('not-a-directory', 'keep')
-  for (const name of ['docs-pages', 'docs-cloudflare', 'docs-cloudflare-pages']) {
+  for (const name of ['docs-github-pages', 'docs-cloudflare-workers', 'docs-cloudflare-pages']) {
     project.write('step-output', '')
     const result = runStep(actionStep(name, 'directory').run, project.cwd, {
       XOVA_ACTION_PATH: join(root, 'actions', name), ARTIFACT_ID: '123', RUNNER_TEMP: join(project.cwd, 'not-a-directory'),
@@ -208,7 +208,7 @@ test('artifact directory allocation failures stop before provider download', t =
 
 test('documentation adapters reject missing, ambiguous and malformed selectors before download', t => {
   const project = fixture(t)
-  for (const name of ['docs-pages', 'docs-cloudflare', 'docs-cloudflare-pages']) {
+  for (const name of ['docs-github-pages', 'docs-cloudflare-workers', 'docs-cloudflare-pages']) {
     for (const inputs of [{}, { 'artifact-id': '42', 'artifact-name': 'api' }, { 'artifact-id': '1,2' }, { 'artifact-id': '1x' }]) {
       const result = composite(name, project.cwd, inputs, {}, () => assert.fail('Invalid selector reached download'))
       assert.notEqual(result.status, 0)

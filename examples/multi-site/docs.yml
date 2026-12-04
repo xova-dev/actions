@@ -13,7 +13,6 @@ jobs:
     uses: xova-dev/actions/.github/workflows/check.yml@v1
     with:
       config-file: ${{ format('.github/xova-{0}.json', matrix.site) }}
-      source-sha: ${{ github.sha }}
       artifact-name: ${{ format('docs-{0}', matrix.site) }}
       kind: docs
   deploy:

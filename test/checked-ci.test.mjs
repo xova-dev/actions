@@ -233,90 +233,88 @@ test('the public action awaits the CLI result without toolkit dependencies or re
   assert.deepEqual(calls[2], ['api', jobsPath, '--paginate', '--slurp'])
 })
 
-// Model the shipped jobs' direct dependencies and GitHub's implicit success().
-// Host cancellation/results remain an external scheduling boundary.
-function jobExpression(job, value, results, cancelled = false, source = sha, steps = {}, status = 'success') {
-  if (typeof value !== 'string') return value
-  const needs = Object.fromEntries([job.needs || []].flat().map(id => [id, results[id]]))
+// Evaluate the shipped gates with only their direct dependencies. GitHub owns scheduling.
+function evaluate(value, { needs = {}, jobs = {}, source = sha, inputs = defaultInputs, steps = {}, status = 'success', cancelled = false } = {}) {
   const expression = value.replace(/^\$\{\{\s*|\s*\}\}$/g, '')
-  const success = () => Object.values(needs).every(job => job.result === 'success')
-  return Function('needs', 'github', 'cancelled', 'success', 'failure', 'always', 'steps', 'job', 'return (' + expression
+  return Function('needs', 'jobs', 'github', 'inputs', 'steps', 'job', 'cancelled', 'return (' + expression
     .replace(/'[^']*'|\.([\w-]+)/g, (match, key) => key ? '["' + key + '"]' : match) + ')')(
-    needs, { sha: source }, () => cancelled, success, () => Object.values(needs).some(job => job.result === 'failure'), () => true, steps, { status })
+    needs, jobs, { sha: source }, inputs, steps, { status }, () => cancelled)
 }
 
-function jobAllowed(job, results, cancelled = false, source = sha) {
-  const expression = job.if || 'true'
-  const hasStatusCheck = /\b(success|failure|cancelled|always)\s*\(/.test(expression.replace(/'[^']*'/g, ''))
-  if (!hasStatusCheck && ![job.needs || []].flat().every(id => results[id].result === 'success')) return false
-  return jobExpression(job, expression, results, cancelled, source)
+function jobAllowed(job, results, context = {}) {
+  const needs = Object.fromEntries([job.needs || []].flat().map(id => [id, results[id]]))
+  if (!job.if?.includes('cancelled()') && Object.values(needs).some(job => job.result !== 'success')) return false
+  return evaluate(job.if || 'true', { ...context, needs })
 }
 
-// Model only failure aggregation, not GitHub's scheduler or cancellation policy.
-function hasUntoleratedFailure(definition, results, source = sha) {
-  return Object.entries(results).some(([id, result]) => result.result === 'failure'
-    && !jobExpression(definition.jobs[id], definition.jobs[id]['continue-on-error'] ?? false, results, false, source))
+const shared = workflow('ci-lookup')
+const defaultInputs = Object.fromEntries(Object.entries(shared.on.workflow_call.inputs).map(([key, input]) => [key, input.default]))
+const standard = { inputs: { 'run-check-on-miss': true } }
+const jobResult = (result, source = '') => ({ result, outputs: { 'source-sha': source } })
+const sourceOutput = shared.on.workflow_call.outputs['source-sha'].value
+
+function lookupOutput(status, outputs, outcome = 'success', source = sha) {
+  return evaluate(shared.jobs.lookup.outputs['source-sha'], { status, source, steps: { ci: { outcome, outputs } } })
 }
 
-test('consumer publication uses complete CI or successful full fallback and preserves tarball verification', () => {
-  for (const [directory, id] of [['rsp', 'check'], ['matrix', 'checks']]) {
-    const definition = parse(readFileSync(join(root, 'examples', directory, 'publish.yml'), 'utf8'))
-    const { ci, release } = definition.jobs
-    const fallback = definition.jobs[id]
-    assert.deepEqual(ci.permissions, { contents: 'read', actions: 'read' })
-    assert.equal(ci.uses, 'xova-dev/actions/.github/workflows/ci-lookup.yml@v1')
-    assert.equal(ci['continue-on-error'], undefined)
-    assert.equal(fallback.needs, 'ci')
-    assert.equal(fallback.with['detect-changes'], undefined)
-    assert.deepEqual(release.needs, ['ci', id])
-    assert.equal(fallback['continue-on-error'], undefined)
-    assert.equal(release['continue-on-error'], undefined)
-    const needs = (ciSHA, result, checkedSHA = '') => ({ ci: { result: 'success', outputs: { 'source-sha': ciSHA } }, [id]: { result, outputs: { 'source-sha': checkedSHA } } })
-    assert.equal(jobAllowed(fallback, needs(sha, 'skipped')), false)
-    assert.equal(jobAllowed(release, needs(sha, 'skipped')), true)
-    assert.equal(jobAllowed(fallback, needs('', 'success', sha)), true)
-    assert.equal(jobAllowed(release, needs('', 'success', sha)), true)
-    for (const result of ['failure', 'cancelled', 'skipped']) assert.equal(jobAllowed(release, needs('', result)), false)
-    for (const source of ['', 'b'.repeat(40)]) assert.equal(jobAllowed(release, needs('', 'success', source)), false)
-    assert.equal(jobAllowed(fallback, needs('b'.repeat(40), 'skipped')), true)
-    assert.equal(jobAllowed(release, needs('b'.repeat(40), 'skipped')), false)
-    assert.equal(jobAllowed(release, needs(sha, 'skipped'), true), false)
-    for (const result of ['failure', 'cancelled', 'skipped']) {
-      const failed = needs(sha, 'skipped')
-      failed.ci.result = result
-      assert.equal(jobAllowed(release, failed), false)
+test('standard publication requires verification while custom matrices keep their own fallback', () => {
+  const example = directory => parse(readFileSync(join(root, 'examples', directory, 'publish.yml'), 'utf8')).jobs
+  const { verify, release } = example('rsp')
+  assert.equal(verify.uses, 'xova-dev/actions/.github/workflows/ci-lookup.yml@v1')
+  assert.deepEqual(verify.permissions, { contents: 'read', actions: 'read' })
+  assert.deepEqual(verify.with, standard.inputs)
+  assert.equal(release.needs, 'verify')
+  assert.equal(release.with['expected-sha'], '${{ needs.verify.outputs.source-sha }}')
+  for (const result of ['success', 'failure', 'cancelled', 'skipped'])
+    assert.equal(jobAllowed(release, { verify: jobResult(result) }), result === 'success')
+
+  const matrix = example('matrix')
+  assert.equal(matrix.ci.with?.['run-check-on-miss'], undefined)
+  assert.equal(shared.on.workflow_call.inputs['run-check-on-miss'].default, false)
+  assert.equal(matrix.checks.uses, './.github/workflows/checks.yml')
+  for (const ci of [jobResult('success', sha), jobResult('success'), jobResult('failure'), jobResult('skipped'), jobResult('cancelled')]) {
+    const reuse = ci.result === 'success' && ci.outputs['source-sha'] === sha
+    const fallback = ci.result === 'success' && !reuse
+    assert.equal(jobAllowed(matrix.checks, { ci }), fallback)
+    for (const checks of [jobResult('skipped'), jobResult('success', sha), jobResult('success'), jobResult('failure', sha)]) {
+      assert.equal(jobAllowed(matrix.release, { ci, checks }), ci.result === 'success' &&
+        ((reuse && checks.result === 'skipped') || (checks.result === 'success' && checks.outputs['source-sha'] === sha)))
     }
-    assert.match(release.with['expected-sha'], new RegExp('needs.' + id + '.outputs.source-sha \\|\\| needs.ci.outputs.source-sha'))
-    const config = JSON.parse(readFileSync(join(root, 'examples', directory, 'xova.json')))
-    assert.match(config.npm['package-verify-command'], /test:pack/)
   }
-  const publish = workflow('release').jobs.publish.steps.find(step => step.id === 'publish')
-  assert.equal(publish.uses, '$/actions/npm-publish')
-  assert.match(publish.with['package-verify-command'], /npm.package-verify-command/)
 })
 
-test('failed lookup outcomes never export reusable SHA even if their conclusion was tolerated', () => {
-  const shared = workflow('ci-lookup')
-  const lookup = shared.jobs.lookup
-  assert.deepEqual(shared.permissions, { contents: 'read', actions: 'read' })
+test('the shared verifier reuses an exact SHA or requires a successful full fallback', () => {
+  const { lookup, check, reject } = shared.jobs
   assert.equal(lookup['continue-on-error'], true)
+  assert.equal(check.uses, './.github/workflows/check.yml')
+  assert.deepEqual(check.permissions, { contents: 'read' })
+  assert.equal(check.with['detect-changes'], undefined)
+  assert.equal(workflow('check').on.workflow_call.inputs['detect-changes'].default, false)
   const step = lookup.steps.at(-1)
   assert.equal(step.uses, '$/actions/checked-ci')
   assert.equal(step.with['expected-sha'], '${{ github.sha }}')
-  for (const key of Object.keys(shared.on.workflow_call.inputs)) assert.equal(step.with[key], '${{ inputs.' + key + ' }}')
-  for (const outcome of ['success', 'failure', 'cancelled', 'skipped']) {
-    const steps = { ci: { outcome, conclusion: 'success', outputs: { 'source-sha': sha, 'input-error': 'true' } } }
-    assert.equal(jobExpression(lookup, lookup.outputs['source-sha'], {}, false, sha, steps), outcome === 'success' ? sha : '')
-    assert.equal(jobExpression(lookup, lookup.outputs['input-error'], {}, false, sha, steps), 'true')
+  for (const key of ['config-file', 'workflow-file', 'wait-seconds']) assert.equal(step.with[key], '${{ inputs.' + key + ' }}')
+  for (const outcome of ['failure', 'cancelled', 'skipped']) assert.equal(lookupOutput('success', { 'source-sha': sha }, outcome), '')
+  assert.equal(lookupOutput('success', { 'source-sha': 'b'.repeat(40) }), '')
+
+  for (const lookup of [jobResult('success', sha), jobResult('success'), jobResult('failure')]) {
+    const hit = lookup.outputs['source-sha'] === sha
+    assert.equal(jobAllowed(check, { lookup }), false)
+    assert.equal(jobAllowed(check, { lookup }, standard), !hit)
+    assert.equal(jobAllowed(check, { lookup }, { ...standard, cancelled: true }), false)
+    const jobs = { lookup, check: jobResult('skipped') }
+    assert.equal(jobAllowed(reject, jobs), false)
+    assert.equal(evaluate(sourceOutput, { jobs }), hit ? sha : '')
+    for (const checked of [jobResult('skipped'), jobResult('cancelled', sha), jobResult('failure', sha),
+      jobResult('success'), jobResult('success', 'b'.repeat(40)), jobResult('success', sha)]) {
+      if (hit && checked.result !== 'skipped') continue
+      jobs.check = checked
+      const verified = hit || (checked.result === 'success' && checked.outputs['source-sha'] === sha)
+      assert.equal(jobAllowed(reject, jobs, standard), !verified && checked.result !== 'failure')
+      if (verified) assert.equal(evaluate(sourceOutput, { jobs }), sha)
+    }
   }
 })
-
-function lookupOutput(status, outputs) {
-  const shared = workflow('ci-lookup')
-  assert.equal(shared.on.workflow_call.outputs['source-sha'].value, '${{ jobs.lookup.outputs.source-sha }}')
-  const job = shared.jobs.lookup
-  return jobExpression(job, job.outputs['source-sha'], {}, false, sha, { ci: { outcome: 'success', outputs } }, status)
-}
 
 test('fatal lookup inputs block the caller while ordinary misses need no reporting job', t => {
   const project = fixture(t)
@@ -327,24 +325,16 @@ test('fatal lookup inputs block the caller while ordinary misses need no reporti
   const outputs = Object.fromEntries(readFileSync(join(project.cwd, 'step-output'), 'utf8').trim().split('\n').map(line => line.split('=')))
   assert.deepEqual(outputs, { 'input-error': 'true' })
   assert.match(action('checked-ci').outputs['input-error'].value, /steps.ci.outputs.input-error/)
-  const shared = workflow('ci-lookup')
-  const reject = shared.jobs.reject
+  const { check, reject, lookup } = shared.jobs
+  assert.equal(evaluate(lookup.outputs['input-error'], { steps: { ci: { outputs } } }), 'true')
   const reported = runStep(reject.steps[0].run, project.cwd)
   assert.notEqual(reported.status, 0)
   assert.match(output(reported), /::error::/)
-  for (const result of ['success', 'failure', 'cancelled']) {
-    assert.equal(jobAllowed(reject, { lookup: { result, outputs } }), true)
-    assert.equal(jobAllowed(reject, { lookup: { result, outputs: {} } }), false)
-  }
-  assert.equal(jobAllowed(reject, { lookup: { result: 'skipped', outputs: {} } }), true)
-  assert.equal(hasUntoleratedFailure(shared, { lookup: { result: 'failure' }, reject: { result: 'failure' } }), true)
-  assert.equal(hasUntoleratedFailure(shared, { lookup: { result: 'failure' }, reject: { result: 'skipped' } }), false)
-  for (const [directory, id] of [['rsp', 'check'], ['matrix', 'checks']]) {
-    const { jobs } = parse(readFileSync(join(root, 'examples', directory, 'publish.yml'), 'utf8'))
-    for (const result of ['failure', 'skipped', 'cancelled']) {
-      const needs = { ci: { result, outputs: { 'source-sha': sha } }, [id]: { result: 'success', outputs: { 'source-sha': sha } } }
-      assert.equal(jobAllowed(jobs[id], needs), false)
-      assert.equal(jobAllowed(jobs.release, needs), false)
+  for (const invalid of [{ result: 'failure', outputs }, { result: 'success', outputs }, jobResult('skipped')]) {
+    const jobs = { lookup: invalid, check: jobResult('skipped') }
+    for (const context of [{}, standard]) {
+      assert.equal(jobAllowed(check, jobs, context), false)
+      assert.equal(jobAllowed(reject, jobs, context), true)
     }
   }
 })
@@ -371,74 +361,59 @@ test('failed and timed-out lookup steps require full fallback despite implicit s
     if (timeout) assert.equal(failed.error?.code, 'ETIMEDOUT')
     else assert.equal(failed.status, 17)
     assert.equal(existsSync(outputPath), false, 'An infrastructure failure fabricated CI evidence')
-    const complete = check(project)
-    assert.equal(complete.status, 0, complete.logs)
+    const lookup = jobResult('failure', lookupOutput('failure', { 'source-sha': source }, 'success', source))
+    assert.equal(lookup.outputs['source-sha'], '')
+    assert.equal(jobAllowed(shared.jobs.check, { lookup }, { ...standard, source }), true)
+    const fallback = check(project)
+    assert.equal(fallback.status, 0, fallback.logs)
     assert.equal(existsSync(join(project.cwd, 'fallback-ran')), true)
-    assert.equal(complete.outputs['source-sha'], source)
-    for (const [directory, id] of [['rsp', 'check'], ['matrix', 'checks']]) {
-      const definition = parse(readFileSync(join(root, 'examples', directory, 'publish.yml'), 'utf8'))
-      const { jobs } = definition
-      for (const result of ['failure', 'cancelled']) {
-        for (const outputs of [{}, { 'source-sha': source }]) {
-          const exported = lookupOutput(result, outputs)
-          assert.equal(exported, '')
-          const needs = { ci: { result: 'success', outputs: { 'source-sha': exported } }, [id]: { result: 'skipped', outputs: {} } }
-          assert.equal(jobAllowed(jobs[id], needs, false, source), true)
-          assert.equal(jobAllowed(jobs.release, needs, false, source), false)
-          for (const checkedSHA of ['', 'b'.repeat(40), source]) {
-            needs[id] = { result: 'success', outputs: { 'source-sha': checkedSHA } }
-            assert.equal(jobAllowed(jobs.release, needs, false, source), checkedSHA === source)
-          }
-          for (const checkedResult of ['failure', 'cancelled', 'skipped']) {
-            needs[id] = { result: checkedResult, outputs: { 'source-sha': source } }
-            assert.equal(jobAllowed(jobs.release, needs, false, source), false)
-          }
-          needs[id] = { result: 'success', outputs: complete.outputs }
-          assert.equal(jobAllowed(jobs[id], needs, true, source), false)
-          assert.equal(jobAllowed(jobs.release, needs, true, source), false)
-          needs.ci.result = 'skipped'
-          assert.equal(jobAllowed(jobs[id], needs, false, source), false)
-          assert.equal(jobAllowed(jobs.release, needs, false, source), false)
-        }
-      }
-    }
+    const jobs = { lookup, check: { result: 'success', outputs: fallback.outputs } }
+    assert.equal(evaluate(sourceOutput, { jobs, source }), source)
   }
 })
 
 test('reused and fallback CI both require tests of the exact publication tarball', async t => {
-  const definition = parse(readFileSync(join(root, 'examples/rsp/publish.yml'), 'utf8'))
-  for (const scenario of ['reuse', 'missing CI', 'job failure', 'job timeout']) {
-    const reuse = scenario === 'reuse'
+  const publisher = workflow('release').jobs.publish.steps.find(step => step.id === 'publish')
+  assert.equal(publisher.uses, '$/actions/npm-publish')
+  assert.match(publisher.with['package-verify-command'], /npm.package-verify-command/)
+  for (const directory of ['rsp', 'matrix']) {
+    const config = JSON.parse(readFileSync(join(root, 'examples', directory, 'xova.json')))
+    assert.match(config.npm['package-verify-command'], /test:pack/)
+  }
+  const configFile = '.github/package.json'
+  for (const reuse of [true, false]) {
     for (const packagePasses of [true, false]) {
       const project = fixture(t)
-      project.write('.github/xova.json', {
+      project.write(configFile, {
         schemaVersion: 1, setup: { 'install-command': ':' },
         code: { 'check-command': 'node --check source.js && touch source-checked' },
       })
       const source = project.commit('chore(release): final candidate')
       project.git('tag', '-f', 'v0.1.0')
-      const checked = check(project)
+      const context = { source, inputs: { ...standard.inputs, 'config-file': configFile } }
+      const checked = check(project, { 'config-file': configFile })
       assert.equal(checked.status, 0, checked.logs)
       rmSync(join(project.cwd, 'source-checked'))
       const run = { ...passedRun(), head_sha: source }
       const job = { ...passedJob(), head_sha: source, steps: checked.steps }
-      const ci = scenario.startsWith('job ') ? {} : await checkedCI({ ...env, EXPECTED_SHA: source, GITHUB_SHA: source }, { api: (path, paginated = false) => {
+      const selector = evaluate(shared.jobs.lookup.steps.at(-1).with['config-file'], context)
+      const ci = await checkedCI({ ...env, CONFIG_FILE: selector, EXPECTED_SHA: source, GITHUB_SHA: source }, { api: (path, paginated = false) => {
         if (path.includes('/workflows/')) return [{ workflow_runs: reuse ? [run] : [] }]
         if (path.includes('/jobs?')) return [{ jobs: [job] }]
         assert.equal(paginated, false)
         return run
       } })
-      if (!scenario.startsWith('job ')) assert.equal(ci['source-sha'], reuse ? source : '', JSON.stringify(console.log.mock.calls.map(call => call.arguments)))
-      const exported = lookupOutput(scenario.startsWith('job ') ? 'failure' : 'success', ci)
-      const needs = { ci: { result: 'success', outputs: { 'source-sha': exported } }, check: { result: 'skipped', outputs: {} } }
-      if (jobAllowed(definition.jobs.check, needs, false, source)) {
-        const fallback = check(project)
+      assert.equal(ci['source-sha'], reuse ? source : '')
+      const jobs = { lookup: jobResult('success', lookupOutput('success', ci, 'success', source)), check: jobResult('skipped') }
+      if (jobAllowed(shared.jobs.check, jobs, context)) {
+        const supplied = Object.fromEntries(Object.entries(shared.jobs.check.with).map(([key, value]) => [key, evaluate(value, context)]))
+        const fallback = check(project, supplied)
         assert.equal(fallback.status, 0, fallback.logs)
-        needs.check = { result: 'success', outputs: fallback.outputs }
+        jobs.check = { result: 'success', outputs: fallback.outputs }
       }
       assert.equal(existsSync(join(project.cwd, 'source-checked')), !reuse)
-      assert.equal(jobAllowed(definition.jobs.release, needs, false, source), true)
-      const expected = needs.check.outputs['source-sha'] || ci['source-sha']
+      assert.equal(jobAllowed(shared.jobs.reject, jobs, context), false)
+      const expected = evaluate(sourceOutput, { ...context, jobs })
       assert.equal(expected, source)
       linkReleaseIt(project.cwd)
       const published = composite('npm-publish', project.cwd, {
@@ -449,7 +424,6 @@ test('reused and fallback CI both require tests of the exact publication tarball
       assert.equal(published.status === 0, packagePasses, published.logs)
       assert.equal(existsSync(join(project.cwd, 'checked.tgz')), true)
       assert.equal(existsSync(join(project.cwd, 'publication.json')), packagePasses)
-      assert.equal(hasUntoleratedFailure(definition, { ...needs, release: { result: packagePasses ? 'success' : 'failure' } }, source), !packagePasses)
       if (packagePasses) {
         const digest = createHash('sha256').update(readFileSync(join(project.cwd, 'checked.tgz'))).digest('hex')
         assert.equal(JSON.parse(readFileSync(join(project.cwd, 'publication.json'))).digest, digest)

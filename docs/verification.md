@@ -20,9 +20,7 @@ The hosted jobs run on the existing CI push, pull_request and workflow_dispatch 
 
 ## Complete CI reuse verification
 
-[Reuse regressions](../test/checked-ci.test.mjs) execute check.yml's final source guard to distinguish complete, reduced docs-only and failed checks, replacing only the GitHub API/CLI and wait clock. Cases cover exact SHA/repository/event/workflow/configuration matching, job pagination, product-matrix failure, latest-run failure, attempt selection, concurrent reruns, bounded waits and lookup-error fallback. Consumer gates cover both reused CI and complete fallback checks, rejecting failures, cancellation, missing outputs and unexpected skips. Actual tarball tests and same-byte publication regressions remain in place.
-
-The shared lookup workflow runs its rejection job only for invalid inputs or an unexpectedly skipped lookup. Regressions exercise the lookup CLI, simulate runtime failure and timeouts, and verify full fallback on empty output, SHA gating on step outcome, cancellation and fatal errors.
+[Reuse regressions](../test/checked-ci.test.mjs) execute check.yml's final source guard to distinguish complete, reduced docs-only and failed checks, replacing only the GitHub API/CLI and wait clock. Cases cover exact SHA/repository/event/workflow/configuration matching, job pagination, product-matrix failure, latest-run failure, attempt selection, concurrent reruns, bounded waits and lookup-error fallback. Tests exercise the shared fallback with a non-default configuration and the custom matrix gate. Both CI reuse and fresh checks lead to tests of the exact publication tarball.
 
 Local fixtures do not establish hosted GitHub job/step metadata, failed-job output propagation, timeout scheduling, access permissions, waiting behavior or measured speed gains. Older CI without the complete-check marker performs the full fallback checks on first adoption.
 

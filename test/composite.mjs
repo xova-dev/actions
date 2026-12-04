@@ -32,7 +32,11 @@ export function composite(name, cwd, supplied = {}, env = {}, external = () => (
   writeFileSync(environmentPath, '')
   let logs = ''
   for (const [index, item] of definition.runs.steps.entries()) {
-    if (item.if && !evaluate(item.if)) continue
+    if (item.if && !evaluate(item.if)) {
+      // Actions resolves references to outputs of skipped steps to an empty string.
+      if (item.id) context.steps[item.id] = { outputs: new Proxy({}, { get: () => '' }) }
+      continue
+    }
     let fields
     if (item.uses) {
       fields = external(item.uses, Object.fromEntries(Object.entries(item.with || {}).map(([key, value]) => [key, interpolate(value)])))

@@ -24,17 +24,14 @@ jobs:
       contents: write
       id-token: write
     with:
-      release-tag: ${{ github.ref_name }}
       expected-sha: ${{ needs.checks.outputs.source-sha || needs.ci.outputs.source-sha }}
   deploy:
     needs: release
-    if: ${{ !cancelled() && needs.release.result == 'success' && needs.release.outputs.docs-source-sha != '' }}
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
     uses: xova-dev/actions/.github/workflows/docs-deploy.yml@v1
     permissions:
       contents: read
       pages: write
       id-token: write
     with:
-      expected-sha: ${{ needs.release.outputs.docs-source-sha }}
-      artifact-id: ${{ needs.release.outputs.docs-artifact-id }}
-      release-tag: ${{ github.ref_name }}
+      release-docs: ${{ needs.release.outputs.release-docs }}

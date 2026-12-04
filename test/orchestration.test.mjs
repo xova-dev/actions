@@ -5,7 +5,7 @@ import { composite } from './composite.mjs'
 import { fixture, output, runStep, workflow } from './helpers.mjs'
 
 const e = value => '$' + '{{ ' + value + ' }}'
-const eligible = "inputs.release-tag == '' || steps.policy.outputs.eligible == 'true'"
+const eligible = "needs.validate.outputs.release-tag == '' || steps.policy.outputs.eligible == 'true'"
 
 test('publication waits for successful source and documentation while supporting an npm-only flow', () => {
   const release = workflow('release')
@@ -28,16 +28,49 @@ test('publication waits for successful source and documentation while supporting
   assert.equal(release.jobs.source.steps.find(step => step.uses === '$/actions/github-release').with['expected-sha'], e('steps.config.outputs.source-sha'))
   assert.equal(release.jobs.announce.outputs.prerelease, e('steps.announce.outputs.prerelease'))
   assert.equal(release.jobs.announce.steps.find(step => step.id === 'announce').with.mode, 'announce')
-  assert.equal(release.on.workflow_call.outputs['docs-artifact-id'].value, e('jobs.documentation.outputs.artifact-id'))
-  const expressionForDocs = release.on.workflow_call.outputs['docs-source-sha'].value.slice(3, -2).replaceAll('.source-sha', "['source-sha']")
-  const docsSource = Function('jobs', 'return (' + expressionForDocs + ')')
-  for (const [prerelease, docs, published, expected] of [
-    ['false', 'same', 'same', 'same'], ['true', 'same', 'same', ''], ['', 'same', 'same', ''],
-    ['false', '', 'same', ''], ['false', 'same', '', ''], ['false', 'different', 'same', ''],
+})
+
+test('a release passes a checked docs target, an explicit skip, or no deployable result', t => {
+  const project = fixture(t)
+  const source = project.git('rev-parse', 'HEAD')
+  const release = workflow('release')
+  const publish = release.jobs.publish
+  const select = publish.steps.find(step => step.id === 'docs')
+  assert.ok(publish.steps.indexOf(select) < publish.steps.findIndex(step => step.id === 'publish'))
+  const env = { SOURCE_SHA: source, DOCS_SHA: source, ARTIFACT_ID: '101', CONFIG_FILE: '.github/site with spaces.json', RELEASE_TAG: 'widget@1.0.0' }
+  for (const invalid of [{ ARTIFACT_ID: '' }, { DOCS_SHA: 'a'.repeat(40) }])
+    assert.notEqual(runStep(select.run, project.cwd, { ...env, ...invalid }).status, 0)
+  const result = runStep(select.run, project.cwd, env)
+  assert.equal(result.status, 0, output(result))
+  const target = readFileSync(project.cwd + '/step-output', 'utf8').trim().slice('target='.length)
+  const expression = release.on.workflow_call.outputs['release-docs'].value.slice(3, -2).replace(/\.(docs-provider|docs-target)/g, "['$1']")
+  const handoff = Function('jobs', 'return (' + expression + ')')
+  for (const [prerelease, provider, expected] of [
+    ['false', 'github-pages', target], ['true', 'github-pages', 'skip'], ['false', 'none', 'skip'], ['', 'github-pages', ''],
   ]) {
-    const jobs = { announce: { outputs: { prerelease } }, documentation: { outputs: { 'source-sha': docs } },
-      publish: { outputs: { 'source-sha': published } } }
-    assert.equal(docsSource(jobs), expected)
+    assert.equal(handoff({ announce: { outputs: { prerelease } }, source: { outputs: { 'docs-provider': provider } },
+      publish: { outputs: { 'docs-target': target } } }), expected)
+  }
+
+  const deployment = workflow('docs-deploy')
+  const validate = deployment.jobs.validate
+  const defaults = Object.fromEntries(Object.entries(deployment.on.workflow_call.inputs).map(([key, input]) => [key, input.default ?? '']))
+  const shouldValidate = Function('inputs', 'return (' + validate.if.replace(/inputs\.([\w-]+)/g, 'inputs["$1"]') + ')')
+  const resolve = overrides => {
+    const inputs = { ...defaults, ...overrides }
+    if (!shouldValidate(inputs)) return 'skip'
+    writeFileSync(project.cwd + '/step-output', '')
+    const result = runStep(validate.steps[0].run, project.cwd, { DEPLOY_INPUTS: JSON.stringify(inputs) })
+    if (result.status !== 0) return 'error'
+    return JSON.parse(readFileSync(project.cwd + '/step-output', 'utf8').trim().slice('target='.length))
+  }
+  assert.deepEqual(resolve({ 'release-docs': target }), { sha: source, id: '101', tag: env.RELEASE_TAG, config: env.CONFIG_FILE })
+  assert.equal(resolve({ 'release-docs': 'skip' }), 'skip')
+  for (const invalid of ['', 'broken', '{}', JSON.stringify({ ...JSON.parse(target), tag: '' })])
+    assert.equal(resolve({ 'release-docs': invalid }), 'error')
+  for (const mixed of [target, 'skip']) assert.equal(resolve({ 'release-docs': mixed, 'expected-sha': source }), 'error')
+  for (const selector of [{ 'artifact-id': '105' }, { 'artifact-name': 'docs-api' }]) {
+    assert.deepEqual(resolve({ 'expected-sha': source, ...selector }), { sha: source, id: selector['artifact-id'] || '', tag: '', config: '.github/xova.json' })
   }
 })
 
@@ -62,8 +95,8 @@ test('each provider runs only its eligible adapter inside the environment and co
   assert.deepEqual(deployment.jobs.cloudflare.permissions, { contents: 'read' })
   assert.equal(deployment.jobs.cloudflare.steps.some(step => step.uses === '$/actions/setup'), false)
   for (const [provider, jobId, name] of [
-    ['github-pages', 'pages', 'docs-pages'],
-    ['cloudflare-workers', 'cloudflare', 'docs-cloudflare'],
+    ['github-pages', 'pages', 'docs-github-pages'],
+    ['cloudflare-workers', 'cloudflare', 'docs-cloudflare-workers'],
     ['cloudflare-pages', 'cloudflare', 'docs-cloudflare-pages'],
   ]) {
     const job = deployment.jobs[jobId]
@@ -76,7 +109,7 @@ test('each provider runs only its eligible adapter inside the environment and co
     const policy = job.steps.findIndex(step => step.id === 'policy')
     const adapter = job.steps.findIndex(step => step.uses === '$/actions/' + name)
     assert.ok(policy >= 0 && adapter > policy)
-    assert.equal(job.steps[policy].if, "inputs.release-tag != ''")
+    assert.equal(job.steps[policy].if, "needs.validate.outputs.release-tag != ''")
     assert.equal(job.steps[policy].with['latest-only'], e("fromJSON(needs.validate.outputs.config).docs.deployment-policy == 'latest-stable'"))
     const condition = id => `needs.validate.outputs.provider == '${id}' && (${eligible})`
     assert.equal(job.steps[adapter].if, jobId === 'pages' ? eligible : condition(provider))
@@ -111,10 +144,10 @@ test('standalone documentation builds one artifact and deploys its verified byte
     return { page_url: 'https://example.invalid/docs' }
   }
   for (const id of [101, 102]) {
-    const result = composite('docs-pages', project.cwd, selection, { FIXTURE_CHECK_RUN_ID: id }, hosted)
+    const result = composite('docs-github-pages', project.cwd, selection, { FIXTURE_CHECK_RUN_ID: id }, hosted)
     assert.equal(result.status, 0, result.logs)
   }
   assert.deepEqual(deployed, [...uploads])
   writeFileSync(artifact + '/site/index.html', 'tampered')
-  assert.notEqual(composite('docs-pages', project.cwd, selection, {}, hosted).status, 0)
+  assert.notEqual(composite('docs-github-pages', project.cwd, selection, {}, hosted).status, 0)
 })

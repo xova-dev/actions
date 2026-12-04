@@ -14,10 +14,8 @@ jobs:
   code:
     uses: xova-dev/actions/.github/workflows/check.yml@v1
     with:
-      source-sha: ${{ github.sha }}
       detect-changes: true
   docs:
     uses: xova-dev/actions/.github/workflows/check.yml@v1
     with:
       kind: docs
-      source-sha: ${{ github.sha }}

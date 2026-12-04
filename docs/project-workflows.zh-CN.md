@@ -8,8 +8,8 @@
 | --- | --- | --- |
 | 代码检查 | `check.yml`，kind=code | 安装依赖并检查源码，不发布、不部署。 |
 | 文档检查 | `check.yml`，kind=docs | 检查、构建并上传绑定来源的站点，不部署。 |
-| 发布前复用 CI | `ci-lookup.yml` | 只读查询原生 SHA 的完整 CI，输出为空时由消费方运行产品检查。 |
-| 包发布 | `release.yml`，config-file | 校验 tag/SHA/changelog、构建文档、发布 npm、创建 GitHub Release；独立部署任务可使用 `docs-source-sha`。 |
+| 发布前复用 CI | `ci-lookup.yml` | 复用原生 SHA 的完整 CI。设置 `run-check-on-miss: true` 可在未命中时执行完整 `check.yml`。 |
+| 包发布 | `release.yml`，config-file | 校验 tag/SHA/changelog、构建文档、发布 npm、创建 GitHub Release；独立部署任务可使用 `release-docs`。 |
 | 独立文档发布 | `docs-deploy.yml`，config-file | 验证并部署同次运行中已检查的站点，没有 npm 路径。 |
 | 手动 Workers 预览 | `docs-preview.yml`，source-sha | 检查并构建一次，或复用同次运行的指定产物，返回预览部署 URL。 |
 
@@ -70,7 +70,7 @@ Setup 先恢复选定工具链。原生 setup-node 缓存 npm/pnpm 下载存储�
 
 每个 check 任务仅在初始精确来源门禁中读取、归一化一次项目 JSON。安装后，代码命令前通过 check-source 检查来源；docs-build 保留检查/构建两侧的来源门禁。两条路径结束后，最终 check-source 步骤再次核对受跟踪文件、暂存区和 HEAD，成功后才提供输出，不重新读取 JSON。其他任务仍独立验证自己的检出与配置；最终包候选和同一 tarball 校验独立保留。
 
-独立文档发布在 kind=docs 检查成功后调用 docs-deploy.yml，传入 config-file，将检查输出 `source-sha` 作为 `expected-sha`，并传入同次构建输出的 `artifact-id`。原先依赖默认产物名 `documentation` 的调用方，升级时需传入构建输出。矩阵调用方可显式传入每个站点的 `artifact-name`。只有发布调用授予平台写权限。从 main 发布的站点显式选择 docs.deployment-policy=always；跟随版本发布的站点保留 latest-stable 并传入 release-tag。适配器先校验同次运行的产物，再执行部署。
+独立文档发布在 kind=docs 检查成功后调用 docs-deploy.yml，传入 config-file，将检查输出 `source-sha` 作为 `expected-sha`，并传入同次构建输出的 `artifact-id`。原先依赖默认产物名 `documentation` 的调用方，升级时需传入构建输出。矩阵调用方可显式传入每个站点的 `artifact-name`。只有发布调用授予平台写权限。从 main 发布的站点显式选择 docs.deployment-policy=always；跟随版本发布的站点保留 latest-stable，由 `release-docs` 传递标签。适配器先校验同次运行的产物，再执行部署。
 
 ```yaml
 jobs:
@@ -78,15 +78,12 @@ jobs:
     permissions:
       contents: read
     uses: xova-dev/actions/.github/workflows/check.yml@PENDING_ACTIONS_SHA
-    with:
-      source-sha: ${{ github.sha }}
   docs:
     permissions:
       contents: read
     uses: xova-dev/actions/.github/workflows/check.yml@PENDING_ACTIONS_SHA
     with:
       kind: docs
-      source-sha: ${{ github.sha }}
 ```
 
 PENDING_ACTIONS_SHA 是显式本地草稿标记。消费方交付前，必须替换为工具库实际交付且远端 CI 通过的完整 SHA，旧 SHA 不提供新接口。config-file 默认是 .github/xova.json。产品矩阵可以在共享代码检查成功后消费 source-sha/code-changed，OS/Node profiles 和浏览器、硬件验收仍由项目决定。
@@ -101,7 +98,7 @@ PENDING_ACTIONS_SHA 是显式本地草稿标记。消费方交付前，必须替
 
 纯文档变更可以跳过哪些产品任务，由消费仓库决定；精简运行不算完整检查。依赖和工具缓存只做加速，命中不代表测试通过。检查偶发失败时用 GitHub 的 **Re-run failed jobs**，不重新启动整个矩阵。
 
-[Matrix](../examples/matrix/publish.yml) 和 [RSP](../examples/rsp/publish.yml) 样例在发布时通过 [ci-lookup.yml](../.github/workflows/ci-lookup.yml) 判断：
+[RSP](../examples/rsp/publish.yml) 为 [ci-lookup.yml](../.github/workflows/ci-lookup.yml) 设置 `run-check-on-miss: true`。`release` 依赖 `verify` 并使用其 `source-sha`。无论复用 CI 还是使用同一 `config-file` 补跑完整代码检查，`verify` 成功都会返回候选 SHA。[Matrix](../examples/matrix/publish.yml) 使用默认的仅查询模式，输出为空时运行自己的产品矩阵。
 
 - **复用：** 在当前仓库的可信 CI 工作流中，选取候选 SHA 对应的最新一次 `push` 或 `workflow_dispatch` 运行。只有整次 CI 成功（含必需的产品矩阵），且所选运行尝试中有同一配置文件、同一 SHA 的完整代码检查成功标记，才跳过源码检查。PR、父提交或发布提交标题都不能作为依据。
 - **回退：** 没有合格运行、查询故障或等待超时，就在候选 SHA 上运行消费方的完整检查。允许等待且首次查询无匹配时，最多等 5 秒，只再查一次。查找运行和等待 CI 完成共用 `wait-seconds` 预算；设为 `0` 则都不等待。
@@ -111,9 +108,9 @@ PENDING_ACTIONS_SHA 是显式本地草稿标记。消费方交付前，必须替
 
 ## 统一阶段与运行时输入
 
-各入口均接受 config-file。check 还接受 kind/source-sha/detect-changes；release 接受 release-tag/expected-sha。部署要求 expected-sha，latest-stable 还要求 release-tag。文档产物设置不影响 npm 发布回执。
+各入口均接受 config-file。check 还接受 kind/source-sha/detect-changes；release 接受 release-tag/expected-sha。独立部署要求 expected-sha，latest-stable 还要求 release-tag。文档产物设置不影响 npm 发布回执。
 
-发布先构建文档。稳定版公告成功后，构建器返回的 SHA 与已发布包来源一致时，通过 `docs-source-sha` 交给部署。需要自动部署时，单独调用 `docs-deploy.yml`，依赖**成功的 release** 且 `docs-source-sha` 非空，将 `docs-artifact-id` 作为 `artifact-id` 传入，并沿用同一配置；不需要部署就省略该任务。不要给 `release.yml` 传平台密钥或 Pages 权限。发布调用方的 `id-token: write` 用于 npm，`contents: write` 只供独立公告任务使用。部署调用方对 GitHub Pages **只授予** `contents: read`、`pages: write`、`id-token: write`；Cloudflare 只需 `contents: read` 和平台密钥。
+标签发布默认使用当前标签。自动部署时，单独调用 `docs-deploy.yml`，将成功发布的 `release-docs` 输出传给同名输入。其中包含已验证的源码 SHA、产物 ID、标签和配置文件。预发布和未配置文档平台的包在进入部署环境前跳过。只发布包时可省略部署任务。发布调用方授予 npm 所需的 `id-token: write` 和公告所需的 `contents: write`。部署调用方对 GitHub Pages 授予 `contents: read`、`pages: write` 和 `id-token: write`，对 Cloudflare 授予 `contents: read` 并传入平台密钥。
 
 配置统一维护 setup、命令、平台、环境和策略。多站点分别选择受 Git 跟踪的配置文件，以及独立产物名称和 site-id，见[多站点蓝图](../examples/multi-site/docs.yml)。[接入指南](adoption.zh-CN.md)维护管理员配置，[发布指南](releasing.zh-CN.md)维护操作，[验证指南](verification.zh-CN.md)定义测试边界。
 

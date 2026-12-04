@@ -11,5 +11,3 @@ jobs:
     permissions:
       contents: write
       id-token: write
-    with:
-      release-tag: ${{ github.ref_name }}

@@ -16,11 +16,16 @@ test('package examples publish only on matching tag pushes with separate deploym
     assert.deepEqual(entry.on, { push: { tags: [directory === 'subpackage' ? 'widget@*' : 'v*'] } })
     const job = entry.jobs.release || entry.jobs.publish
     assert.deepEqual(job.permissions, { contents: 'write', 'id-token': 'write' })
-    assert.equal(job.with['release-tag'], '${{ github.ref_name }}')
+    assert.equal(job.with?.['release-tag'], undefined)
+    const tagDefault = workflow('release').on.workflow_call.inputs['release-tag'].default
+    const selectTag = Function('github', 'return (' + tagDefault.slice(3, -2) + ')')
+    assert.equal(selectTag({ ref_type: 'tag', ref_name: 'widget@1.2.3' }), 'widget@1.2.3')
+    assert.equal(selectTag({ ref_type: 'branch', ref_name: 'main' }), '')
     if (directory === 'matrix' || directory === 'rsp') {
       const deploy = entry.jobs.deploy
       assert.equal(deploy.needs, 'release')
-      assert.match(deploy.if, /!cancelled\(\).*needs.release.result == 'success'.*needs.release.outputs.docs-source-sha != ''/)
+      assert.deepEqual(deploy.with, { 'release-docs': '${{ needs.release.outputs.release-docs }}' })
+      assert.equal(deploy.if, directory === 'matrix' ? "${{ !cancelled() && needs.release.result == 'success' }}" : undefined)
       const provider = directory === 'matrix' ? 'pages' : 'cloudflare'
       const grants = provider === 'pages' ? { contents: 'read', pages: 'write', 'id-token': 'write' } : { contents: 'read' }
       const deployment = workflow('docs-deploy')
@@ -115,7 +120,7 @@ test('a docs-only consumer builds and reaches Pages without package.json, npm pu
   })
   assert.equal(build.status, 0, build.logs)
   const called = []
-  const deploy = composite('docs-pages', project.cwd, { 'expected-sha': build.outputs['source-sha'], 'artifact-id': build.outputs['artifact-id'] }, {}, (uses, inputs) => {
+  const deploy = composite('docs-github-pages', project.cwd, { 'expected-sha': build.outputs['source-sha'], 'artifact-id': build.outputs['artifact-id'] }, {}, (uses, inputs) => {
     called.push(uses)
     if (uses.startsWith('actions/download-artifact@')) return { 'download-path': artifact }
     if (uses.startsWith('actions/upload-pages-artifact@')) {
@@ -127,11 +132,13 @@ test('a docs-only consumer builds and reaches Pages without package.json, npm pu
   })
   assert.equal(deploy.status, 0, deploy.logs)
   assert.equal(deploy.outputs['page-url'], 'https://example.invalid/docs/')
-  assert.ok(called.some(uses => uses.startsWith('actions/deploy-pages@')))
+  assert.deepEqual(called.map(uses => uses.split('@')[0]), [
+    'actions/download-artifact', 'actions/upload-pages-artifact', 'actions/deploy-pages',
+  ])
   assert.equal(existsSync(join(project.cwd, 'package.json')), false)
-  assert.equal('release-tag' in action('docs-pages').inputs, false)
+  assert.equal('release-tag' in action('docs-github-pages').inputs, false)
   writeFileSync(join(artifact, 'site/index.html'), 'changed after upload')
-  const rejected = composite('docs-pages', project.cwd, { 'expected-sha': sha, 'artifact-id': build.outputs['artifact-id'] }, {}, uses => {
+  const rejected = composite('docs-github-pages', project.cwd, { 'expected-sha': sha, 'artifact-id': build.outputs['artifact-id'] }, {}, uses => {
     assert.match(uses, /^actions\/download-artifact@/, 'Invalid artifact reached Pages')
     return { 'download-path': artifact }
   })
@@ -166,7 +173,7 @@ test('two static Workers deploy their own verified sites with isolated Wrangler 
     }, {}, (uses, inputs) => { artifact = inputs.path; return {} })
     assert.equal(build.status, 0, build.logs)
     let wranglerCalls = 0
-    const deploy = composite('docs-cloudflare', project.cwd, {
+    const deploy = composite('docs-cloudflare-workers', project.cwd, {
       'expected-sha': sha, 'artifact-name': 'docs-' + site, 'site-id': site, 'wrangler-config': docs['wrangler-config'],
     }, {}, (uses, inputs) => {
       if (uses.startsWith('actions/download-artifact@')) {
@@ -186,6 +193,7 @@ test('two static Workers deploy their own verified sites with isolated Wrangler 
       return {}
     })
     assert.equal(deploy.status, 0, deploy.logs)
+    assert.equal(deploy.outputs['preview-url'], '')
     assert.equal(wranglerCalls, 1, `Expected one Wrangler deployment for ${site}`)
     const group = workflow('docs-deploy').jobs.cloudflare.concurrency.group
       .replaceAll('github.repository', 'fixture/project').replaceAll('fromJSON(needs.validate.outputs.config).docs.site-id', site)

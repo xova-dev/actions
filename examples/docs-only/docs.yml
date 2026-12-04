@@ -10,7 +10,6 @@ jobs:
     uses: xova-dev/actions/.github/workflows/check.yml@v1
     with:
       kind: docs
-      source-sha: ${{ github.sha }}
   deploy:
     needs: build
     uses: xova-dev/actions/.github/workflows/docs-deploy.yml@v1

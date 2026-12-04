@@ -17,7 +17,10 @@ export function check(project, supplied = {}, hosted = () => ({}), context = {})
   const environment = { GITHUB_SHA: sha, GITHUB_EVENT_NAME: github.event_name, GITHUB_REF: github.ref, FIXTURE_CHECK_RUN_ID: context.check_run_id }
   const executedSteps = []
   for (const step of definition.jobs.check.steps) {
-    if (step.if && !evaluate(step.if)) continue
+    if (step.if && !evaluate(step.if)) {
+      if (step.id) steps[step.id] = { outputs: {} }
+      continue
+    }
     let result
     if (step.uses?.startsWith('$/actions/')) {
       result = composite(step.uses.slice('$/actions/'.length), project.cwd, resolve(step.with), environment, hosted)

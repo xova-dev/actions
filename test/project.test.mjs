@@ -177,7 +177,7 @@ test('independent docs checks and delivery share configuration without an npm pa
   const selected = project.read('deploy')
   assert.equal(selected.status, 0, selected.logs)
   assert.deepEqual(JSON.parse(selected.outputs.config).docs, docs)
-  const deployed = composite('docs-pages', project.cwd, { 'expected-sha': sha, 'artifact-id': built.outputs['artifact-id'] }, {}, (uses, inputs) => {
+  const deployed = composite('docs-github-pages', project.cwd, { 'expected-sha': sha, 'artifact-id': built.outputs['artifact-id'] }, {}, (uses, inputs) => {
     if (uses.startsWith('actions/download-artifact@')) return { 'download-path': artifact }
     if (uses.startsWith('actions/upload-pages-artifact@'))
       assert.equal(readFileSync(join(inputs.path, 'index.html'), 'utf8'), readFileSync(join(project.cwd, 'source.js'), 'utf8'))

@@ -42,7 +42,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
-      artifact-id: ${{ steps.checked.outputs.source-sha != '' && inputs.kind == 'docs' && steps.docs.outputs.artifact-id || '' }}
+      artifact-id: ${{ steps.checked.outputs.source-sha != '' && steps.docs.outputs.artifact-id || '' }}
       source-sha: ${{ steps.checked.outputs.source-sha }}
       code-changed: ${{ steps.checked.outputs.source-sha != '' && steps.config.outputs.code-changed || '' }}
     steps:

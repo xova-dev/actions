@@ -6,9 +6,12 @@ on:
         description: Tracked project JSON configuration at the selected source.
         type: string
         default: .github/xova.json
-      expected-sha:
+      release-docs:
+        description: Result returned by a successful release.yml. For independent deployments use the source and artifact inputs.
         type: string
-        required: true
+      expected-sha:
+        description: Exact source for an independent deployment.
+        type: string
       release-tag:
         type: string
         default: ""
@@ -25,17 +28,41 @@ on:
         required: false
 jobs:
   validate:
+    if: >-
+      inputs.release-docs != 'skip' || inputs.expected-sha != '' || inputs.release-tag != '' ||
+      inputs.artifact-id != '' || inputs.artifact-name != '' || inputs.config-file != '.github/xova.json'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
     outputs:
+      source-sha: ${{ fromJSON(steps.select.outputs.target).sha }}
+      release-tag: ${{ fromJSON(steps.select.outputs.target).tag }}
+      artifact-id: ${{ fromJSON(steps.select.outputs.target).id }}
       config: ${{ steps.config.outputs.config }}
       provider: ${{ fromJSON(steps.config.outputs.config).docs.provider }}
     steps:
+      - id: select
+        name: Resolve deployment inputs
+        env:
+          DEPLOY_INPUTS: ${{ toJSON(inputs) }}
+        run: |
+          target=$(jq -ce '
+            if .["release-docs"] == "" then
+              {sha: .["expected-sha"], tag: .["release-tag"], id: .["artifact-id"], config: .["config-file"]}
+            elif ([.["expected-sha"], .["release-tag"], .["artifact-id"], .["artifact-name"]] | any(. != "")) or .["config-file"] != ".github/xova.json" then
+              error("Use either release-docs or independent deployment inputs")
+            else
+              .["release-docs"] | fromjson |
+              if (.tag | type == "string" and length > 0) and (.config | type == "string" and length > 0) and
+                 (.id | type == "string" and test("^[1-9][0-9]*$")) then . else error("Incomplete release-docs") end
+            end |
+            if (.sha | type == "string" and test("^[0-9a-f]{40}$")) then . else error("Expected a full source SHA") end
+          ' <<< "$DEPLOY_INPUTS")
+          printf 'target=%s\n' "$target" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.expected-sha }}
+          ref: ${{ fromJSON(steps.select.outputs.target).sha }}
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
@@ -44,13 +71,13 @@ jobs:
       - id: config
         uses: $/actions/project-config
         with:
-          config-file: ${{ inputs.config-file }}
-          expected-sha: ${{ inputs.expected-sha }}
+          config-file: ${{ fromJSON(steps.select.outputs.target).config }}
+          expected-sha: ${{ fromJSON(steps.select.outputs.target).sha }}
           task: deploy
       - name: Require a release for stable deployment policy
         env:
           POLICY: ${{ fromJSON(steps.config.outputs.config).docs.deployment-policy }}
-          RELEASE_TAG: ${{ inputs.release-tag }}
+          RELEASE_TAG: ${{ fromJSON(steps.select.outputs.target).tag }}
         run: '[ "$POLICY" != latest-stable ] || test -n "$RELEASE_TAG"'
   pages:
     runs-on: ubuntu-latest
@@ -67,20 +94,20 @@ jobs:
           node-version: "24"
           package-manager-cache: false
       - id: policy
-        if: inputs.release-tag != ''
+        if: needs.validate.outputs.release-tag != ''
         uses: $/actions/latest-release
         with:
           latest-only: ${{ fromJSON(needs.validate.outputs.config).docs.deployment-policy == 'latest-stable' }}
-          release-tag: ${{ inputs.release-tag }}
-          expected-sha: ${{ inputs.expected-sha }}
+          release-tag: ${{ needs.validate.outputs.release-tag }}
+          expected-sha: ${{ needs.validate.outputs.source-sha }}
       - id: deployment
-        uses: $/actions/docs-pages
+        uses: $/actions/docs-github-pages
         with:
           site-id: ${{ fromJSON(needs.validate.outputs.config).docs.site-id }}
-          expected-sha: ${{ inputs.expected-sha }}
-          artifact-id: ${{ inputs.artifact-id }}
+          expected-sha: ${{ needs.validate.outputs.source-sha }}
+          artifact-id: ${{ needs.validate.outputs.artifact-id }}
           artifact-name: ${{ inputs.artifact-name }}
-        if: inputs.release-tag == '' || steps.policy.outputs.eligible == 'true'
+        if: needs.validate.outputs.release-tag == '' || steps.policy.outputs.eligible == 'true'
     needs: validate
     if: needs.validate.outputs.provider == 'github-pages'
   cloudflare:
@@ -96,34 +123,34 @@ jobs:
           node-version: "24"
           package-manager-cache: false
       - id: policy
-        if: inputs.release-tag != ''
+        if: needs.validate.outputs.release-tag != ''
         uses: $/actions/latest-release
         with:
           latest-only: ${{ fromJSON(needs.validate.outputs.config).docs.deployment-policy == 'latest-stable' }}
-          release-tag: ${{ inputs.release-tag }}
-          expected-sha: ${{ inputs.expected-sha }}
+          release-tag: ${{ needs.validate.outputs.release-tag }}
+          expected-sha: ${{ needs.validate.outputs.source-sha }}
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.expected-sha }}
+          ref: ${{ needs.validate.outputs.source-sha }}
           persist-credentials: false
-        if: needs.validate.outputs.provider == 'cloudflare-workers' && (inputs.release-tag == '' || steps.policy.outputs.eligible == 'true')
-      - uses: $/actions/docs-cloudflare
+        if: needs.validate.outputs.provider == 'cloudflare-workers' && (needs.validate.outputs.release-tag == '' || steps.policy.outputs.eligible == 'true')
+      - uses: $/actions/docs-cloudflare-workers
         with:
           site-id: ${{ fromJSON(needs.validate.outputs.config).docs.site-id }}
-          expected-sha: ${{ inputs.expected-sha }}
-          artifact-id: ${{ inputs.artifact-id }}
+          expected-sha: ${{ needs.validate.outputs.source-sha }}
+          artifact-id: ${{ needs.validate.outputs.artifact-id }}
           artifact-name: ${{ inputs.artifact-name }}
           working-directory: ${{ fromJSON(needs.validate.outputs.config).docs.working-directory }}
           wrangler-config: ${{ fromJSON(needs.validate.outputs.config).docs.wrangler-config }}
           api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        if: needs.validate.outputs.provider == 'cloudflare-workers' && (inputs.release-tag == '' || steps.policy.outputs.eligible == 'true')
+        if: needs.validate.outputs.provider == 'cloudflare-workers' && (needs.validate.outputs.release-tag == '' || steps.policy.outputs.eligible == 'true')
       - uses: $/actions/docs-cloudflare-pages
-        if: needs.validate.outputs.provider == 'cloudflare-pages' && (inputs.release-tag == '' || steps.policy.outputs.eligible == 'true')
+        if: needs.validate.outputs.provider == 'cloudflare-pages' && (needs.validate.outputs.release-tag == '' || steps.policy.outputs.eligible == 'true')
         with:
           site-id: ${{ fromJSON(needs.validate.outputs.config).docs.site-id }}
-          expected-sha: ${{ inputs.expected-sha }}
-          artifact-id: ${{ inputs.artifact-id }}
+          expected-sha: ${{ needs.validate.outputs.source-sha }}
+          artifact-id: ${{ needs.validate.outputs.artifact-id }}
           artifact-name: ${{ inputs.artifact-name }}
           pages-project-name: ${{ fromJSON(needs.validate.outputs.config).docs.pages-project-name }}
           api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}

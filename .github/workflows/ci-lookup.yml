@@ -1,4 +1,4 @@
-name: Look up complete CI for the native commit
+name: Verify complete CI for the native commit
 on:
   workflow_call:
     inputs:
@@ -11,10 +11,16 @@ on:
       wait-seconds:
         type: number
         default: 1800
+      run-check-on-miss:
+        description: Run the complete code check when no reusable CI is found.
+        type: boolean
+        default: false
     outputs:
       source-sha:
-        description: Exact native SHA with complete CI. An empty result requires full product checks.
-        value: ${{ jobs.lookup.outputs.source-sha }}
+        description: Verified native SHA. A lookup-only miss returns an empty string.
+        value: >-
+          ${{ jobs.lookup.outputs.source-sha ||
+          (jobs.check.outputs.source-sha == github.sha && github.sha) || '' }}
 permissions:
   contents: read
   actions: read
@@ -24,7 +30,7 @@ jobs:
     timeout-minutes: 35
     continue-on-error: true
     outputs:
-      source-sha: ${{ job.status == 'success' && steps.ci.outcome == 'success' && steps.ci.outputs.source-sha || '' }}
+      source-sha: ${{ job.status == 'success' && steps.ci.outcome == 'success' && steps.ci.outputs.source-sha == github.sha && github.sha || '' }}
       input-error: ${{ steps.ci.outputs.input-error }}
     steps:
       - uses: actions/setup-node@v7
@@ -38,14 +44,28 @@ jobs:
           config-file: ${{ inputs.config-file }}
           workflow-file: ${{ inputs.workflow-file }}
           wait-seconds: ${{ inputs.wait-seconds }}
-  reject:
+  check:
     needs: lookup
-    if: ${{ !cancelled() && (needs.lookup.outputs.input-error == 'true' || needs.lookup.result == 'skipped') }}
+    if: >-
+      ${{ !cancelled() && inputs.run-check-on-miss && needs.lookup.result != 'skipped' &&
+      needs.lookup.outputs.input-error != 'true' && !needs.lookup.outputs.source-sha }}
+    uses: ./.github/workflows/check.yml
+    permissions:
+      contents: read
+    with:
+      config-file: ${{ inputs.config-file }}
+      source-sha: ${{ github.sha }}
+  reject:
+    needs: [lookup, check]
+    if: >-
+      ${{ !cancelled() && (needs.lookup.outputs.input-error == 'true' || needs.lookup.result == 'skipped' ||
+      (inputs.run-check-on-miss && !needs.lookup.outputs.source-sha && needs.check.result != 'failure' &&
+      (needs.check.result != 'success' || needs.check.outputs.source-sha != github.sha))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Block publication after an invalid or skipped CI lookup
+      - name: Reject unverified source
         run: |
-          echo '::error::CI lookup inputs were invalid or the lookup job was skipped.'
+          echo '::error::CI lookup was invalid or skipped, or the required fallback did not verify the native SHA.'
           exit 1

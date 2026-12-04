@@ -114,7 +114,7 @@ test('preview deploys verified bytes to the dedicated Worker and reports the imm
   for (const [site, id] of ids) {
     const deploymentUrl = `https://${site}-deployment.example.invalid/`
     const siteUrl = deploymentUrl + 'guide/'
-    const deployed = composite('docs-cloudflare', project.cwd, { ...inputs, 'site-id': site, 'artifact-id': id }, { GITHUB_SHA: 'a'.repeat(40) }, (uses, options) => {
+    const deployed = composite('docs-cloudflare-workers', project.cwd, { ...inputs, 'site-id': site, 'artifact-id': id }, { GITHUB_SHA: 'a'.repeat(40) }, (uses, options) => {
       if (uses.startsWith('actions/download-artifact@')) return download(options)
       assert.match(uses, /^cloudflare\/wrangler-action@/)
       assert.equal(options.command, `preview --config site/wrangler.jsonc --name manual --ignore-base-config --tag ${sha}`)
@@ -133,13 +133,13 @@ test('preview deploys verified bytes to the dedicated Worker and reports the imm
     const summary = readFileSync(join(project.cwd, 'step-summary'), 'utf8')
     assert.ok(summary.includes(sha) && summary.includes(siteUrl))
   }
-  const missingUrl = composite('docs-cloudflare', project.cwd, inputs, {}, (uses, options) =>
+  const missingUrl = composite('docs-cloudflare-workers', project.cwd, inputs, {}, (uses, options) =>
     uses.startsWith('actions/download-artifact@') ? download(options) : { 'preview-url': 'https://stable.example.invalid' })
   assert.notEqual(missingUrl.status, 0)
   for (const change of [
     { 'artifact-id': ids.get('api') }, { 'artifact-id': '987' }, { 'preview-worker': '' }, { target: 'typo' },
   ]) {
-    const rejected = composite('docs-cloudflare', project.cwd, { ...inputs, ...change }, {}, (uses, options) => {
+    const rejected = composite('docs-cloudflare-workers', project.cwd, { ...inputs, ...change }, {}, (uses, options) => {
       assert.match(uses, /^actions\/download-artifact@/, 'Invalid preview reached Wrangler')
       return download(options)
     })

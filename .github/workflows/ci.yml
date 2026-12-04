@@ -38,15 +38,12 @@ jobs:
     name: Code workflow
     uses: ./.github/workflows/check.yml
     with:
-      kind: code
-      source-sha: ${{ github.sha }}
       config-file: examples/project/xova.json
   docs:
     name: Docs workflow
     uses: ./.github/workflows/check.yml
     with:
       kind: docs
-      source-sha: ${{ github.sha }}
       config-file: examples/project/xova.json
   verify:
     name: Outputs and artifacts

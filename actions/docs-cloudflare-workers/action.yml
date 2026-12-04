@@ -1,4 +1,4 @@
-name: Deploy a documentation artifact to Cloudflare
+name: Deploy a documentation artifact to Cloudflare Workers
 description: Deploy a verified static site using its tracked configuration and the toolkit's Wrangler version.
 inputs:
   expected-sha:
@@ -32,7 +32,7 @@ inputs:
 outputs:
   preview-url:
     description: Immutable preview site URL including its configured asset base path.
-    value: ${{ inputs.target == 'preview' && steps.site.outputs.preview-url || '' }}
+    value: ${{ steps.site.outputs.preview-url }}
 runs:
   using: composite
   steps:

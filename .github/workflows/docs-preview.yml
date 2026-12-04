@@ -98,7 +98,7 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - id: wrangler
-        uses: $/actions/docs-cloudflare
+        uses: $/actions/docs-cloudflare-workers
         with:
           target: preview
           preview-worker: ${{ vars.XOVA_DOCS_PREVIEW_WORKER }}

@@ -32,8 +32,8 @@
 | [checked-ci](../actions/checked-ci/action.yml) | 必填 expected-sha；workflow-file 默认 .github/workflows/ci.yml，config-file 默认 .github/xova.json，wait-seconds 默认 1800。成功复用精确 SHA 的完整 CI 时返回 source-sha/run-id，否则返回空来源输出并完整回退；致命输入错误返回 input-error=true 且失败，禁止回退和发布。 |
 | [npm-publish](../actions/npm-publish/action.yml) | 必填 release-tag、verify-command；可选 expected-sha、tag-prefix（v）、working-directory（.）、npm-tag（auto）、package-manager（npm）及 package-verify-command；发布成功后返回 source-sha、version、tarball-sha256 和 publication-artifact。 |
 | [docs-build](../actions/docs-build/action.yml) | 必填 expected-sha、check-command、build-command、site-directory；可选 working-directory（.）、artifact-name（默认 `documentation-<check_run_id>`）、retention-days（7）；上传产物，返回 `source-sha` 和 `artifact-id`。 |
-| [docs-pages](../actions/docs-pages/action.yml) | 必填 expected-sha；通过 `artifact-id` 或站点专属 `artifact-name` 选择一份产物；验证后部署，返回 page-url，不需要检出或 npm 依赖。 |
-| [docs-cloudflare](../actions/docs-cloudflare/action.yml) | 必填 expected-sha、api-token 和 account-id，通过 `artifact-id` 或 `artifact-name` 选择一份产物，可选 working-directory 和 wrangler-config。调用方检出精确提交，适配器验证产物并在临时目录运行固定版本的 Wrangler Action。`target` 默认为 `production`。选择 `preview` 时要求 `preview-worker`，并返回 `preview-url`。 |
+| [docs-github-pages](../actions/docs-github-pages/action.yml) | 必填 expected-sha；通过 `artifact-id` 或站点专属 `artifact-name` 选择一份产物；验证后部署，返回 page-url，不需要检出或 npm 依赖。 |
+| [docs-cloudflare-workers](../actions/docs-cloudflare-workers/action.yml) | 必填 expected-sha、api-token 和 account-id，通过 `artifact-id` 或 `artifact-name` 选择一份产物，可选 working-directory 和 wrangler-config。调用方检出精确提交，适配器验证产物并在临时目录运行固定版本的 Wrangler Action。`target` 默认为 `production`。选择 `preview` 时要求 `preview-worker`，并返回 `preview-url`。 |
 | [docs-cloudflare-pages](../actions/docs-cloudflare-pages/action.yml) | 校验所选产物，将静态 `site/` 上传到 `pages-project-name` 指定项目的生产环境。Wrangler 在检出目录之外运行，部署记录使用已校验的来源 SHA。 |
 | [latest-release](../actions/latest-release/action.yml) | 必填 release-tag、expected-sha。`latest-only=false` 接受已发布的稳定 Release，默认还要求它是最新稳定版。API 错误或来源不符则失败。 |
 

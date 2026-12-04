@@ -44,11 +44,7 @@ test('CI runs code/docs checks in parallel and verifies both outputs and the dow
   const ci = workflow('ci')
   assert.deepEqual(Object.keys(ci.jobs), ['check', 'code', 'docs', 'verify'])
   assert.equal(ci.jobs.check.needs, undefined)
-  for (const kind of ['code', 'docs']) {
-    assert.equal(ci.jobs[kind].with.kind, kind)
-    assert.equal(ci.jobs[kind].with['source-sha'], e('github.sha'))
-    assert.equal(ci.jobs[kind].with['config-file'], ci.jobs.docs.with['config-file'])
-  }
+  assert.equal(ci.jobs.code.with['config-file'], ci.jobs.docs.with['config-file'])
   const config = JSON.parse(readFileSync(join(root, ci.jobs.code.with['config-file']), 'utf8'))
   assert.equal(config.setup['install-command'], ':')
   assert.equal(config.npm, undefined)
@@ -111,13 +107,14 @@ function project(t) {
 function runPaths(project) {
   const ci = workflow('ci')
   const sha = project.git('rev-parse', 'HEAD')
-  const code = check(project, { ...ci.jobs.code.with, 'source-sha': sha }, uses => {
+  const code = check(project, ci.jobs.code.with, uses => {
     assert.doesNotMatch(uses, /upload-artifact/, 'The code path uploaded a documentation artifact')
     return {}
   })
   assert.equal(code.status, 0, code.logs)
+  assert.equal(code.outputs['artifact-id'], '')
   let artifact
-  const docs = check(project, { ...ci.jobs.docs.with, 'source-sha': sha }, (uses, values) => {
+  const docs = check(project, ci.jobs.docs.with, (uses, values) => {
     if (uses.startsWith('actions/upload-artifact@')) {
       assert.equal(values['include-hidden-files'], 'true')
       assert.equal(artifact, undefined, 'The docs path uploaded more than one artifact')
