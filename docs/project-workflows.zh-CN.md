@@ -20,8 +20,7 @@
   "schemaVersion": 1,
   "setup": {
     "toolchain": "mise",
-    "install-command": "pnpm install --frozen-lockfile",
-    "cache": { "pnpm": "pnpm-lock.yaml", "npm": "pnpm-lock.yaml" }
+    "install-command": "pnpm install --frozen-lockfile"
   },
   "code": {
     "check-command": "pnpm check"
@@ -49,9 +48,13 @@ setup 默认使用 Node 24、npm ci 和仓库根目录。文档默认继承其�
 
 ### 依赖缓存
 
-`setup.cache` 将 `npm`、`pnpm`、`uv` 映射到相对于检出根目录的锁文件路径或 glob；即使命令在子目录运行，路径仍相对于检出根目录。默认关闭所有依赖缓存。例如 `{"pnpm":"pnpm-lock.yaml","npm":"pnpm-lock.yaml","uv":"tests/skills/uv.lock"}` 启用三份独立下载缓存。文档默认继承该对象，`docs.cache` 则整体替换：`{"pnpm":"pnpm-lock.yaml"}` 表示文档仅恢复 pnpm，`{}` 关闭文档的全部依赖缓存。
+省略缓存配置时，`check.yml` 在工具链就绪后，只检查当前代码或文档任务的依赖安装目录。`npm-shrinkwrap.json` 和 `package-lock.json` 启用 npm 缓存，两者共存时优先使用前者。`pnpm-lock.yaml` 在 `PATH` 中有 `pnpm` 时启用 pnpm 缓存。两种包管理器的锁文件同时存在，或都不存在时，跳过依赖缓存。
 
-Setup 先恢复选定工具链。原生 setup-node 缓存 npm/pnpm 下载存储，不重新选择 Node 版本；actions/cache 保存现有 uv 缓存，键包含 OS、架构、工具链文件和 uv 锁文件摘要。启用的 uv 模式必须匹配文件，不另装第二份 uv。npm 缓存同时导出 `NPM_CONFIG_CACHE`，供显式接受该设置的消费者子进程使用；隔离消费项目应接受该选择，或保留自己的缓存。
+显式设置 `setup.cache` 可以指定要启用的缓存。`npm`、`pnpm`、`uv` 的值是相对于检出根目录的锁文件路径或 glob。例如 `{"pnpm":"pnpm-lock.yaml","npm":"pnpm-lock.yaml","uv":"tests/skills/uv.lock"}` 启用三份下载缓存。文档继承 `setup.cache`，也可用 `docs.cache` 整体替换。显式 `{}` 关闭依赖缓存。npm 发布任务只使用 `setup.cache` 显式指定的缓存。
+
+Setup 先恢复选定工具链。启用 npm 或 pnpm 缓存时，setup 在依赖安装目录运行 `npm config get cache` 或 `pnpm store path --silent`，将实际目录和选定锁文件的摘要交给 `actions/cache`。自动识别的锁文件按字面路径匹配，显式配置仍支持 glob。uv 的缓存键包含 OS、架构、工具链文件和 uv 锁文件摘要。启用的 uv 模式必须匹配文件，不另装第二份 uv。npm 缓存同时导出 `NPM_CONFIG_CACHE`，供显式接受该设置的消费者子进程使用；隔离消费项目应接受该选择，或保留自己的缓存。
+
+代码或文档检查启用 pnpm 缓存时，还会按操作系统、架构和选定锁文件的摘要精确恢复 `lockfile-verified.jsonl`。未命中时，检查会在安装成功后、执行项目检查前保存这一个文件。保存时沿用 `pnpm/setup` 的校验规则，要求安装前的记录完整保留，且一次安装命令最多新增一条记录。如果当前 pnpm 无法通过 `pnpm cache path` 返回元数据目录，检查仍使用 store 缓存。自动识别和显式配置的 pnpm 缓存都遵循这套规则。
 
 缓存命中与未命中都执行锁定安装及选定检查。源码、node_modules、Python 虚拟环境、构建输出、测试结果和发布凭据不进入这些依赖缓存；最终来源与同一 tarball 校验保持不变。uv 缓存是可选项，为其他项目启用前应比较恢复、上传与重新下载 wheel 的实际耗时。
 

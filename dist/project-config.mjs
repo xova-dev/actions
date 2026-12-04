@@ -84,6 +84,18 @@ function _standardSchema(schema) {
   };
   return schema;
 }
+var ValiError = class extends Error {
+  /**
+  * Creates a Valibot error with useful information.
+  *
+  * @param issues The error issues.
+  */
+  constructor(issues) {
+    super(issues[0].message);
+    this.name = "ValiError";
+    this.issues = issues;
+  }
+};
 var EMOJI_REGEX = new RegExp("^(?:[\\u{1F1E6}-\\u{1F1FF}]{2}|\\u{1F3F4}[\\u{E0061}-\\u{E007A}]{2}[\\u{E0030}-\\u{E0039}\\u{E0061}-\\u{E007A}]{1,3}\\u{E007F}|(?:\\p{Emoji}\\uFE0F\\u20E3?|\\p{Emoji_Modifier_Base}\\p{Emoji_Modifier}?|(?![\\p{Emoji_Modifier_Base}\\u{1F1E6}-\\u{1F1FF}])\\p{Emoji_Presentation})(?:\\u200D(?:\\p{Emoji}\\uFE0F\\u20E3?|\\p{Emoji_Modifier_Base}\\p{Emoji_Modifier}?|(?![\\p{Emoji_Modifier_Base}\\u{1F1E6}-\\u{1F1FF}])\\p{Emoji_Presentation}))*)+$", "u");
 // @__NO_SIDE_EFFECTS__
 function regex(requirement, message$1) {
@@ -347,6 +359,11 @@ function union(options, message$1) {
     }
   });
 }
+function parse(schema, input, config$1) {
+  const dataset = schema["~run"]({ value: input }, /* @__PURE__ */ getGlobalConfig(config$1));
+  if (dataset.issues) throw new ValiError(dataset.issues);
+  return dataset.value;
+}
 // @__NO_SIDE_EFFECTS__
 function pipe(...pipe$1) {
   return _standardSchema({
@@ -392,7 +409,7 @@ var projectSchema = strictObject({
     "node-version": optional(command, "24"),
     "install-command": optional(command, "npm ci"),
     "working-directory": optional(command, "."),
-    cache: optional(cache, {})
+    cache: optional(cache)
   }), {}),
   code: optional(strictObject({
     "check-command": optional(command),
@@ -445,6 +462,7 @@ function parseProjectConfig(input, task) {
   const { setup, code, npm, docs } = result.output;
   docs["working-directory"] ??= setup["working-directory"];
   docs["install-command"] ??= setup["install-command"];
+  setup.cache ??= parse(cache, {});
   docs.cache ??= { ...setup.cache };
   if (task === "docs" || task === "release" && docs.provider !== "none")
     required(docs, ["check-command", "build-command", "site-directory"], "docs");

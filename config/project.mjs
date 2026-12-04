@@ -18,7 +18,7 @@ export const projectSchema = v.strictObject({
     'node-version': v.optional(command, '24'),
     'install-command': v.optional(command, 'npm ci'),
     'working-directory': v.optional(command, '.'),
-    cache: v.optional(cache, {}),
+    cache: v.optional(cache),
   }), {}),
   code: v.optional(v.strictObject({
     'check-command': v.optional(command),
@@ -72,6 +72,7 @@ export function parseProjectConfig(input, task) {
   const { setup, code, npm, docs } = result.output
   docs['working-directory'] ??= setup['working-directory']
   docs['install-command'] ??= setup['install-command']
+  setup.cache ??= v.parse(cache, {})
   docs.cache ??= { ...setup.cache }
   if (task === 'docs' || (task === 'release' && docs.provider !== 'none'))
     required(docs, ['check-command', 'build-command', 'site-directory'], 'docs')

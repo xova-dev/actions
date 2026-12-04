@@ -26,7 +26,7 @@ Local fixtures do not establish hosted GitHub job/step metadata, failed-job outp
 
 ## Dependency cache verification
 
-Dependency-cache regressions execute the shipped setup steps, replacing hosted cache/tool APIs and the uv directory lookup. They cover hits/misses before real installation, npm cache selection reaching the code command, docs cache replacement, disabled caches without lockfiles/uv, and missing uv locks or failed lookup stopping before installation. Configuration tests preserve unknown-field/type rejection and validate independent defaults and docs inheritance. Native setup-node/actions/cache storage and hosted speed gains require subsequent remote CI evidence; local tests do not establish cache transport or timing.
+Dependency-cache regressions execute the shipped setup steps, replacing hosted cache/tool APIs and the uv directory lookup. They cover hits/misses before real installation, npm cache selection reaching the code command, docs cache replacement, disabled caches without lockfiles/uv, and missing uv locks or failed lookup stopping before installation. Configuration tests preserve unknown-field/type rejection and validate independent defaults and docs inheritance. Hosted actions/cache storage and hosted speed gains require subsequent remote CI evidence; local tests do not establish cache transport or timing.
 
 ## Valibot equivalence verification
 

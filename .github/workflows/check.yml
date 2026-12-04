@@ -73,7 +73,8 @@ jobs:
           node-version: ${{ fromJSON(steps.config.outputs.setup).node-version }}
           install-command: ${{ fromJSON(steps.config.outputs.setup).install-command }}
           working-directory: ${{ fromJSON(steps.config.outputs.setup).working-directory }}
-          cache: ${{ toJSON(fromJSON(steps.config.outputs.setup).cache) }}
+          cache: ${{ fromJSON(steps.config.outputs.setup).cache && toJSON(fromJSON(steps.config.outputs.setup).cache) || 'auto' }}
+          cache-pnpm-verification: 'true'
       - name: Validate source before code checks
         if: inputs.kind == 'code'
         uses: $/actions/check-source

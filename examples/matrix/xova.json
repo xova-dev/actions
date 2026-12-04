@@ -2,8 +2,7 @@
   "schemaVersion": 1,
   "setup": {
     "toolchain": "mise",
-    "install-command": "pnpm install --frozen-lockfile",
-    "cache": { "pnpm": "pnpm-lock.yaml" }
+    "install-command": "pnpm install --frozen-lockfile"
   },
   "code": {
     "check-command": "pnpm release:check && pnpm exec vitest run test/scripts/release-workflows.test.js",

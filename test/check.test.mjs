@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -147,17 +148,41 @@ test('code and docs use their selected install command, directory and cache', t 
       config.docs['check-command'] = 'test -f docs-installed'
     })
     project.write('guide/source.js', 'export const answer = 42')
+    project.write('guide/package-lock.json', '{}')
+    project.write('package-lock.json', '{}')
     project.commit('docs: add guide source')
     const caches = []
     const checked = check(project, { kind }, (uses, inputs) => {
-      if (inputs.cache) caches.push(inputs.cache)
+      if (uses.startsWith('actions/cache@')) caches.push(inputs.key)
       return {}
     })
     assert.equal(checked.status, 0, checked.logs)
-    assert.deepEqual(caches, kind === 'code' ? ['npm'] : [])
+    const hash = createHash('sha256').update(readFileSync(join(project.cwd, 'package.json'))).digest('hex')
+    assert.deepEqual(caches, kind === 'code' ? [`node-cache-fixture-os-${process.arch}-npm-${hash}`] : [])
     assert.equal(existsSync(join(project.cwd, 'guide/docs-installed')), kind === 'docs')
     assert.equal(existsSync(join(project.cwd, 'code-installed')), kind === 'code')
   }
   const publishSetup = workflow('release').jobs.publish.steps.find(step => step.uses === '$/actions/setup')
   assert.match(publishSetup.with.cache, /\.setup\.cache/)
+  assert.equal(publishSetup.with['cache-pnpm-verification'], undefined)
+  assert.equal(workflow('check').jobs.check.steps.find(step => step.uses === '$/actions/setup').with['cache-pnpm-verification'], 'true')
+})
+
+test('checks detect the lockfile in their own install directory when cache is omitted', t => {
+  const project = configured(t, config => { config.docs['working-directory'] = 'user guide' })
+  project.write('package-lock.json', '{}')
+  project.write('user guide/package-lock.json', '{}')
+  project.write('user guide/npm-shrinkwrap.json', '{"lockfileVersion":3}')
+  project.write('user guide/source.js', 'export const answer = 42')
+  project.commit('test: configure independent installs')
+  for (const [kind, lock] of [['code', 'package-lock.json'], ['docs', 'user guide/npm-shrinkwrap.json']]) {
+    const caches = []
+    const checked = check(project, { kind }, (uses, inputs) => {
+      if (uses.startsWith('actions/cache@')) caches.push(inputs.key)
+      return {}
+    })
+    assert.equal(checked.status, 0, checked.logs)
+    const hash = createHash('sha256').update(readFileSync(join(project.cwd, lock))).digest('hex')
+    assert.deepEqual(caches, [`node-cache-fixture-os-${process.arch}-npm-${hash}`])
+  }
 })

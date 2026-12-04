@@ -14,7 +14,7 @@ does not establish npm OIDC, publication or deployment acceptance.
 
 Start with [project workflows](docs/project-workflows.md): one declarative configuration for ordinary CI, manual documentation preview, independent site deployment and tag releases. Product matrices and event policy remain in consumers; setup and common checks stay here. Custom jobs compose [operation actions](docs/architecture.md#public-actions) directly.
 
-Ordinary CI runs `code` and `docs` in parallel. Optional [dependency caches](docs/project-workflows.md#dependency-caches) speed up installation; they never replace checks. Successful npm jobs save a [publication result](docs/publication-results.md).
+Ordinary CI runs `code` and `docs` in parallel. Checks detect [npm or pnpm dependency caches](docs/project-workflows.md#dependency-caches) from the lockfile in each install directory. Successful npm jobs save a [publication result](docs/publication-results.md).
 
 ## Choose an entry
 

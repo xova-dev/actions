@@ -8,7 +8,7 @@
 
 优先使用[项目工作流](docs/project-workflows.zh-CN.md)：一份声明式配置覆盖普通 CI、手动文档预览、纯文档部署和 tag 发布。产品矩阵和事件策略留在消费方，setup 和通用校验留在本仓库；自定义任务直接组合[操作 actions](docs/architecture.zh-CN.md#公共-actions)。
 
-普通 CI 并行运行 `code` 和 `docs`。可选的[依赖缓存](docs/project-workflows.zh-CN.md#依赖缓存)只加速安装，不替代检查。npm 发布成功后保存[发布结果](docs/publication-results.zh-CN.md)。
+普通 CI 并行运行 `code` 和 `docs`。检查任务根据各自安装目录中的锁文件自动选择 [npm 或 pnpm 依赖缓存](docs/project-workflows.zh-CN.md#依赖缓存)。npm 发布成功后保存[发布结果](docs/publication-results.zh-CN.md)。
 
 ## 选择入口
 

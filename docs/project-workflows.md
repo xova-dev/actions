@@ -20,8 +20,7 @@ These are separate permission boundaries: PR checks need contents:read only. All
   "schemaVersion": 1,
   "setup": {
     "toolchain": "mise",
-    "install-command": "pnpm install --frozen-lockfile",
-    "cache": { "pnpm": "pnpm-lock.yaml", "npm": "pnpm-lock.yaml" }
+    "install-command": "pnpm install --frozen-lockfile"
   },
   "code": {
     "check-command": "pnpm check"
@@ -49,9 +48,13 @@ setup defaults to Node 24, npm ci and repository root. Documentation inherits it
 
 ### Dependency caches
 
-`setup.cache` maps `npm`, `pnpm` and `uv` to a lockfile path or glob relative to the checkout root, including when commands run in a subdirectory. All caches default to disabled. For example, `{"pnpm":"pnpm-lock.yaml","npm":"pnpm-lock.yaml","uv":"tests/skills/uv.lock"}` enables three independent download caches. Documentation inherits this object; `docs.cache` replaces it in full, so `{"pnpm":"pnpm-lock.yaml"}` restores only pnpm for docs and `{}` disables all dependency caches there.
+When cache settings are omitted, `check.yml` inspects the code or docs installation directory after toolchain setup. It selects npm for `npm-shrinkwrap.json` or `package-lock.json` (in that order), or pnpm for `pnpm-lock.yaml` if `pnpm` is on `PATH`. If both managers have lockfiles, or neither does, the check skips dependency caching. Detection only examines that directory.
 
-Setup restores the selected toolchain first. Native setup-node caching manages npm/pnpm download stores without selecting another Node version; actions/cache stores the existing uv cache with OS, architecture, toolchain-file and uv-lock hashes. A selected uv pattern must match a file. No second uv installation is introduced. npm caching also exports `NPM_CONFIG_CACHE` for consumer subprocesses that explicitly accept it. Custom isolated consumers must honor that selection or retain their own cache.
+Set `setup.cache` to select caches explicitly. Keys `npm`, `pnpm` and `uv` accept lockfile paths or globs relative to the checkout root. For example, `{"pnpm":"pnpm-lock.yaml","npm":"pnpm-lock.yaml","uv":"tests/skills/uv.lock"}` enables three download caches. Docs inherit `setup.cache` unless `docs.cache` replaces the entire mapping. An explicit `{}` disables dependency caching. The npm publish job uses only explicit `setup.cache` entries.
+
+Setup restores the selected toolchain first. Setup runs `npm config get cache` and `pnpm store path --silent` in the installation directory for each enabled cache. `actions/cache` uses the resulting directory and the selected lockfile hash. Detected lockfile names are literal paths, while explicitly configured lockfile patterns support globs. The uv cache key includes OS, architecture, toolchain files and the uv lock hash. A selected uv pattern must match a file. No second uv installation is introduced. npm caching also exports `NPM_CONFIG_CACHE` for consumer subprocesses that explicitly accept it. Custom isolated consumers must honor that selection or retain their own cache.
+
+When a code or docs check caches pnpm, it also restores `lockfile-verified.jsonl` from an exact match on OS, architecture and the selected lockfile hash. On a miss, the check saves this single file immediately after a successful install, before running project checks. Following `pnpm/setup`, it requires all prior records to remain intact and allows at most one new record per install command. If pnpm cannot report its metadata directory via `pnpm cache path`, the check uses the store cache alone. This applies automatically to both detected and explicitly configured pnpm caches.
 
 Cache hits and misses both run the locked installation and all selected checks. Source, node_modules, Python virtual environments, build outputs, test results and publication credentials are not part of these dependency caches. Final-source and same-tarball checks are unchanged. uv caching is optional; measure restore/upload time against downloading wheels before enabling it for other projects.
 
