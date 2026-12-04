@@ -419,10 +419,10 @@ var projectSchema = strictObject({
   npm: optional(strictObject({
     "package-manager": optional(picklist(["npm", "pnpm"]), "npm"),
     "verify-command": optional(command),
-    "package-verify-command": optional(text, ""),
+    "tarball-verify-command": optional(text, ""),
     "tag-prefix": optional(text, "v"),
-    "npm-tag": optional(command, "auto"),
-    "environment-name": optional(command, "npm-publish")
+    "dist-tag": optional(command, "auto"),
+    environment: optional(command, "npm-publish")
   })),
   artifact: optional(strictObject({
     provider: optional(picklist(["none", "github-pages", "cloudflare-workers", "cloudflare-pages"]), "none"),
@@ -432,13 +432,13 @@ var projectSchema = strictObject({
     "working-directory": optional(command),
     "install-command": optional(command),
     cache: optional(cache),
-    "environment-name": optional(text, ""),
+    environment: optional(text, ""),
     "concurrency-group": optional(text, ""),
     kind: optional(picklist(["static", "bundle"]), "static"),
     component: optional(command, "app"),
     "wrangler-config": optional(command, "wrangler.jsonc"),
     "worker-name": optional(command),
-    "pages-project-name": optional(command),
+    "project-name": optional(command),
     "deployment-policy": optional(picklist(["always", "latest-stable"]), "latest-stable")
   }), {})
 });
@@ -474,7 +474,7 @@ function parseProjectConfig(input, task) {
   if (task === "deploy" && artifact.provider === "none")
     throw new Error("Component delivery requires a deployment provider.");
   if (task === "deploy" && artifact.provider === "cloudflare-pages")
-    required(artifact, ["pages-project-name"], "artifact");
+    required(artifact, ["project-name"], "artifact");
   if (task === "deploy" && artifact.kind === "bundle") {
     if (artifact.provider !== "cloudflare-workers") throw new Error("Unsupported deployment provider for a Worker bundle.");
     required(artifact, ["worker-name"], "artifact");

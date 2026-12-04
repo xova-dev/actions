@@ -51,7 +51,7 @@ test('one static artifact ID supplies the same bytes to all three adapters', t =
 cat "$5/index.html" > "$RUNNER_TEMP/pages-body"
 echo '{"type":"pages-deploy","url":"https://pages.example.invalid"}' > "$WRANGLER_OUTPUT_FILE_PATH"
 `)
-  const inputs = { ...selection, component: 'web', 'pages-project-name': 'guide', 'api-token': 'fixture', 'account-id': 'fixture' }
+  const inputs = { ...selection, component: 'web', 'project-name': 'guide', 'api-token': 'fixture', 'account-id': 'fixture' }
   const bodies = []
   for (const action of ['deploy-github-pages', 'deploy-cloudflare-worker', 'deploy-cloudflare-pages']) {
     const result = composite(action, project.cwd, inputs, env, (uses, options) => {
@@ -65,6 +65,31 @@ echo '{"type":"pages-deploy","url":"https://pages.example.invalid"}' > "$WRANGLE
   }
   bodies.push(readFileSync(join(temp, 'pages-body'), 'utf8'))
   assert.deepEqual(bodies, ['shared bytes', 'shared bytes', 'shared bytes'])
+})
+
+test('GitHub Pages and Cloudflare Pages download the requested artifact by name', t => {
+  const project = fixture(t)
+  project.write('out/index.html', 'handbook')
+  const temp = runner(t)
+  const artifact = join(temp, 'uploaded')
+  const artifactName = 'docs-handbook'
+  const packed = packageOutput(project, { 'artifact-name': artifactName }, artifact)
+  const selection = { 'expected-sha': packed['expected-sha'], 'artifact-name': artifactName }
+  const env = substituteNpx(temp, 'test "$3 $4" = "pages deploy"')
+  for (const [action, inputs] of [
+    ['deploy-github-pages', {}],
+    ['deploy-cloudflare-pages', { 'project-name': 'guide', 'api-token': 'fixture', 'account-id': 'fixture' }],
+  ]) {
+    const downloads = []
+    const result = composite(action, project.cwd, { ...selection, ...inputs }, env, (uses, options) => {
+      if (uses.startsWith('actions/deploy-pages@')) return { page_url: 'https://pages.example.invalid' }
+      if (!uses.startsWith('actions/download-artifact@')) return {}
+      downloads.push([options.name, options['artifact-ids']])
+      return { 'download-path': artifact }
+    })
+    assert.equal(result.status, 0, action + ': ' + result.logs)
+    assert.deepEqual(downloads, [[artifactName, '']], action)
+  }
 })
 
 test('prebuilt Worker modules deploy from a downloaded bundle with no source checkout', t => {

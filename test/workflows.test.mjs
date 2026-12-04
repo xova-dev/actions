@@ -13,7 +13,7 @@ const fields = cwd => Object.fromEntries(readFileSync(join(cwd, 'step-output'), 
 }))
 function candidate(project, env = {}) {
   return runStep(actionStep('npm-publish', 'candidate').run, project.cwd, {
-    RELEASE_TAG: 'v0.2.0', NPM_TAG: 'auto', VERIFY_COMMAND: 'npm test',
+    RELEASE_TAG: 'v0.2.0', NPM_DIST_TAG: 'auto', VERIFY_COMMAND: 'npm test',
     GITHUB_SHA: project.git('rev-parse', 'HEAD'), GITHUB_REF: 'refs/tags/' + (env.RELEASE_TAG || 'v0.2.0'), ...env,
   })
 }
@@ -44,7 +44,7 @@ test('final tagged candidate accepts release notes, migrations and source change
   const project = releaseCandidate(t)
   const result = candidate(project)
   assert.equal(result.status, 0, output(result))
-  assert.deepEqual(fields(project.cwd), { 'source-sha': project.sha, version: '0.2.0', 'npm-tag': 'latest' })
+  assert.deepEqual(fields(project.cwd), { 'source-sha': project.sha, version: '0.2.0', 'dist-tag': 'latest' })
 })
 
 test('an annotated release tag on a merge candidate does not require a special commit shape', t => {
@@ -71,13 +71,40 @@ test('tag mismatch, moved checkout and empty verification cannot bypass candidat
   assert.notEqual(candidate(project).status, 0)
 })
 
+test('publication rejects event SHA or ref mismatches before exporting the candidate', t => {
+  const project = fixture(t, '0.2.0')
+  const sha = project.git('rev-parse', 'HEAD')
+  const env = {
+    RELEASE_TAG: 'v0.2.0', NPM_DIST_TAG: 'auto', VERIFY_COMMAND: 'pnpm check',
+    EXPECTED_SHA: sha, GITHUB_SHA: sha, GITHUB_REF: 'refs/tags/v0.2.0',
+  }
+  const validate = actionStep('npm-publish', 'candidate').run
+  for (const event of ['release', 'workflow_dispatch']) {
+    const result = runStep(validate, project.cwd, { ...env, GITHUB_EVENT_NAME: event })
+    assert.equal(result.status, 0, output(result))
+  }
+  for (const mismatch of [
+    { GITHUB_SHA: 'b'.repeat(40), GITHUB_REF: 'refs/heads/main' },
+    { GITHUB_SHA: 'b'.repeat(40) },
+    { GITHUB_REF: 'refs/heads/main' },
+    { GITHUB_REF: 'refs/tags/v0.1.0' },
+    { GITHUB_SHA: '' },
+    { GITHUB_REF: '' },
+  ]) {
+    project.write('step-output', '')
+    const result = runStep(validate, project.cwd, { ...env, GITHUB_EVENT_NAME: 'workflow_dispatch', ...mismatch })
+    assert.notEqual(result.status, 0, 'Publication accepted a mismatched event: ' + JSON.stringify(mismatch))
+    assert.equal(readFileSync(join(project.cwd, 'step-output'), 'utf8'), '')
+  }
+})
+
 test('prereleases select next or an explicit channel and cannot use latest', t => {
   const project = releaseCandidate(t, '0.2.0-beta.1')
   const env = { RELEASE_TAG: 'v0.2.0-beta.1' }
   assert.equal(candidate(project, env).status, 0)
-  assert.match(readFileSync(join(project.cwd, 'step-output'), 'utf8'), /npm-tag=next/)
-  assert.equal(candidate(project, { ...env, NPM_TAG: 'beta' }).status, 0)
-  assert.notEqual(candidate(project, { ...env, NPM_TAG: 'latest' }).status, 0)
+  assert.match(readFileSync(join(project.cwd, 'step-output'), 'utf8'), /dist-tag=next/)
+  assert.equal(candidate(project, { ...env, NPM_DIST_TAG: 'beta' }).status, 0)
+  assert.notEqual(candidate(project, { ...env, NPM_DIST_TAG: 'latest' }).status, 0)
 })
 
 test('canonical build metadata is preserved without making a stable version a prerelease', t => {
@@ -85,7 +112,7 @@ test('canonical build metadata is preserved without making a stable version a pr
     const project = releaseCandidate(t, version)
     const result = candidate(project, { RELEASE_TAG: 'v' + version })
     assert.equal(result.status, 0, output(result))
-    assert.deepEqual(fields(project.cwd), { 'source-sha': project.sha, version, 'npm-tag': tag })
+    assert.deepEqual(fields(project.cwd), { 'source-sha': project.sha, version, 'dist-tag': tag })
   }
 })
 
@@ -204,14 +231,13 @@ test('artifact directory allocation failures stop before provider download', t =
   assert.equal(readFileSync(join(project.cwd, 'step-output'), 'utf8'), '')
 })
 
-test('documentation adapters reject missing, ambiguous and malformed selectors before download', t => {
+test('restore-artifact rejects missing, ambiguous and malformed selectors before download', t => {
   const project = fixture(t)
-  for (const name of ['deploy-github-pages', 'deploy-cloudflare-worker', 'deploy-cloudflare-pages']) {
-    for (const inputs of [{}, { 'artifact-id': '42', 'artifact-name': 'api' }, { 'artifact-id': '1,2' }, { 'artifact-id': '1x' }]) {
-      const result = composite(name, project.cwd, inputs, {}, () => assert.fail('Invalid selector reached download'))
-      assert.notEqual(result.status, 0)
-      assert.match(result.logs, /Supply one artifact/)
-    }
+  for (const inputs of [{}, { 'artifact-id': '42', 'artifact-name': 'api' },
+    ...['0', '-1', '1,2', '1x', 'abc'].map(id => ({ 'artifact-id': id }))]) {
+    const result = composite('restore-artifact', project.cwd, inputs, {}, () => assert.fail('Invalid selector reached download'))
+    assert.notEqual(result.status, 0)
+    assert.match(result.logs, /Supply one artifact/)
   }
 })
 

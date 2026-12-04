@@ -5,7 +5,7 @@
   },
   "artifact": {
     "provider": "cloudflare-pages",
-    "pages-project-name": "handbook",
+    "project-name": "handbook",
     "check-command": "node --check build.mjs",
     "build-command": "node build.mjs",
     "output-directory": "_site",

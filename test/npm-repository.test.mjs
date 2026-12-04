@@ -17,7 +17,7 @@ test('candidate accepts common npm repository forms while matching GitHub identi
     const sha = project.commit('chore: package metadata')
     project.git('tag', '-f', 'v0.1.0')
     const result = runStep(actionStep('npm-publish', 'candidate').run, project.cwd, {
-      RELEASE_TAG: 'v0.1.0', NPM_TAG: 'auto', VERIFY_COMMAND: 'npm test',
+      RELEASE_TAG: 'v0.1.0', NPM_DIST_TAG: 'auto', VERIFY_COMMAND: 'npm test',
       GITHUB_SHA: sha, GITHUB_REF: 'refs/tags/v0.1.0',
     })
     assert.equal(result.status, 0, JSON.stringify(repository) + ': ' + output(result))
@@ -39,7 +39,7 @@ test('invalid or mismatched repository metadata fails before verification and ca
     project.git('tag', '-f', 'v0.1.0')
     project.write('step-output', '')
     const result = runStep(actionStep('npm-publish', 'candidate').run, project.cwd, {
-      RELEASE_TAG: 'v0.1.0', NPM_TAG: 'auto', VERIFY_COMMAND: 'npm test',
+      RELEASE_TAG: 'v0.1.0', NPM_DIST_TAG: 'auto', VERIFY_COMMAND: 'npm test',
       GITHUB_SHA: sha, GITHUB_REF: 'refs/tags/v0.1.0',
     })
     assert.notEqual(result.status, 0, JSON.stringify(repository))

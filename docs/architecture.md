@@ -37,12 +37,12 @@ Each action.yml owns the authoritative input/output descriptions.
 | [project-config](../actions/project-config/action.yml) | Validate tracked JSON from a clean exact source, normalize defaults, and optionally classify ordinary CI changes. |
 | [check-source](../actions/check-source/action.yml) | Requires expected-sha; verifies HEAD and clean tracked files/index without reading configuration, then returns source-sha. |
 | [checked-ci](../actions/checked-ci/action.yml) | Requires expected-sha; workflow-file defaults to .github/workflows/ci.yml, config-file to .github/xova.json and wait-seconds to 1800. Returns source-sha/run-id only for reusable complete CI at the exact SHA; empty source outputs require complete fallback. Fatal input errors emit input-error=true and fail, blocking fallback and publication. |
-| [npm-publish](../actions/npm-publish/action.yml) | Requires release-tag and verify-command; optional expected-sha, tag-prefix (v), working-directory (.), npm-tag (auto), package-manager (npm) and package-verify-command. Returns source-sha/version, tarball-sha256 and publication-artifact-name after publication. |
+| [npm-publish](../actions/npm-publish/action.yml) | Requires release-tag and verify-command; optional expected-sha, tag-prefix (v), working-directory (.), dist-tag (auto), package-manager (npm) and tarball-verify-command. Returns source-sha/version, tarball-sha256 and receipt-artifact-name after publication. |
 | [pack-artifact](../actions/pack-artifact/action.yml) | Pass `expected-sha` and `output-directory`. Run project checks and build first, or use `check.yml` to orchestrate both commands and packing. Returns `source-sha` and `artifact-id`. |
 | [restore-artifact](../actions/restore-artifact/action.yml) | Each deploy adapter calls this internally. It downloads by ID or name, verifies the manifest and content digest, and returns `payload-directory` and `source-sha`. |
 | [deploy-github-pages](../actions/deploy-github-pages/action.yml) | Requires expected-sha and either `artifact-id` or a site-specific `artifact-name`. Validates then deploys, returning `url`. Does not need checkout or npm dependencies. |
 | [deploy-cloudflare-worker](../actions/deploy-cloudflare-worker/action.yml) | `static` reads serving configuration from the selected commit. `bundle` checks `worker-name` and deploys with the packaged config without checking out source. Static previews require `preview-worker` and return the immutable `url` including the site base path. |
-| [deploy-cloudflare-pages](../actions/deploy-cloudflare-pages/action.yml) | Validates the selected artifact and uploads its static `payload/` to the production environment of `pages-project-name`. Wrangler runs outside the checkout and records the verified source SHA on the deployment. |
+| [deploy-cloudflare-pages](../actions/deploy-cloudflare-pages/action.yml) | Validates the selected artifact and uploads its static `payload/` to the production environment of `project-name`. Wrangler runs outside the checkout and records the verified source SHA on the deployment. |
 | [check-release-eligibility](../actions/check-release-eligibility/action.yml) | Requires release-tag and expected-sha. `latest-only=false` accepts an already published stable Release; the default additionally requires it to be latest. API errors/source mismatches fail. |
 
 Operation composites install no project tools/dependencies; setup is the explicit installation action. Supply Node 24 and Bash; npm
@@ -67,7 +67,7 @@ Verification explicitly performs required generation and builds. Select npm or
 pnpm via package-manager; both disable pack lifecycle scripts, and npm publication
 uses --ignore-scripts. The default npm packer rejects catalog:/workspace: dependencies;
 pnpm projects select pnpm explicitly. Tests cover native npm and pnpm 12 packing.
-Optional package-verify-command receives the absolute TARBALL path for checks of
+Optional tarball-verify-command receives the absolute TARBALL path for checks of
 that file. Before publication, source/index/HEAD and the original tarball SHA-256
 are checked again. The exact tarball is published without repacking. Without the
 optional command, package identity/consistency does not imply product compatibility.
@@ -75,7 +75,7 @@ The publication composite runs candidate preflight, then native
 release-it with --no-increment and the toolkit's isolated publication configDir.
 The candidate plugin adds package checks; release-it's built-in npm plugin publishes
 the file. Consumer release-it hooks/plugins, Git delivery and version changes are
-excluded from this CI entry. After npm succeeds, it writes publication-result.json and a job summary, then uploads only that result as an artifact. Public outputs include source-sha/version, tarball-sha256 and publication-artifact-name; see the [result contract](publication-results.md).
+excluded from this CI entry. After npm succeeds, it writes publication-result.json and a job summary, then uploads only that result as an artifact. Public outputs include source-sha/version, tarball-sha256 and receipt-artifact-name; see the [result contract](publication-results.md).
 Preflight and subsequent candidate checks read npm's effective dry-run configuration
 and require false. A dry run inherited from environment or .npmrc must not produce
 successful publication outputs. The action rejects it rather than overriding it

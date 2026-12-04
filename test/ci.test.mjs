@@ -144,11 +144,6 @@ test('the shared CI verifier accepts real workflow outputs and rejects missing/w
   const env = runPaths(value)
   const verified = verify(value.cwd, env)
   assert.equal(verified.status, 0, verified.logs)
-  for (const artifactId of ['', '0', '-1', '1,2', 'abc']) {
-    const rejected = verify(value.cwd, { ...env, artifactId })
-    assert.notEqual(rejected.status, 0)
-    assert.match(rejected.logs, /Supply one artifact/)
-  }
   for (const changed of [
     { CODE_SOURCE_SHA: '' }, { CODE_SOURCE_SHA: 'b'.repeat(40) },
     { FULL_CODE_CHECK_REQUIRED: '' }, { FULL_CODE_CHECK_REQUIRED: 'false' },

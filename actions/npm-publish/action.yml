@@ -10,7 +10,7 @@ inputs:
   package-manager:
     description: npm or pnpm; use the project's native packer. Install it before invoking this action.
     default: npm
-  package-verify-command:
+  tarball-verify-command:
     description: Optional checks consuming the already packed file through the absolute TARBALL environment variable.
     default: ''
   expected-sha:
@@ -22,7 +22,7 @@ inputs:
   working-directory:
     description: Package directory in the checked-out repository.
     default: '.'
-  npm-tag:
+  dist-tag:
     description: auto selects latest for stable versions and next for prereleases.
     default: auto
 outputs:
@@ -35,9 +35,9 @@ outputs:
   tarball-sha256:
     description: SHA-256 of the exact verified and published tarball.
     value: ${{ steps.publish.outputs.tarball-sha256 }}
-  publication-artifact-name:
+  receipt-artifact-name:
     description: Name of the same-run artifact containing publication-result.json for the confirmed npm publication.
-    value: ${{ steps.publish.outputs.publication-artifact-name }}
+    value: ${{ steps.publish.outputs.receipt-artifact-name }}
 runs:
   using: composite
   steps:
@@ -49,7 +49,7 @@ runs:
         XOVA_ACTION_PATH: ${{ github.action_path }}
         RELEASE_TAG: ${{ inputs.release-tag }}
         TAG_PREFIX: ${{ inputs.tag-prefix }}
-        NPM_TAG: ${{ inputs.npm-tag }}
+        NPM_DIST_TAG: ${{ inputs.dist-tag }}
         VERIFY_COMMAND: ${{ inputs.verify-command }}
         PACKAGE_MANAGER: ${{ inputs.package-manager }}
         EXPECTED_SHA: ${{ inputs.expected-sha }}
@@ -62,9 +62,9 @@ runs:
         XOVA_ACTION_PATH: ${{ github.action_path }}
         RELEASE_TAG: ${{ inputs.release-tag }}
         TAG_PREFIX: ${{ inputs.tag-prefix }}
-        NPM_TAG: ${{ steps.candidate.outputs.npm-tag }}
+        NPM_DIST_TAG: ${{ steps.candidate.outputs.dist-tag }}
         VERIFY_COMMAND: ${{ inputs.verify-command }}
-        PACKAGE_VERIFY_COMMAND: ${{ inputs.package-verify-command }}
+        TARBALL_VERIFY_COMMAND: ${{ inputs.tarball-verify-command }}
         PACKAGE_MANAGER: ${{ inputs.package-manager }}
         EXPECTED_SHA: ${{ steps.candidate.outputs.source-sha }}
         EXPECTED_VERSION: ${{ steps.candidate.outputs.version }}
@@ -77,6 +77,6 @@ runs:
     - name: Upload npm publication receipt
       uses: actions/upload-artifact@v7
       with:
-        name: ${{ steps.publish.outputs.publication-artifact-name }}
+        name: ${{ steps.publish.outputs.receipt-artifact-name }}
         path: ${{ steps.publish.outputs.publication-result-path }}
         if-no-files-found: error

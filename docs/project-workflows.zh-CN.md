@@ -28,14 +28,14 @@
   "npm": {
     "package-manager": "pnpm",
     "verify-command": "pnpm build",
-    "package-verify-command": "pnpm test:pack"
+    "tarball-verify-command": "pnpm test:pack"
   },
   "artifact": {
     "provider": "github-pages",
     "check-command": "pnpm docs:typecheck",
     "build-command": "pnpm docs:build",
     "output-directory": "docs/.vitepress/dist",
-    "environment-name": "github-pages",
+    "environment": "github-pages",
     "concurrency-group": "github-pages",
     "deployment-policy": "latest-stable"
   }
@@ -67,7 +67,7 @@ Setup 先恢复选定工具链。启用 npm 或 pnpm 缓存时，setup 在依赖
 | code | code.check-command。 |
 | artifact | artifact.check-command、artifact.build-command 和 artifact.output-directory，provider=none 时也需要。 |
 | release | `npm.verify-command`。调用 `release.yml` 时显式传入 `require-artifact: true`，才会先运行产物检查并阻止失败的构建发布 npm。 |
-| deploy | `artifact.provider` 选择平台。Cloudflare Pages 需要 `pages-project-name`。Workers 的 `static` 从源码读取配置，`bundle` 需要 `worker-name` 并从产物读取配置。 |
+| deploy | `artifact.provider` 选择平台。Cloudflare Pages 需要 `project-name`。Workers 的 `static` 从源码读取配置，`bundle` 需要 `worker-name` 并从产物读取配置。 |
 
 未使用的区块可以省略其任务专属命令。任一区块的未知字段、错误类型和显式无效值仍会报错，默认值及文档继承不变。生成的 JSON Schema 描述结构规则；task 来自工作流输入，因此由解析器执行上表的任务规则。
 
@@ -113,7 +113,7 @@ PENDING_ACTIONS_SHA 是显式本地草稿标记。消费方交付前，必须替
 
 各入口均接受 `config-file`。`check.yml` 用 `task` 选择任务，可在执行项目命令前要求 `source-sha` 可从本仓库分支或标签到达。`release.yml` 接受 `release-tag` 和 `expected-sha`。`deploy.yml` 要求 `source-sha`，并通过 `artifact-id`、`artifact-name` 二选一定位产物。`latest-stable` 的生产部署还要求 `release-tag`。
 
-发布成功且 `needs.release.outputs.deployable == 'true'` 时，调用 `deploy.yml`，传入发布输出的 `source-sha`、`artifact-id`、对应的 `release-tag` 和发布使用的 `config-file`（两边均默认为 `.github/xova.json`）。预发布和仅发布包的流程返回 `deployable: 'false'`。使用 `provider: none` 时，构建成功仍返回 `artifact-id`，`deployable` 为 `'false'`。发布调用方授予 `id-token: write` 和 `contents: write`，部署调用方单独授予 GitHub Pages 权限或 Cloudflare 凭据。
+发布成功且 `needs.release.outputs.deployable == 'true'` 时，调用 `deploy.yml`，传入发布输出的 `source-sha`、`artifact-id`、对应的 `release-tag` 和发布使用的 `config-file`（两边均默认为 `.github/xova.json`）。目标环境仍会判断部署策略。例如，已有更新的稳定版时，`latest-stable` 会跳过本次部署。预发布和仅发布包的流程返回 `deployable: 'false'`。使用 `provider: none` 时，构建成功仍返回 `artifact-id`，`deployable` 为 `'false'`。发布调用方授予 `id-token: write` 和 `contents: write`，部署调用方单独授予 GitHub Pages 权限或 Cloudflare 凭据。
 
 配置统一维护 setup、命令、平台、环境和策略。多站点分别选择受 Git 跟踪的配置文件，以及独立产物名称和 component，见[多站点蓝图](../examples/multi-site/docs.yml)。[接入指南](adoption.zh-CN.md)维护管理员配置，[发布指南](releasing.zh-CN.md)维护操作，[验证指南](verification.zh-CN.md)定义测试边界。
 

@@ -120,7 +120,7 @@
           "type": "string",
           "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
         },
-        "package-verify-command": {
+        "tarball-verify-command": {
           "type": "string",
           "pattern": "^[^\\r\\n\\0]*$",
           "default": ""
@@ -130,12 +130,12 @@
           "pattern": "^[^\\r\\n\\0]*$",
           "default": "v"
         },
-        "npm-tag": {
+        "dist-tag": {
           "type": "string",
           "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$",
           "default": "auto"
         },
-        "environment-name": {
+        "environment": {
           "type": "string",
           "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$",
           "default": "npm-publish"
@@ -223,7 +223,7 @@
           "required": [],
           "additionalProperties": false
         },
-        "environment-name": {
+        "environment": {
           "type": "string",
           "pattern": "^[^\\r\\n\\0]*$",
           "default": ""
@@ -255,7 +255,7 @@
           "type": "string",
           "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
         },
-        "pages-project-name": {
+        "project-name": {
           "type": "string",
           "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
         },

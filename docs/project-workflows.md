@@ -28,14 +28,14 @@ These are separate permission boundaries: PR checks need contents:read only. All
   "npm": {
     "package-manager": "pnpm",
     "verify-command": "pnpm build",
-    "package-verify-command": "pnpm test:pack"
+    "tarball-verify-command": "pnpm test:pack"
   },
   "artifact": {
     "provider": "github-pages",
     "check-command": "pnpm docs:typecheck",
     "build-command": "pnpm docs:build",
     "output-directory": "docs/.vitepress/dist",
-    "environment-name": "github-pages",
+    "environment": "github-pages",
     "concurrency-group": "github-pages",
     "deployment-policy": "latest-stable"
   }
@@ -67,7 +67,7 @@ Required settings follow the selected task:
 | code | code.check-command. |
 | artifact | artifact.check-command, artifact.build-command and artifact.output-directory, including provider=none. |
 | release | `npm.verify-command`. Pass `require-artifact: true` to `release.yml` to make successful component verification a prerequisite for npm publication. |
-| deploy | `artifact.provider` selects the platform. Cloudflare Pages requires `pages-project-name`. Workers reads static config from source. Bundles require `worker-name` and supply their config inside the artifact. |
+| deploy | `artifact.provider` selects the platform. Cloudflare Pages requires `project-name`. Workers reads static config from source. Bundles require `worker-name` and supply their config inside the artifact. |
 
 Unused sections may omit their task-specific commands. Unknown fields, invalid types and explicitly invalid values still fail in every section; defaults and docs inheritance are unchanged. The generated JSON Schema describes structural rules, while the parser enforces this task table because task is a workflow input.
 
@@ -113,7 +113,7 @@ Only source checks are reused. Publication still verifies the actual tarball and
 
 All entries accept `config-file`. `check.yml` selects a `task` and can require a reachable `source-sha` before executing project commands. `release.yml` accepts `release-tag` and `expected-sha`. `deploy.yml` requires `source-sha` and exactly one of `artifact-id` or `artifact-name`. Production with `latest-stable` also requires `release-tag`.
 
-After a successful release, call `deploy.yml` when `needs.release.outputs.deployable == 'true'`. Pass its `source-sha` and `artifact-id`, the release tag, and the same `config-file` used for publication (both default to `.github/xova.json`). Prereleases and package-only releases return `deployable: 'false'`. With `provider: none`, a successful build still returns its `artifact-id` and `deployable` is `'false'`. Grant `id-token: write` and `contents: write` to the release caller. Give the deployment caller GitHub Pages permissions or the Cloudflare credentials for its provider.
+After a successful release, call `deploy.yml` when `needs.release.outputs.deployable == 'true'`. Pass its `source-sha` and `artifact-id`, the release tag, and the same `config-file` used for publication (both default to `.github/xova.json`). The target environment evaluates deployment policy. For example, `latest-stable` skips a stable release if a newer stable release already exists. Prereleases and package-only releases return `deployable: 'false'`. With `provider: none`, a successful build still returns its `artifact-id` and `deployable` is `'false'`. Grant `id-token: write` and `contents: write` to the release caller. Give the deployment caller GitHub Pages permissions or the Cloudflare credentials for its provider.
 
 Configuration owns setup, commands, providers, environments and policies. Multiple sites select separate tracked configuration files with distinct artifact names and component names; see the [multi-site blueprint](../examples/multi-site/docs.yml). [Adoption](adoption.md) covers administrator setup, [releasing](releasing.md) covers operations, and [verification](verification.md) defines test limits.
 

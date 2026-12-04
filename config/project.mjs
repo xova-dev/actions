@@ -28,10 +28,10 @@ export const projectSchema = v.strictObject({
   npm: v.optional(v.strictObject({
     'package-manager': v.optional(v.picklist(['npm', 'pnpm']), 'npm'),
     'verify-command': v.optional(command),
-    'package-verify-command': v.optional(text, ''),
+    'tarball-verify-command': v.optional(text, ''),
     'tag-prefix': v.optional(text, 'v'),
-    'npm-tag': v.optional(command, 'auto'),
-    'environment-name': v.optional(command, 'npm-publish'),
+    'dist-tag': v.optional(command, 'auto'),
+    environment: v.optional(command, 'npm-publish'),
   })),
   artifact: v.optional(v.strictObject({
     provider: v.optional(v.picklist(['none', 'github-pages', 'cloudflare-workers', 'cloudflare-pages']), 'none'),
@@ -41,13 +41,13 @@ export const projectSchema = v.strictObject({
     'working-directory': v.optional(command),
     'install-command': v.optional(command),
     cache: v.optional(cache),
-    'environment-name': v.optional(text, ''),
+    environment: v.optional(text, ''),
     'concurrency-group': v.optional(text, ''),
     kind: v.optional(v.picklist(['static', 'bundle']), 'static'),
     component: v.optional(command, 'app'),
     'wrangler-config': v.optional(command, 'wrangler.jsonc'),
     'worker-name': v.optional(command),
-    'pages-project-name': v.optional(command),
+    'project-name': v.optional(command),
     'deployment-policy': v.optional(v.picklist(['always', 'latest-stable']), 'latest-stable'),
   }), {}),
 })
@@ -84,7 +84,7 @@ export function parseProjectConfig(input, task) {
   if (task === 'deploy' && artifact.provider === 'none')
     throw new Error('Component delivery requires a deployment provider.')
   if (task === 'deploy' && artifact.provider === 'cloudflare-pages')
-    required(artifact, ['pages-project-name'], 'artifact')
+    required(artifact, ['project-name'], 'artifact')
   if (task === 'deploy' && artifact.kind === 'bundle') {
     if (artifact.provider !== 'cloudflare-workers') throw new Error('Unsupported deployment provider for a Worker bundle.')
     required(artifact, ['worker-name'], 'artifact')

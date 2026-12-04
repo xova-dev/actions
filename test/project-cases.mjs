@@ -17,6 +17,7 @@ export function projectCases() {
     for (const task of tasks) cases.push({ name: name + ' / ' + task, input: clone(input), task, valid: accepted(task) })
   }
   add('complete configuration with defaults', sampleConfig())
+  add('unsupported schema version', { ...sampleConfig(), schemaVersion: 2 }, () => false)
   add('minimal configuration', { schemaVersion: 1 }, () => false)
   add('npm only', { schemaVersion: 1, npm: { 'verify-command': 'npm run build' } }, task => task === 'release')
   add('docs only', { schemaVersion: 1, artifact: sampleConfig().artifact }, task => ['artifact', 'deploy'].includes(task))
@@ -49,13 +50,13 @@ export function projectCases() {
     ...['node-version', 'install-command', 'working-directory'].map(key => ['setup.' + key, 'command']),
     ['setup.toolchain', ['node', 'mise']], ['code.check-command', 'command'], ['code.docs-only-command', 'text'],
     ['code.docs-only-paths', 'patterns'], ['npm.package-manager', ['npm', 'pnpm']],
-    ...['verify-command', 'npm-tag', 'environment-name'].map(key => ['npm.' + key, 'command']),
-    ...['tag-prefix', 'package-verify-command'].map(key => ['npm.' + key, 'text']),
+    ...['verify-command', 'dist-tag', 'environment'].map(key => ['npm.' + key, 'command']),
+    ...['tag-prefix', 'tarball-verify-command'].map(key => ['npm.' + key, 'text']),
     ['artifact.kind', ['static', 'bundle']],
     ['artifact.provider', ['none', 'github-pages', 'cloudflare-workers', 'cloudflare-pages']], ['artifact.deployment-policy', ['always', 'latest-stable']],
     ...['check-command', 'build-command', 'output-directory'].map(key => ['artifact.' + key, 'docs-required']),
-    ...['working-directory', 'install-command', 'component', 'wrangler-config', 'worker-name', 'pages-project-name'].map(key => ['artifact.' + key, 'command']),
-    ...['environment-name', 'concurrency-group'].map(key => ['artifact.' + key, 'text']),
+    ...['working-directory', 'install-command', 'component', 'wrangler-config', 'worker-name', 'project-name'].map(key => ['artifact.' + key, 'command']),
+    ...['environment', 'concurrency-group'].map(key => ['artifact.' + key, 'text']),
   ]
   const values = [null, false, 0, 1, [], {}, '', ' ', '\t', '\n', 'value', '中文', 'first\nsecond', 'tail\n', 'tail\r', 'tail\r\n', '\u0000', '\\', ['docs/**'], [''], [null], ['\n'], ['tail\n']]
   for (const [path, rule] of fields) {
@@ -68,7 +69,7 @@ export function projectCases() {
         input.artifact['worker-name'] = 'fixture'
       }
       if (path === 'artifact.provider' && value === 'cloudflare-pages')
-        input.artifact['pages-project-name'] = 'handbook'
+        input.artifact['project-name'] = 'handbook'
       add(path + ' = ' + JSON.stringify(value), input, task => {
         if (Array.isArray(rule)) return rule.includes(value) && !(path === 'artifact.provider' && value === 'none' && task === 'deploy')
         if (rule === 'version') return value === 1
@@ -93,10 +94,10 @@ export function projectCases() {
   }
   const pages = sampleConfig()
   pages.artifact.provider = 'cloudflare-pages'
-  add('missing pages-project-name', pages, task => task !== 'deploy')
+  add('missing project-name', pages, task => task !== 'deploy')
   for (const provider of ['github-pages', 'cloudflare-pages', 'cloudflare-workers']) {
     const input = sampleConfig()
-    Object.assign(input.artifact, { provider, kind: 'bundle', 'pages-project-name': 'fixture' })
+    Object.assign(input.artifact, { provider, kind: 'bundle', 'project-name': 'fixture' })
     add('bundle with unsupported provider or missing Worker name / ' + provider, input, task => task !== 'deploy')
   }
   return cases

@@ -12,7 +12,7 @@ test('publication evidence escapes summary fields and uses distinct safe artifac
     GITHUB_REPOSITORY: 'fixture/project', RELEASE_TAG: 'prefix|<script>`v0.1.0',
     NPM_TOKEN: 'not-part-of-the-result',
   }
-  const checked = { version: '0.1.0', 'source-sha': project.git('rev-parse', 'HEAD'), 'npm-tag': 'latest' }
+  const checked = { version: '0.1.0', 'source-sha': project.git('rev-parse', 'HEAD'), 'dist-tag': 'latest' }
   const scoped = publicationResult(env, checked, '@scope-a/name', 'a'.repeat(64))
   const receipt = readFileSync(scoped['publication-result-path'], 'utf8')
   const summary = readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8')
@@ -21,13 +21,13 @@ test('publication evidence escapes summary fields and uses distinct safe artifac
   assert.doesNotMatch(receipt, /not-part-of-the-result|TARBALL|NPM_TOKEN/)
   assert.equal(JSON.parse(receipt).runUrl, null)
   const other = publicationResult(env, checked, '@scope/a-name', 'a'.repeat(64))
-  assert.notEqual(scoped['publication-artifact-name'], other['publication-artifact-name'])
-  for (const result of [scoped, other]) assert.match(result['publication-artifact-name'], /^[a-zA-Z0-9._-]+$/)
+  assert.notEqual(scoped['receipt-artifact-name'], other['receipt-artifact-name'])
+  for (const result of [scoped, other]) assert.match(result['receipt-artifact-name'], /^[a-zA-Z0-9._-]+$/)
 })
 
 test('the release workflow exposes the saved result', () => {
   const definition = workflow('release')
-  for (const key of ['tarball-sha256', 'publication-artifact-name']) {
+  for (const key of ['tarball-sha256', 'receipt-artifact-name']) {
     assert.equal(definition.on.workflow_call.outputs[key].value, '$' + '{{ jobs.publish.outputs.' + key + ' }}')
     assert.equal(definition.jobs.publish.outputs[key], '$' + '{{ steps.publish.outputs.' + key + ' }}')
   }

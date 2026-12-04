@@ -20,8 +20,8 @@ test('missing settings receive the complete defaults while empty strings and nul
     schemaVersion: 1,
     setup: { toolchain: 'node', 'node-version': '24', 'install-command': 'npm ci', 'working-directory': '.', cache: { npm: '', pnpm: '', uv: '' } },
     code: null,
-    npm: { 'package-manager': 'npm', 'verify-command': 'npm run build', 'package-verify-command': '', 'tag-prefix': 'v', 'npm-tag': 'auto', 'environment-name': 'npm-publish' },
-    artifact: { provider: 'none', 'check-command': '', 'build-command': '', 'output-directory': '', 'working-directory': '.', 'install-command': 'npm ci', cache: { npm: '', pnpm: '', uv: '' }, 'environment-name': '', 'concurrency-group': '', kind: 'static', component: 'app', 'wrangler-config': 'wrangler.jsonc', 'deployment-policy': 'latest-stable' },
+    npm: { 'package-manager': 'npm', 'verify-command': 'npm run build', 'tarball-verify-command': '', 'tag-prefix': 'v', 'dist-tag': 'auto', environment: 'npm-publish' },
+    artifact: { provider: 'none', 'check-command': '', 'build-command': '', 'output-directory': '', 'working-directory': '.', 'install-command': 'npm ci', cache: { npm: '', pnpm: '', uv: '' }, environment: '', 'concurrency-group': '', kind: 'static', component: 'app', 'wrangler-config': 'wrangler.jsonc', 'deployment-policy': 'latest-stable' },
   })
   const raw = { schemaVersion: 1, setup: { 'working-directory': 'packages/widget', 'install-command': 'pnpm install --frozen-lockfile' }, npm: { 'verify-command': 'pnpm build', 'tag-prefix': '' } }
   const parsed = parseProjectConfig(clone(raw), 'release')

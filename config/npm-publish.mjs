@@ -7,7 +7,7 @@ export default {
   hooks: false,
   npm: {
     publishPath: process.env.TARBALL,
-    tag: process.env.NPM_TAG,
+    tag: process.env.NPM_DIST_TAG,
     skipChecks: true,
     publishArgs: ['--access', 'public', '--provenance', '--ignore-scripts'],
   },

@@ -3,7 +3,7 @@
   "setup": { "cache": { "npm": "package-lock.json" } },
   "npm": {
     "verify-command": "npm test && npm run build",
-    "package-verify-command": "node check-package.mjs",
-    "environment-name": "public-npm"
+    "tarball-verify-command": "node check-package.mjs",
+    "environment": "public-npm"
   }
 }

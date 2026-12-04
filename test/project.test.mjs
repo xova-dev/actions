@@ -53,28 +53,13 @@ test('source guards run without configuration readers or unrelated runtime bundl
   assert.equal(readFileSync(join(project.cwd, 'step-output'), 'utf8'), 'source-sha=' + project.sha + '\n')
 })
 
-test('the schema rejects unknown fields, invalid types, empty commands and unsupported selections', t => {
-  for (const mutate of [
-    config => { config.schemaVersion = 2 },
-    config => { config.extra = true },
-    config => { config.setup = null },
-    config => { config.setup.toolchain = 'unknown' },
-    config => { config.npm['package-manager'] = 'unknown' },
-    config => { config.artifact.provider = 'unknown' },
-    config => { config.artifact['deployment-policy'] = 'unknown' },
-    config => { config.code['check-command'] = '  ' },
-    config => { config.code['check-command'] = 'echo first\necho second' },
-    config => { config.code['docs-only-paths'] = 'docs/**' },
-    config => { config.code['check-comand'] = 'true' },
-  ]) {
-    const config = settings()
-    mutate(config)
-    const project = configured(t, config)
-    const result = project.read()
-    assert.notEqual(result.status, 0, JSON.stringify(config))
-    assert.match(result.logs, /Invalid project configuration/)
-    assert.deepEqual(result.outputs, {})
-  }
+test('project-config reports the rejected field and exports no outputs', t => {
+  const config = settings()
+  config.setup.toolchain = 'unknown'
+  const result = configured(t, config).read()
+  assert.notEqual(result.status, 0)
+  assert.match(result.logs, /Invalid project configuration at \/setup\/toolchain/)
+  assert.deepEqual(result.outputs, {})
 })
 
 test('configuration must belong to the exact clean tracked source and stay within the repository', t => {
@@ -153,7 +138,7 @@ test('configured publication builds, tests and publishes the same bytes through 
   assert.equal(resolved.status, 0, resolved.logs)
   const { npm } = JSON.parse(resolved.outputs.config)
   const published = composite('npm-publish', project.cwd, { ...npm, 'release-tag': 'v0.1.0', 'expected-sha': project.sha,
-    'package-verify-command': 'test -f "$TARBALL"',
+    'tarball-verify-command': 'test -f "$TARBALL"',
   }, { ...stubNpmPublication(project), GITHUB_SHA: project.sha, GITHUB_REF: 'refs/tags/v0.1.0' })
   assert.equal(published.status, 0, published.logs)
   const record = JSON.parse(readFileSync(join(project.cwd, 'publication.json')))

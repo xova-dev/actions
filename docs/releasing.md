@@ -19,7 +19,7 @@ Standard callers use [shared release and deployment orchestration](project-workf
 3. Use only tag push to start publication. Protect the release tag pattern from
    unauthorized creation, movement or deletion. Do not also trigger on GitHub Release.
    The explicit checks/builds and native npm/pnpm
-   packing verify the final candidate. package-verify-command can test that same
+   packing verify the final candidate. tarball-verify-command can test that same
    file via TARBALL. Source and bytes are rechecked before npm OIDC publication,
    without lifecycle scripts or repacking. Required upstream jobs check the same expected-sha.
 4. CI creates the GitHub Release after npm succeeds, using the matching version

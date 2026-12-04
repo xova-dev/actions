@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { chmodSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawn } from 'node:child_process'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { test } from 'node:test'
 import { parse } from 'yaml'
+import { parseProjectConfig } from '../dist/project-config.mjs'
 import { action, actionStep, fixture, linkReleaseIt, output, root, runStep, stubNpmPublication, workflow, wranglerVersion } from './helpers.mjs'
 import { check } from './check.mjs'
 import { composite } from './composite.mjs'
@@ -47,13 +49,13 @@ test('a downloaded toolkit verifies and publishes with bundled semver and no too
   linkReleaseIt(project.cwd)
   const env = {
     ...stubNpmPublication(project), XOVA_ACTION_PATH: join(toolkit, 'actions/npm-publish'),
-    RELEASE_TAG: 'v0.2.0', NPM_TAG: 'auto', VERIFY_COMMAND: 'mkdir dist && cp source.js dist/index.js',
+    RELEASE_TAG: 'v0.2.0', NPM_DIST_TAG: 'auto', VERIFY_COMMAND: 'mkdir dist && cp source.js dist/index.js',
     GITHUB_SHA: project.git('rev-parse', 'HEAD'), GITHUB_REF: 'refs/tags/v0.2.0',
   }
   const candidate = runStep(actionStep('npm-publish', 'candidate').run, project.cwd, env)
   assert.equal(candidate.status, 0, output(candidate))
   const result = runStep(actionStep('npm-publish', 'publish').run, project.cwd, {
-    ...env, NPM_TAG: 'latest', EXPECTED_SHA: env.GITHUB_SHA, EXPECTED_VERSION: '0.2.0',
+    ...env, NPM_DIST_TAG: 'latest', EXPECTED_SHA: env.GITHUB_SHA, EXPECTED_VERSION: '0.2.0',
   })
   assert.equal(result.status, 0, output(result))
   assert.equal(existsSync(join(toolkit, 'node_modules')), false)
@@ -111,7 +113,7 @@ test('a docs-only consumer builds and reaches Pages without package.json, npm pu
   assert.equal(resolved.status, 0, resolved.logs)
   const docs = JSON.parse(resolved.outputs.config).artifact
   assert.equal(docs['deployment-policy'], 'always')
-  assert.equal(docs['environment-name'], 'documentation-live')
+  assert.equal(docs.environment, 'documentation-live')
   assert.equal(document.jobs.build.uses, 'xova-dev/actions/.github/workflows/check.yml@v1')
   assert.equal(document.jobs.deploy.uses, 'xova-dev/actions/.github/workflows/deploy.yml@v1')
   let artifact
@@ -165,7 +167,7 @@ test('two static Workers deploy their own verified sites with isolated Wrangler 
     const { artifact: docs } = JSON.parse(selected.outputs.config)
     assert.equal(docs['deployment-policy'], 'always')
     assert.equal(docs['component'], site)
-    assert.equal(docs['environment-name'], 'docs-' + site)
+    assert.equal(docs.environment, 'docs-' + site)
     const source = docs['output-directory']
     project.write(source + '/index.html', site)
     project.write(source + '/.well-known/identity', site)
@@ -244,7 +246,7 @@ require('node:fs').writeFileSync(process.env.RECORD, JSON.stringify({ cwd: proce
   assert.equal(result.status, 0, result.logs)
   const upload = JSON.parse(readFileSync(record))
   assert.deepEqual(upload.args, ['--yes', 'wrangler@' + wranglerVersion, 'pages', 'deploy', join(artifact, 'payload'),
-    '--project-name=' + docs['pages-project-name'], '--commit-hash=' + sha])
+    '--project-name=' + docs['project-name'], '--commit-hash=' + sha])
   const gitProbe = runStep('git rev-parse --is-inside-work-tree', upload.cwd)
   assert.equal(gitProbe.status, 128, `Wrangler must run outside Git: ${upload.cwd}\n${output(gitProbe)}`)
   for (const file of ['index.html', '.well-known/security.txt'])
@@ -263,4 +265,78 @@ require('node:fs').writeFileSync(process.env.RECORD, JSON.stringify({ cwd: proce
     rmSync(join(project.cwd, docs['output-directory'], '_worker.js'), { recursive: true })
   }
   assert.equal(existsSync(record), false)
+})
+
+test('RSP consumer verification installs a packed package with a cold npm cache', async t => {
+  const project = fixture(t)
+  const home = join(project.cwd, 'home')
+  mkdirSync(home)
+  const tools = join(project.cwd, 'tools')
+  mkdirSync(tools)
+  symlinkSync('/bin/bash', join(tools, 'bash'))
+  const packEnv = {
+    PATH: process.env.PATH, HOME: home, CI: 'true',
+    npm_config_userconfig: '/dev/null', npm_config_cache: join(project.cwd, 'packing-cache'),
+  }
+  function pack(directory, manifest, source) {
+    project.write(directory + '/package.json', manifest)
+    project.write(directory + '/index.js', source)
+    const [result] = JSON.parse(execFileSync('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', project.cwd], {
+      cwd: join(project.cwd, directory), encoding: 'utf8', env: packEnv,
+    }))
+    return join(project.cwd, result.filename)
+  }
+  const dependency = pack('dependency', { name: 'xova-cold-cache-dependency', version: '1.0.0' }, "module.exports = 'cold-cache-installed'\n")
+  let requests = 0
+  const server = createServer((request, response) => {
+    if (request.url !== '/dependency.tgz') { response.writeHead(404).end(); return }
+    requests++
+    response.writeHead(200, { 'content-type': 'application/octet-stream' })
+    response.end(readFileSync(dependency))
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve())))
+  const registry = 'http://127.0.0.1:' + server.address().port
+  const tarball = pack('package-to-install', {
+    name: 'xova-rsp-install-fixture', version: '1.0.0',
+    dependencies: { 'xova-cold-cache-dependency': registry + '/dependency.tgz' },
+  }, "module.exports = require('xova-cold-cache-dependency')\n")
+  project.write('package.json', { name: 'xova-rsp-check-fixture', version: '1.0.0', private: true, scripts: { 'test:pack': 'node verify-clean-install.mjs' } })
+  project.write('verify-clean-install.mjs', [
+    "import assert from 'node:assert/strict'",
+    "import { spawnSync } from 'node:child_process'",
+    "import { mkdirSync, writeFileSync } from 'node:fs'",
+    "import { createRequire } from 'node:module'",
+    "import { join } from 'node:path'",
+    "const consumer = join(process.cwd(), 'clean-consumer')",
+    "mkdirSync(consumer)",
+    "writeFileSync(join(consumer, 'package.json'), JSON.stringify({name:'consumer',version:'1.0.0',private:true}))",
+    "const allowNetwork = process.env.RSP_INSTALL_ALLOW_NETWORK === '1'",
+    "const env = {PATH:process.env.PATH, HOME:process.env.FIXTURE_HOME, CI:'true', npm_config_userconfig:'/dev/null', npm_config_registry:process.env.FIXTURE_REGISTRY, npm_config_cache:join(process.cwd(),'.cache/rsp-package-install')}",
+    "const result = spawnSync('npm', ['install','--ignore-scripts','--no-audit','--no-fund',...(allowNetwork ? [] : ['--offline']),process.env.FIXTURE_TARBALL], {cwd:consumer,env,stdio:'inherit'})",
+    "if (result.status !== 0) process.exit(result.status || 1)",
+    "const require = createRequire(join(consumer, 'package.json'))",
+    "assert.equal(require('xova-rsp-install-fixture'), 'cold-cache-installed')",
+    "writeFileSync('check-passed', String(allowNetwork))",
+  ].join('\n'))
+  const config = parseProjectConfig(JSON.parse(readFileSync(join(root, 'examples/rsp/xova.json'), 'utf8')), 'release')
+  const command = config.npm['tarball-verify-command']
+  const result = await new Promise((resolve, reject) => {
+    const child = spawn('bash', ['-e', '-o', 'pipefail', '-c', command], {
+      cwd: project.cwd, timeout: 20000,
+      env: {
+        PATH: tools + ':' + process.env.PATH, HOME: home, CI: 'true', npm_config_userconfig: '/dev/null',
+        RSP_INSTALL_ALLOW_NETWORK: '',
+        FIXTURE_HOME: home, FIXTURE_REGISTRY: registry, FIXTURE_TARBALL: tarball,
+      },
+    })
+    let logs = ''
+    child.stdout.on('data', data => { logs += data })
+    child.stderr.on('data', data => { logs += data })
+    child.on('error', reject)
+    child.on('close', status => resolve({ status, logs }))
+  })
+  assert.equal(result.status, 0, result.logs)
+  assert.equal(readFileSync(join(project.cwd, 'check-passed'), 'utf8'), 'true')
+  assert.ok(requests > 0, 'The cold cache did not fetch the local dependency tarball')
 })

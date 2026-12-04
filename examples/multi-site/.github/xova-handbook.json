@@ -6,7 +6,7 @@
     "build-command": "npm run docs:build --workspace=handbook",
     "output-directory": "sites/handbook/dist",
     "component": "handbook",
-    "environment-name": "docs-handbook",
+    "environment": "docs-handbook",
     "wrangler-config": "sites/handbook/wrangler.jsonc",
     "deployment-policy": "always"
   }

@@ -46,7 +46,7 @@ pnpm exec release-it 0.4.0 --ci --dry-run
 
 发布要求消费方锁定 release-it 21.1.3，并提供支持 OIDC 的 npm 11.5.1+。Action 先执行候选预检，再运行加载隔离[发布预设](../config/npm-publish.mjs)的原生 release-it CLI，随后上传成功的[发布结果](publication-results.zh-CN.md)。Git、版本更新、GitHub/GitLab Release 和消费方 release-it hooks/plugins 均不参与，由内置 npm 插件完成发布并报告失败。
 
-简短的[候选插件](../lib/npm-release.mjs)只补充工具库不变量：执行 verify-command 前拒绝脏的受跟踪源码或暂存区、使用所选原生工具打包、通过 tar 验证归档内的 manifest、按需通过 package-verify-command 检查文件，然后在内置发布器执行前复核源码及 tarball SHA-256。发布成功后才写入输出，不再维护独立发布引擎或 npm 认证实现。
+简短的[候选插件](../lib/npm-release.mjs)只补充工具库不变量：执行 verify-command 前拒绝脏的受跟踪源码或暂存区、使用所选原生工具打包、通过 tar 验证归档内的 manifest、按需通过 tarball-verify-command 检查文件，然后在内置发布器执行前复核源码及 tarball SHA-256。发布成功后才写入输出，不再维护独立发布引擎或 npm 认证实现。
 
 Action 记录各校验阶段及耗时，两条校验命令写出的 stdout 和 stderr 会实时显示。日志中的「交给 npm 发布器」不代表 npm 已确认发布成功。
 
@@ -56,7 +56,7 @@ Action 记录各校验阶段及耗时，两条校验命令写出的 stdout 和 s
 
 发布预检与后续候选检查要求 npm 生效的 dry-run 配置为 false，包括环境及 .npmrc 设置。继承的预演会被拒绝，既不报告为发布成功，也不强制变为真实发布。预览使用消费方 CLI 的 --dry-run。
 
-package-manager 默认 npm；catalog:/workspace: 依赖显式选择 pnpm。两者打包时均禁用生命周期脚本，verify-command 必须显式构建。package-verify-command 在包目录接收绝对路径 TARBALL，消费该文件，不重新打包。[npm 样例](../examples/npm-package/publish.yml)离线安装并检查导出行为；省略该可选命令只检查身份和一致性，不代表产品兼容性。内置 npm 发布器将同一文件交给 OIDC/provenance，包括由 pnpm 打包的文件。
+package-manager 默认 npm；catalog:/workspace: 依赖显式选择 pnpm。两者打包时均禁用生命周期脚本，verify-command 必须显式构建。tarball-verify-command 在包目录接收绝对路径 TARBALL，消费该文件，不重新打包。[npm 样例](../examples/npm-package/publish.yml)离线安装并检查导出行为；省略该可选命令只检查身份和一致性，不代表产品兼容性。内置 npm 发布器将同一文件交给 OIDC/provenance，包括由 pnpm 打包的文件。
 
 测试运行真实 release-it、npm 和 pnpm 12，仅替代远端发布与托管 API。消费 fixture 用 --omit=dev 安装源码，并接入工具库锁定的 release-it 安装，不在每项测试中重复下载开发工具。CI 单独完整安装两个 npm 样例的锁定依赖并运行其 release-it CLI。真实 OIDC、远端继承和平台验收仍未验证。
 
@@ -72,10 +72,10 @@ package-manager 默认 npm；catalog:/workspace: 依赖显式选择 pnpm。两�
 | gzip 归档的 tar 头校验和损坏 | 原生 tar 失败，unpack() 仍返回 manifest。 |
 | 有效 PAX 归档将 package/package.json 覆盖为 package/other.json | 原生 tar 应用覆盖后找不到 package/package.json；unpack() 返回名义上的 package/package.json。 |
 
-归档实验说明两种解析语义存在差异，不代表普通 npm/pnpm 输出会触发这些情况。unpack() 不能直接替代当前 manifest 校验；单独使用 pack() 只减少少量适配代码，却增加 tinyexec，并改为通过 stdout 文件名匹配选择 tarball。整体替换收益不足，因此保留原生 pack/tar、最终候选检查和同一 tarball 的 SHA-256 校验。包质量工具仍可通过 package-verify-command 消费 TARBALL。
+归档实验说明两种解析语义存在差异，不代表普通 npm/pnpm 输出会触发这些情况。unpack() 不能直接替代当前 manifest 校验；单独使用 pack() 只减少少量适配代码，却增加 tinyexec，并改为通过 stdout 文件名匹配选择 tarball。整体替换收益不足，因此保留原生 pack/tar、最终候选检查和同一 tarball 的 SHA-256 校验。包质量工具仍可通过 tarball-verify-command 消费 TARBALL。
 
 ## 其他插件
 
-其他 manifest 确需同步版本时再加入 @release-it/bumper；确需多包编排时再评估 workspace 插件。release-it-pnpm 4.6.6 声明支持 release-it 17–19，且在 bump 时发布，因此不使用。上述打包库评估解释了当前保留原生打包器的选择；已有包质量工具可以通过 package-verify-command 调用。
+其他 manifest 确需同步版本时再加入 @release-it/bumper；确需多包编排时再评估 workspace 插件。release-it-pnpm 4.6.6 声明支持 release-it 17–19，且在 bump 时发布，因此不使用。上述打包库评估解释了当前保留原生打包器的选择；已有包质量工具可以通过 tarball-verify-command 调用。
 
 参考上游[插件指南](https://github.com/release-it/release-it/blob/main/docs/plugins.md)、[配置指南](https://github.com/release-it/release-it/blob/main/docs/configuration.md)和 [Conventional Changelog](https://github.com/release-it/conventional-changelog)。

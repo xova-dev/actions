@@ -6,7 +6,7 @@
     "build-command": "npm run docs:build --workspace=api",
     "output-directory": "sites/api/dist",
     "component": "api",
-    "environment-name": "docs-api",
+    "environment": "docs-api",
     "wrangler-config": "sites/api/wrangler.jsonc",
     "deployment-policy": "always"
   }

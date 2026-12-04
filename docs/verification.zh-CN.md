@@ -22,7 +22,7 @@ verify 任务调用 [restore-artifact](../actions/restore-artifact/action.yml)�
 
 ## 完整 CI 复用验证
 
-[复用回归](../test/checked-ci.test.mjs) 执行实际 check.yml 最终来源门禁，区分完整检查、纯文档精简检查和失败检查；仅替代 GitHub API/CLI 与等待时钟。覆盖精确 SHA、仓库/事件/工作流/配置匹配、任务分页、产品矩阵失败、最新运行失败、指定 attempt、并发 rerun、等待上限及查询错误回退。用例验证共享补跑使用非默认配置，并覆盖自定义产品矩阵的发布条件。复用 CI 和当次补跑两条路径均校验实际发布的 tarball。
+[复用回归](../test/checked-ci.test.mjs) 执行实际 check.yml 最终来源门禁，区分完整检查、纯文档精简检查和失败检查；仅替代 GitHub API/CLI 与等待时钟。覆盖精确 SHA、仓库/事件/工作流/配置匹配、任务分页、产品矩阵失败、最新运行失败、指定 attempt、并发 rerun、等待上限及查询错误回退。用例验证共享补跑使用非默认配置，并覆盖自定义产品矩阵的发布条件。一条集成测试从复用 CI 结果走到模拟发布，并将发布摘要与消费方验证过的 tarball 摘要比对。发布器测试覆盖 tarball 校验失败。
 
 本地 fixture 不证明 GitHub 实际任务/步骤元数据、失败 job 输出传递、超时调度、跨仓权限或等待行为已经托管验收，也不量化提速。首次接入的旧 CI 没有完整检查标记，会执行完整回退检查。
 

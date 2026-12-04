@@ -72,7 +72,7 @@ are excluded. The built-in npm plugin handles publication and reports failure.
 The small [candidate plugin](../lib/npm-release.mjs) adds only toolkit invariants:
 reject dirty tracked sources/index before verify-command, pack with the selected
 native tool, validate the archived manifest with tar, optionally test the file
-through package-verify-command, then revalidate source and tarball SHA-256 before
+through tarball-verify-command, then revalidate source and tarball SHA-256 before
 the built-in publisher runs. Outputs are written only after publication succeeds.
 The action logs each verification stage and its duration. Both verification commands stream their stdout and stderr as they emit it; the handoff to npm is not confirmation of publication.
 There is no separate publishing engine or npm authentication implementation.
@@ -91,7 +91,7 @@ publish. Use the consumer CLI with --dry-run for previews.
 
 package-manager defaults to npm; select pnpm for catalog:/workspace: dependencies.
 Both packers disable lifecycle scripts. verify-command must build explicitly.
-package-verify-command receives the absolute TARBALL path in the package directory;
+tarball-verify-command receives the absolute TARBALL path in the package directory;
 consume that file rather than pack again. The [npm example](../examples/npm-package/publish.yml)
 installs it offline and checks its exported behavior. Omitting this optional
 command checks identity/consistency, not product compatibility. The built-in npm
@@ -124,7 +124,7 @@ for the current manifest verification. pack() alone would remove only a small
 adapter while adding tinyexec and selecting a tarball via stdout filename matching.
 The combined replacement does not justify its cost here: retain native pack/tar,
 the final candidate checks and the exact-tarball SHA-256 check. Package-quality
-tools can still consume TARBALL through package-verify-command.
+tools can still consume TARBALL through tarball-verify-command.
 
 ## Additional plugins
 
@@ -133,7 +133,7 @@ evaluate workspace plugins when multiple packages actually need orchestration.
 release-it-pnpm 4.6.6 declares release-it 17–19 support and publishes during bump,
 so it is not used here. The packing evaluation above explains the current choice
 to retain native packers. Existing package-quality tools can run through
-package-verify-command.
+tarball-verify-command.
 
 See upstream [plugins](https://github.com/release-it/release-it/blob/main/docs/plugins.md),
 [configuration](https://github.com/release-it/release-it/blob/main/docs/configuration.md)

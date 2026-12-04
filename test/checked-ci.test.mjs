@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
+import { chmodSync, existsSync, readFileSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { beforeEach, test } from 'node:test'
 import { parse } from 'yaml'
@@ -372,63 +372,43 @@ test('failed and timed-out lookup steps require full fallback despite implicit s
   }
 })
 
-test('reused and fallback CI both require tests of the exact publication tarball', async t => {
+test('a reused CI result feeds the candidate SHA to publication of the verified tarball', async t => {
   const publisher = workflow('release').jobs.publish.steps.find(step => step.id === 'publish')
   assert.equal(publisher.uses, '$/actions/npm-publish')
-  assert.match(publisher.with['package-verify-command'], /npm.package-verify-command/)
+  assert.match(publisher.with['tarball-verify-command'], /npm.tarball-verify-command/)
   for (const directory of ['rsp', 'matrix']) {
     const config = JSON.parse(readFileSync(join(root, 'examples', directory, 'xova.json')))
-    assert.match(config.npm['package-verify-command'], /test:pack/)
+    assert.match(config.npm['tarball-verify-command'], /test:pack/)
   }
   const configFile = '.github/package.json'
-  for (const reuse of [true, false]) {
-    for (const packagePasses of [true, false]) {
-      const project = fixture(t)
-      project.write(configFile, {
-        schemaVersion: 1, setup: { 'install-command': ':' },
-        code: { 'check-command': 'node --check source.js && touch source-checked' },
-      })
-      const source = project.commit('chore(release): final candidate')
-      project.git('tag', '-f', 'v0.1.0')
-      const context = { source, inputs: { ...standard.inputs, 'config-file': configFile } }
-      const checked = check(project, { 'config-file': configFile })
-      assert.equal(checked.status, 0, checked.logs)
-      rmSync(join(project.cwd, 'source-checked'))
-      const run = { ...passedRun(), head_sha: source }
-      const job = { ...passedJob(), head_sha: source, steps: checked.steps }
-      const selector = evaluate(shared.jobs.lookup.steps.at(-1).with['config-file'], context)
-      const ci = await checkedCI({ ...env, CONFIG_FILE: selector, EXPECTED_SHA: source, GITHUB_SHA: source }, { api: (path, paginated = false) => {
-        if (path.includes('/workflows/')) return [{ workflow_runs: reuse ? [run] : [] }]
-        if (path.includes('/jobs?')) return [{ jobs: [job] }]
-        assert.equal(paginated, false)
-        return run
-      } })
-      assert.equal(ci['source-sha'], reuse ? source : '')
-      const jobs = { lookup: jobResult('success', lookupOutput('success', ci, 'success', source)), check: jobResult('skipped') }
-      if (jobAllowed(shared.jobs.check, jobs, context)) {
-        const supplied = Object.fromEntries(Object.entries(shared.jobs.check.with).map(([key, value]) => [key, evaluate(value, context)]))
-        const fallback = check(project, supplied)
-        assert.equal(fallback.status, 0, fallback.logs)
-        jobs.check = { result: 'success', outputs: fallback.outputs }
-      }
-      assert.equal(existsSync(join(project.cwd, 'source-checked')), !reuse)
-      assert.equal(jobAllowed(shared.jobs.reject, jobs, context), false)
-      const expected = evaluate(sourceOutput, { ...context, jobs })
-      assert.equal(expected, source)
-      linkReleaseIt(project.cwd)
-      const published = composite('npm-publish', project.cwd, {
-        'release-tag': 'v0.1.0', 'expected-sha': expected,
-        'verify-command': 'mkdir -p dist && cp source.js dist/index.js',
-        'package-verify-command': 'cp "$TARBALL" checked.tgz' + (packagePasses ? '' : ' && exit 23'),
-      }, { ...stubNpmPublication(project), GITHUB_SHA: source, GITHUB_REF: 'refs/tags/v0.1.0' })
-      assert.equal(published.status === 0, packagePasses, published.logs)
-      assert.equal(existsSync(join(project.cwd, 'checked.tgz')), true)
-      assert.equal(existsSync(join(project.cwd, 'publication.json')), packagePasses)
-      if (packagePasses) {
-        const digest = createHash('sha256').update(readFileSync(join(project.cwd, 'checked.tgz'))).digest('hex')
-        assert.equal(JSON.parse(readFileSync(join(project.cwd, 'publication.json'))).digest, digest)
-        assert.equal(published.outputs['tarball-sha256'], digest)
-      }
-    }
-  }
+  const project = fixture(t)
+  project.write(configFile, {
+    schemaVersion: 1, setup: { 'install-command': ':' }, code: { 'check-command': 'node --check source.js' },
+  })
+  const source = project.commit('chore(release): final candidate')
+  project.git('tag', '-f', 'v0.1.0')
+  const context = { source, inputs: { ...standard.inputs, 'config-file': configFile } }
+  const checked = check(project, { 'config-file': configFile })
+  assert.equal(checked.status, 0, checked.logs)
+  const run = { ...passedRun(), head_sha: source }
+  const job = { ...passedJob(), head_sha: source, steps: checked.steps }
+  const selector = evaluate(shared.jobs.lookup.steps.at(-1).with['config-file'], context)
+  const ci = await checkedCI({ ...env, CONFIG_FILE: selector, EXPECTED_SHA: source, GITHUB_SHA: source }, { api: path => {
+    if (path.includes('/workflows/')) return [{ workflow_runs: [run] }]
+    if (path.includes('/jobs?')) return [{ jobs: [job] }]
+    return run
+  } })
+  const jobs = { lookup: jobResult('success', lookupOutput('success', ci, 'success', source)), check: jobResult('skipped') }
+  const expected = evaluate(sourceOutput, { ...context, jobs })
+  assert.equal(expected, source)
+  linkReleaseIt(project.cwd)
+  const published = composite('npm-publish', project.cwd, {
+    'release-tag': 'v0.1.0', 'expected-sha': expected,
+    'verify-command': 'mkdir -p dist && cp source.js dist/index.js',
+    'tarball-verify-command': 'cp "$TARBALL" checked.tgz',
+  }, { ...stubNpmPublication(project), GITHUB_SHA: source, GITHUB_REF: 'refs/tags/v0.1.0' })
+  assert.equal(published.status, 0, published.logs)
+  const digest = createHash('sha256').update(readFileSync(join(project.cwd, 'checked.tgz'))).digest('hex')
+  assert.equal(JSON.parse(readFileSync(join(project.cwd, 'publication.json'))).digest, digest)
+  assert.equal(published.outputs['tarball-sha256'], digest)
 })

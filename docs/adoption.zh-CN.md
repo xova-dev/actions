@@ -21,7 +21,7 @@
 [项目配置与运行时输入](project-workflows.zh-CN.md) 统一维护字段、阶段和权限。标准工作流不再提供命令/setup 覆盖，自定义任务组合 composite；消费方保留精确 SHA 上的必需产品检查。
 
 1. 消费方锁定 release-it 21.1.3，使用 Node ^22.22.2、^24.15.0 或 >=26.0.0，以及 npm 11.5.1+，参考环境为 Node 24。提供 Bash/tar，catalog/workspace 展开显式选择 pnpm。打包/发布关闭生命周期脚本，测试消费 TARBALL，见[候选契约](architecture.zh-CN.md#公共-actions)。
-2. npm Trusted Publishing 配置实际消费方 owner/repository、调用工作流文件名（如 publish.yml）和 npm.environment-name（默认 npm-publish，样例 public-npm/widget-npm）。npm 认证调用方，不是工具库文件名。允许直接 publish，不使用 stage publish 或长期 token。公开 provenance 要求 package.json 公共 repository 元数据匹配，包含大小写；本地 origin 不足以替代。见 [Trusted Publishing](https://docs.npmjs.com/trusted-publishers/) 和 [provenance](https://docs.npmjs.com/generating-provenance-statements/)。
+2. npm Trusted Publishing 配置实际消费方 owner/repository、调用工作流文件名（如 publish.yml）和 npm.environment（默认 npm-publish，样例 public-npm/widget-npm）。npm 认证调用方，不是工具库文件名。允许直接 publish，不使用 stage publish 或长期 token。公开 provenance 要求 package.json 公共 repository 元数据匹配，包含大小写；本地 origin 不足以替代。见 [Trusted Publishing](https://docs.npmjs.com/trusted-publishers/) 和 [provenance](https://docs.npmjs.com/generating-provenance-statements/)。
 3. 为所选部署目标配置生产环境。两个 Cloudflare 目标都使用 `CLOUDFLARE_API_TOKEN` 和 `CLOUDFLARE_ACCOUNT_ID`。Workers 的 `static` 模式从目标提交读取受 Git 跟踪的 Wrangler 配置。`bundle` 模式从产物读取最终 Wrangler 配置，其中的 Worker 名称必须与 `artifact.worker-name` 一致。没有静态文件的 Worker 应省略该配置的 `assets` 字段。Pages Direct Upload 需要已有 Pages 项目名。共享工作流从配置读取环境和并发组，直接使用 composite 的任务自行设置门禁。生产凭证仅供部署使用。
 4. 首次使用后分别验收托管运行、registry 版本/dist-tag 和站点。本地测试不证明 OIDC 或平台验收。
 

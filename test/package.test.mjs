@@ -39,7 +39,7 @@ function publicationFixture(t, manager = 'npm', version = '0.2.0', packedVersion
   linkReleaseIt(project.cwd)
   const publish = (supplied = {}, env = {}, external) => composite('npm-publish', project.cwd, {
     'release-tag': 'v' + version, 'verify-command': 'node build.cjs',
-    'package-manager': manager, 'package-verify-command': 'node verify-package.cjs', ...supplied,
+    'package-manager': manager, 'tarball-verify-command': 'node verify-package.cjs', ...supplied,
   }, {
     GITHUB_SHA: sha, GITHUB_REF: 'refs/tags/v' + version, ...publisher,
     npm_config_cache: join(project.cwd, '.npm-cache'),
@@ -68,7 +68,7 @@ for (const manager of ['npm', 'pnpm']) {
     assert.equal(artifacts.length, 1)
     assert.deepEqual(result.outputs, {
       'source-sha': project.sha, version: '0.2.0', 'tarball-sha256': verified.digest,
-      'publication-artifact-name': artifacts[0].name,
+      'receipt-artifact-name': artifacts[0].name,
     })
     assert.equal(artifacts[0]['if-no-files-found'], 'error')
     assert.equal(artifacts[0].path, join(dirname(verified.tarball), 'publication-result.json'))
@@ -107,9 +107,9 @@ test('both verification commands stream stdout and stderr before they finish', t
     esac
   done`
   const result = runStep(script, project.cwd, {
-    ...project.publisher, RELEASE_TAG: 'v0.2.0', NPM_TAG: 'latest', EXPECTED_SHA: project.sha,
+    ...project.publisher, RELEASE_TAG: 'v0.2.0', NPM_DIST_TAG: 'latest', EXPECTED_SHA: project.sha,
     VERIFY_COMMAND: 'bash progress.sh build && node build.cjs',
-    PACKAGE_VERIFY_COMMAND: 'bash progress.sh package && node verify-package.cjs',
+    TARBALL_VERIFY_COMMAND: 'bash progress.sh package && node verify-package.cjs',
     GITHUB_SHA: project.sha, GITHUB_REF: 'refs/tags/v0.2.0',
   })
   assert.equal(result.status, 0, output(result))
@@ -122,7 +122,7 @@ test('both verification commands stream stdout and stderr before they finish', t
 for (const [reason, stop] of [['nonzero exit', 'exit 23'], ['interruption', 'kill -TERM $$']]) {
   test(`package verification ${reason} reports the failed stage and stops before publication`, t => {
     const project = publicationFixture(t)
-    const result = project.publish({ 'package-verify-command': `echo test-diagnostic >&2; ${stop}` })
+    const result = project.publish({ 'tarball-verify-command': `echo test-diagnostic >&2; ${stop}` })
     assert.ok(Number.isInteger(result.status) && result.status !== 0, `Expected a nonzero exit status, got ${result.status}\n${result.logs}`)
     assert.match(result.logs, /^test-diagnostic$/m)
     assert.match(result.logs, /Verify packed tarball: failed/)
@@ -185,8 +185,8 @@ test('a skipped native npm publisher cannot generate successful publication evid
   const project = publicationFixture(t)
   mkdirSync(join(project.cwd, 'runner'))
   const result = runStep(actionStep('npm-publish', 'publish').run.trimEnd() + ' --no-npm.publish', project.cwd, {
-    ...project.publisher, RELEASE_TAG: 'v0.2.0', NPM_TAG: 'latest',
-    VERIFY_COMMAND: 'node build.cjs', PACKAGE_VERIFY_COMMAND: 'node verify-package.cjs',
+    ...project.publisher, RELEASE_TAG: 'v0.2.0', NPM_DIST_TAG: 'latest',
+    VERIFY_COMMAND: 'node build.cjs', TARBALL_VERIFY_COMMAND: 'node verify-package.cjs',
     EXPECTED_SHA: project.sha, EXPECTED_VERSION: '0.2.0',
     GITHUB_SHA: project.sha, GITHUB_REF: 'refs/tags/v0.2.0',
   })
@@ -212,14 +212,14 @@ test('a summary-writing failure warns and still uploads the successful JSON evid
   assert.equal(uploaded.length, 1)
   assert.equal(uploaded[0].path, join(dirname(published.args[1]), 'publication-result.json'))
   assert.equal(result.outputs['source-sha'], project.sha)
-  assert.equal(result.outputs['publication-artifact-name'], uploaded[0].name)
+  assert.equal(result.outputs['receipt-artifact-name'], uploaded[0].name)
 })
 
 test('a JSON-writing failure after npm succeeds remains fatal and explicitly warns against republishing', t => {
   const project = publicationFixture(t)
   project.write('block-result.cjs', "require('node:fs').mkdirSync(require('node:path').join(require('node:path').dirname(process.env.TARBALL), 'publication-result.json'))")
   const uploaded = []
-  const result = project.publish({ 'package-verify-command': 'node verify-package.cjs && node block-result.cjs' }, {}, (_, inputs) => { uploaded.push(inputs); return {} })
+  const result = project.publish({ 'tarball-verify-command': 'node verify-package.cjs && node block-result.cjs' }, {}, (_, inputs) => { uploaded.push(inputs); return {} })
   assert.notEqual(result.status, 0)
   assert.match(result.logs, /npm publication succeeded, but saving its result failed/)
   assert.match(result.logs, /Do not republish/)
@@ -231,7 +231,7 @@ test('a JSON-writing failure after npm succeeds remains fatal and explicitly war
 test('a GITHUB_OUTPUT failure after npm succeeds retains the receipt and warns against republishing', t => {
   const project = publicationFixture(t)
   const result = project.publish({
-    'package-verify-command': 'node verify-package.cjs && rm "$GITHUB_OUTPUT" && mkdir "$GITHUB_OUTPUT"',
+    'tarball-verify-command': 'node verify-package.cjs && rm "$GITHUB_OUTPUT" && mkdir "$GITHUB_OUTPUT"',
   }, {}, () => assert.fail('Upload must not run without publication outputs'))
   assert.notEqual(result.status, 0)
   assert.match(result.logs, /npm publication succeeded, but writing GITHUB_OUTPUT failed \(EISDIR\)\. Do not republish/)
@@ -299,7 +299,7 @@ test('invalid or noncanonical package versions fail before checks and candidate 
 test('dist-tags interpreted as semver ranges fail before checks and candidate outputs', t => {
   for (const tag of ['v1', 'v1.4', 'x', 'X']) {
     const project = publicationFixture(t)
-    const result = project.publish({ 'npm-tag': tag })
+    const result = project.publish({ 'dist-tag': tag })
     assert.notEqual(result.status, 0, tag + ' passed candidate preflight: ' + result.logs)
     assert.match(result.logs, /dist-tag/)
     assert.equal(readFileSync(join(project.cwd, 'runner/output-npm-publish-0'), 'utf8'), '')
@@ -312,7 +312,7 @@ test('a dirty candidate cannot build from uncommitted source and restore it befo
   const project = publicationFixture(t)
   project.write('source.js', 'export const answer = 999\n')
   const result = project.publish({
-    'verify-command': 'node build.cjs && git restore source.js', 'package-verify-command': '',
+    'verify-command': 'node build.cjs && git restore source.js', 'tarball-verify-command': '',
   })
   assert.notEqual(result.status, 0, result.logs)
   assert.equal(existsSync(join(project.cwd, 'dist')), false)
@@ -331,7 +331,7 @@ for (const [reason, metadata] of [
     project.write('package/package.json', { name: pkg.name, version: pkg.version, repository: pkg.repository, ...metadata })
     const sha = project.commit('chore: alternate publish directory')
     project.git('tag', '-f', 'v0.2.0')
-    const result = project.publish({ 'package-verify-command': '' }, { GITHUB_SHA: sha })
+    const result = project.publish({ 'tarball-verify-command': '' }, { GITHUB_SHA: sha })
     assert.notEqual(result.status, 0, result.logs)
     assert.match(result.logs, /[Pp]acked package/)
     assert.equal(existsSync(join(project.cwd, 'publication.json')), false)
@@ -348,7 +348,7 @@ for (const [reason, command] of [
   test(reason + ' stops before publication', t => {
     const project = publicationFixture(t)
     const uploaded = []
-    const result = project.publish({ 'package-verify-command': command }, {}, uses => { uploaded.push(uses); return {} })
+    const result = project.publish({ 'tarball-verify-command': command }, {}, uses => { uploaded.push(uses); return {} })
     assert.notEqual(result.status, 0, result.logs)
     assert.equal(existsSync(join(project.cwd, 'publication.json')), false)
     assert.equal(existsSync(join(project.cwd, 'job-summary')), false)

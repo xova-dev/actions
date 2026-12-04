@@ -4,6 +4,6 @@
   "npm": {
     "tag-prefix": "widget@",
     "verify-command": "npm test && npm run build",
-    "environment-name": "widget-npm"
+    "environment": "widget-npm"
   }
 }

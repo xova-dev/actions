@@ -89,7 +89,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
-      name: ${{ fromJSON(needs.validate.outputs.config).artifact.environment-name || 'github-pages' }}
+      name: ${{ fromJSON(needs.validate.outputs.config).artifact.environment || 'github-pages' }}
       url: ${{ steps.deployment.outputs.url }}
     concurrency:
       group: ${{ fromJSON(needs.validate.outputs.config).artifact.concurrency-group || format('pages-{0}', github.repository) }}
@@ -122,7 +122,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
-      name: ${{ fromJSON(needs.validate.outputs.config).artifact.environment-name || 'docs-production' }}
+      name: ${{ fromJSON(needs.validate.outputs.config).artifact.environment || 'docs-production' }}
       url: ${{ steps.worker.outputs.url || steps.pages.outputs.url }}
     concurrency:
       group: ${{ fromJSON(needs.validate.outputs.config).artifact.concurrency-group || format('cloudflare-{0}-{1}', github.repository, fromJSON(needs.validate.outputs.config).artifact.component) }}
@@ -166,7 +166,7 @@ jobs:
           expected-sha: ${{ inputs.source-sha }}
           artifact-id: ${{ inputs.artifact-id }}
           artifact-name: ${{ inputs.artifact-name }}
-          pages-project-name: ${{ fromJSON(needs.validate.outputs.config).artifact.pages-project-name }}
+          project-name: ${{ fromJSON(needs.validate.outputs.config).artifact.project-name }}
           api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     needs: validate

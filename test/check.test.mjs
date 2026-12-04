@@ -131,7 +131,7 @@ test('standard workflows expose only configuration and runtime selectors', () =>
   const publish = workflow('release').jobs.publish
   assert.deepEqual(publish.permissions, { contents: 'read', 'id-token': 'write' })
   assert.deepEqual(workflow('release').jobs.announce.permissions, { contents: 'write' })
-  assert.match(publish.environment, /config\).npm.environment-name/)
+  assert.equal(publish.environment, '${{ fromJSON(needs.source.outputs.config).npm.environment }}')
   assert.equal(publish.concurrency['cancel-in-progress'], false)
   for (const id of ['source', 'build-artifact']) assert.deepEqual(workflow('release').jobs[id].permissions, { contents: 'read' })
 })

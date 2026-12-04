@@ -8,7 +8,7 @@
     "check-command": "node --check build.mjs",
     "build-command": "node build.mjs",
     "output-directory": "_site",
-    "environment-name": "documentation-live",
+    "environment": "documentation-live",
     "deployment-policy": "always"
   }
 }

@@ -28,7 +28,7 @@ on:
         description: Same-run component artifact ID returned by the successful build.
         value: ${{ jobs.build-artifact.outputs.artifact-id }}
       deployable:
-        description: True after announcing a stable release with a verified component artifact and a configured deployment provider.
+        description: A stable announcement, component artifact and provider allow the caller to start deployment. The target environment still evaluates release policy.
         value: >-
           ${{ jobs.announce.outputs.prerelease == 'false' && jobs.build-artifact.outputs.artifact-id != '' &&
           fromJSON(jobs.source.outputs.config).artifact.provider != 'none' && 'true' || 'false' }}
@@ -41,8 +41,8 @@ on:
       tarball-sha256:
         value: ${{ jobs.publish.outputs.tarball-sha256 }}
         description: SHA-256 of the exact verified and published tarball.
-      publication-artifact-name:
-        value: ${{ jobs.publish.outputs.publication-artifact-name }}
+      receipt-artifact-name:
+        value: ${{ jobs.publish.outputs.receipt-artifact-name }}
         description: Name of the same-run artifact containing the npm publication receipt.
 jobs:
   source:
@@ -98,7 +98,7 @@ jobs:
       id-token: write
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    environment: ${{ fromJSON(needs.source.outputs.config).npm.environment-name }}
+    environment: ${{ fromJSON(needs.source.outputs.config).npm.environment }}
     concurrency:
       group: ${{ format('npm-{0}-{1}-{2}', github.repository, fromJSON(needs.source.outputs.config).setup.working-directory, inputs.release-tag) }}
       cancel-in-progress: false
@@ -106,9 +106,9 @@ jobs:
       source-sha: ${{ steps.publish.outputs.source-sha }}
       version: ${{ steps.publish.outputs.version }}
       tarball-sha256: ${{ steps.publish.outputs.tarball-sha256 }}
-      publication-artifact-name: ${{ steps.publish.outputs.publication-artifact-name }}
+      receipt-artifact-name: ${{ steps.publish.outputs.receipt-artifact-name }}
     steps:
-      - name: Verify the component artifact before publication
+      - name: Check artifact ID and source SHA
         if: inputs.require-artifact
         env:
           ARTIFACT_SHA: ${{ needs.build-artifact.outputs.source-sha }}
@@ -140,8 +140,8 @@ jobs:
           working-directory: ${{ fromJSON(needs.source.outputs.config).setup.working-directory }}
           verify-command: ${{ fromJSON(needs.source.outputs.config).npm.verify-command }}
           package-manager: ${{ fromJSON(needs.source.outputs.config).npm.package-manager }}
-          package-verify-command: ${{ fromJSON(needs.source.outputs.config).npm.package-verify-command }}
-          npm-tag: ${{ fromJSON(needs.source.outputs.config).npm.npm-tag }}
+          tarball-verify-command: ${{ fromJSON(needs.source.outputs.config).npm.tarball-verify-command }}
+          dist-tag: ${{ fromJSON(needs.source.outputs.config).npm.dist-tag }}
   announce:
     needs: [source, publish]
     if: ${{ !cancelled() && needs.publish.result == 'success' }}

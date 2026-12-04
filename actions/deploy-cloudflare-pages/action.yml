@@ -11,7 +11,7 @@ inputs:
   component:
     description: Expected logical component in the artifact.
     default: app
-  pages-project-name:
+  project-name:
     description: Existing Cloudflare Pages project.
     required: true
   api-token:
@@ -40,7 +40,7 @@ runs:
       env:
         XOVA_ACTION_PATH: ${{ github.action_path }}
         OUTPUT_DIRECTORY: ${{ steps.restore.outputs.payload-directory }}
-        PAGES_PROJECT: ${{ inputs.pages-project-name }}
+        PAGES_PROJECT: ${{ inputs.project-name }}
         SOURCE_SHA: ${{ steps.restore.outputs.source-sha }}
         CLOUDFLARE_API_TOKEN: ${{ inputs.api-token }}
         CLOUDFLARE_ACCOUNT_ID: ${{ inputs.account-id }}

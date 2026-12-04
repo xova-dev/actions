@@ -19,8 +19,8 @@
   "npm": {
     "package-manager": "npm",
     "verify-command": "pnpm build",
-    "package-verify-command": "RSP_INSTALL_ALLOW_NETWORK=1 pnpm test:pack",
-    "environment-name": "npm-publish"
+    "tarball-verify-command": "RSP_INSTALL_ALLOW_NETWORK=1 pnpm test:pack",
+    "environment": "npm-publish"
   },
   "artifact": {
     "cache": { "pnpm": "pnpm-lock.yaml" },
@@ -28,7 +28,7 @@
     "check-command": "pnpm docs:check",
     "build-command": "pnpm docs:build",
     "output-directory": "docs/.vitepress/dist",
-    "environment-name": "docs-production",
+    "environment": "docs-production",
     "concurrency-group": "docs-production",
     "deployment-policy": "latest-stable"
   }
