@@ -13,7 +13,7 @@ on:
       expected-sha:
         type: string
         default: ""
-      require-artifact:
+      build-deploy-artifact:
         description: Build and verify the configured deployment component before publication.
         type: boolean
         default: false
@@ -28,8 +28,8 @@ on:
         type: number
         default: 7
     outputs:
-      artifact-id:
-        description: Same-run component artifact ID returned by the successful build.
+      deploy-artifact-id:
+        description: Same-run deployment artifact ID from the requested component build.
         value: ${{ jobs.build-artifact.outputs.artifact-id }}
       deployable:
         description: A stable announcement, component artifact and provider allow the caller to start deployment. The target environment still evaluates release policy.
@@ -84,9 +84,13 @@ jobs:
           ARTIFACT_ID: ${{ inputs.release-artifact-id }}
         run: |
           if jq -e 'length > 0' <<< "$ASSETS" > /dev/null; then
-            [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
-          else
-            [[ -z "$ARTIFACT_ID" ]]
+            if [[ ! "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]; then
+              echo '::error::github-release.assets requires a positive numeric release-artifact-id from the same workflow run.'
+              exit 1
+            fi
+          elif [[ -n "$ARTIFACT_ID" ]]; then
+            echo '::error::List the files to publish in github-release.assets or remove release-artifact-id.'
+            exit 1
           fi
       - id: assets
         if: inputs.release-artifact-id != '' && fromJSON(steps.config.outputs.config).npm != null
@@ -115,13 +119,13 @@ jobs:
       artifact-name: ${{ inputs.artifact-name }}
       retention-days: ${{ inputs.retention-days }}
     needs: source
-    if: inputs.require-artifact
+    if: inputs.build-deploy-artifact
   npm:
     name: npm ${{ inputs.release-tag }} (${{ inputs.config-file }})
     needs:
       - source
       - build-artifact
-    if: ${{ !cancelled() && needs.source.result == 'success' && fromJSON(needs.source.outputs.config).npm != null && ((!inputs.require-artifact && needs.build-artifact.result == 'skipped') || (inputs.require-artifact && needs.build-artifact.result == 'success')) }}
+    if: ${{ !cancelled() && needs.source.result == 'success' && fromJSON(needs.source.outputs.config).npm != null && ((!inputs.build-deploy-artifact && needs.build-artifact.result == 'skipped') || (inputs.build-deploy-artifact && needs.build-artifact.result == 'success')) }}
     permissions:
       contents: read
       id-token: write
@@ -138,7 +142,7 @@ jobs:
       receipt-artifact-name: ${{ steps.publish.outputs.receipt-artifact-name }}
     steps:
       - name: Check artifact ID and source SHA
-        if: inputs.require-artifact
+        if: inputs.build-deploy-artifact
         env:
           ARTIFACT_SHA: ${{ needs.build-artifact.outputs.source-sha }}
           SOURCE_SHA: ${{ needs.source.outputs.source-sha }}
@@ -176,7 +180,7 @@ jobs:
     needs: [source, build-artifact, npm]
     if: >-
       ${{ !cancelled() && needs.source.result == 'success' &&
-      ((!inputs.require-artifact && needs.build-artifact.result == 'skipped') || (inputs.require-artifact && needs.build-artifact.result == 'success')) &&
+      ((!inputs.build-deploy-artifact && needs.build-artifact.result == 'skipped') || (inputs.build-deploy-artifact && needs.build-artifact.result == 'success')) &&
       ((fromJSON(needs.source.outputs.config).npm == null && needs.npm.result == 'skipped') || needs.npm.result == 'success') }}
     concurrency:
       group: github-release-${{ github.repository }}-${{ inputs.release-tag }}

@@ -63,7 +63,7 @@ test('package examples publish only on matching tag pushes with separate deploym
       const deploy = entry.jobs.deploy
       assert.equal(deploy.needs, 'release')
       assert.deepEqual(deploy.with, {
-        'source-sha': '${{ needs.release.outputs.source-sha }}', 'artifact-id': '${{ needs.release.outputs.artifact-id }}',
+        'source-sha': '${{ needs.release.outputs.source-sha }}', 'artifact-id': '${{ needs.release.outputs.deploy-artifact-id }}',
         'release-tag': '${{ github.ref_name }}',
       })
       assert.equal(deploy.if, "${{ !cancelled() && needs.release.result == 'success' && needs.release.outputs.deployable == 'true' }}")

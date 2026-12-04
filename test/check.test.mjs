@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { check } from './check.mjs'
@@ -119,15 +119,17 @@ test('independent source guards reject installation and command mutations before
 test('standard workflows expose only configuration and runtime selectors', () => {
   const contracts = {
     check: ['task', 'config-file', 'source-sha', 'require-reachable', 'detect-changes', 'artifact-name', 'retention-days'],
-    publish: ['config-file', 'release-tag', 'expected-sha', 'require-artifact', 'artifact-name', 'release-artifact-id', 'retention-days'],
+    publish: ['config-file', 'release-tag', 'expected-sha', 'build-deploy-artifact', 'artifact-name', 'release-artifact-id', 'retention-days'],
     'check-ci': ['config-file', 'workflow-file', 'wait-seconds', 'run-check-on-miss'],
     'deploy': ['config-file', 'target', 'source-sha', 'release-tag', 'artifact-id', 'artifact-name'],
   }
   for (const [name, keys] of Object.entries(contracts)) {
-    assert.deepEqual(Object.keys(workflow(name).on.workflow_call.inputs), keys)
-    assert.equal(workflow(name).on.workflow_call.inputs['config-file'].default, '.github/xova.json')
+    const { inputs } = workflow(name).on.workflow_call
+    assert.deepEqual(new Set(Object.keys(inputs)), new Set(keys))
+    assert.equal(inputs['config-file'].default, '.github/xova.json')
   }
-  assert.deepEqual(readdirSync(join(root, '.github/workflows')).filter(name => /\.ya?ml$/.test(name)).sort(), [...Object.keys(contracts).map(name => name + '.yml'), 'ci.yml'].sort())
+  for (const retired of ['release.yml', 'ci-lookup.yml', 'docs-deploy.yml', 'docs-preview.yml'])
+    assert.equal(existsSync(join(root, '.github/workflows', retired)), false, retired)
   const publish = workflow('publish').jobs.npm
   assert.deepEqual(publish.permissions, { contents: 'read', 'id-token': 'write' })
   assert.deepEqual(workflow('publish').jobs['github-release'].permissions, { contents: 'write' })

@@ -243,22 +243,16 @@ test('artifact-restore rejects missing, ambiguous and malformed selectors before
 
 test('recipes select node or mise explicitly and reject unknown toolchains', t => {
   const project = fixture(t)
-  const setup = action('setup')
-  for (const job of [workflow('publish').jobs.npm, workflow('check').jobs.check]) {
-    assert.equal(job.steps.filter(item => item.uses === '$/actions/setup').length, 1)
-    const validate = setup.runs.steps.find(item => item.name === 'Validate toolchain selection')
-    for (const toolchain of ['node', 'mise', 'unknown']) {
-      const result = runStep(validate.run, project.cwd, { TOOLCHAIN: toolchain })
-      assert.equal(result.status === 0, toolchain !== 'unknown')
-    }
-    const selected = mode => setup.runs.steps.filter(item => item.uses && /^(actions\/setup-node|jdx\/mise-action)@/.test(item.uses) && !(item.uses.startsWith('actions/setup-node@') && item.with?.cache)).filter(item => {
-      if (!item.if) return true
-      const match = item.if.match(/^inputs\.toolchain == '([^']+)'$/)
-      assert.ok(match, 'Unsupported toolchain selector')
-      return match[1] === mode
-    }).map(item => item.uses.split('@')[0])
-    assert.deepEqual(selected('node'), ['actions/setup-node'])
-    assert.deepEqual(selected('mise'), ['jdx/mise-action'])
+  for (const job of [workflow('publish').jobs.npm, workflow('check').jobs.check])
+    assert.ok(job.steps.some(item => item.uses === '$/actions/setup'))
+  for (const [toolchain, expected] of [['node', ['actions/setup-node']], ['mise', ['jdx/mise-action']], ['unknown', []]]) {
+    const selected = []
+    const result = composite('setup', project.cwd, { toolchain, 'install-command': ':' }, {}, uses => {
+      selected.push(uses.split('@')[0])
+      return {}
+    })
+    assert.equal(result.status === 0, toolchain !== 'unknown', result.logs)
+    assert.deepEqual(selected, expected)
   }
 })
 

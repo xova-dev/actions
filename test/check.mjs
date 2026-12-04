@@ -31,7 +31,13 @@ export function check(project, supplied = {}, hosted = () => ({}), context = {})
       const executed = runStep(step.run, join(project.cwd, interpolate(step['working-directory'] || '.')), { ...environment, ...resolve(step.env) })
       result = { status: executed.status, logs: output(executed), outputs: {} }
     }
-    if (result.status !== 0) return { ...result, outputs: {} }
+    if (result.status !== 0) {
+      // Earlier steps can still supply job outputs when a later step fails.
+      for (const { id } of definition.jobs.check.steps)
+        if (id && !steps[id]) steps[id] = { outputs: new Proxy({}, { get: () => '' }) }
+      const outputs = Object.entries(resolve(definition.jobs.check.outputs)).filter(([, value]) => value !== '')
+      return { ...result, outputs: Object.fromEntries(outputs) }
+    }
     executedSteps.push({ name: interpolate(step.name || step.id || step.uses), status: 'completed', conclusion: 'success' })
     Object.assign(environment, result.environment)
     if (step.id) steps[step.id] = { outputs: result.outputs }

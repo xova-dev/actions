@@ -6,6 +6,8 @@
 
 升级到这版工具库时，同时修改 `uses:` 路径。`ci-lookup.yml` 改为 `check-ci.yml`，`release.yml` 改为 `publish.yml`。自定义 job 把 `checked-ci`、`npm-publish`、`pack-artifact`、`restore-artifact` 分别改为 `check-ci-run`、`publish-npm`、`artifact-pack`、`artifact-restore`。原 `github-release` 的 `mode: check` 改用 `check-release-notes`，`mode: announce` 改用 `publish-github-release`，移除 `mode` 输入。直接调用 `project-config` 时将任务 `release` 改为 `publish`。npm 环境名和调用方在 Trusted Publishing 注册的工作流文件名可沿用。
 
+如果发布时还要构建部署组件，将输入 `require-artifact` 改为 `build-deploy-artifact`。读取 `publish.yml` 的 `deploy-artifact-id` 输出，传给 `deploy.yml` 的 `artifact-id` 输入。
+
 ## 发布共享仓库
 
 获得授权后连接远端、提交、推送并运行 CI，完成远端接口验证后再发布稳定版本。所有 `@v1` 都是占位引用；同一流程应替换为同一个已核实的完整 SHA。消费方的 Actions 策略需要允许此仓库及其引用的 actions。

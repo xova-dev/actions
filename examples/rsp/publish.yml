@@ -19,7 +19,7 @@ jobs:
       contents: write
       id-token: write
     with:
-      require-artifact: true
+      build-deploy-artifact: true
       expected-sha: ${{ needs.verify.outputs.source-sha }}
   deploy:
     needs: release
@@ -29,7 +29,7 @@ jobs:
       contents: read
     with:
       source-sha: ${{ needs.release.outputs.source-sha }}
-      artifact-id: ${{ needs.release.outputs.artifact-id }}
+      artifact-id: ${{ needs.release.outputs.deploy-artifact-id }}
       release-tag: ${{ github.ref_name }}
     secrets:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

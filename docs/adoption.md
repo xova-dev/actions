@@ -8,6 +8,8 @@ Read the [interface contract](architecture.md) before adapting an example.
 
 When upgrading the toolkit pin, update the `uses:` paths together. Change `ci-lookup.yml` to `check-ci.yml` and `release.yml` to `publish.yml`. Custom jobs change `checked-ci`, `npm-publish`, `pack-artifact` and `restore-artifact` to `check-ci-run`, `publish-npm`, `artifact-pack` and `artifact-restore`, respectively. Replace `github-release` in `check` mode with `check-release-notes` and in `announce` mode with `publish-github-release`. Remove the `mode` input. Direct `project-config` calls use task `publish` in place of `release`. Existing npm environment names and caller workflow filenames registered for Trusted Publishing can be retained.
 
+If publication also builds a deployment component, rename the `require-artifact` input to `build-deploy-artifact`. Read the `deploy-artifact-id` output from `publish.yml` and pass it to `deploy.yml` as `artifact-id`.
+
 ## Publish the shared repository
 
 With authorization, connect the remote, commit, push and run CI. Validate the

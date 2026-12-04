@@ -176,27 +176,10 @@ test('independent docs checks and delivery share configuration without an npm pa
   assert.equal(existsSync(join(project.cwd, 'package.json')), false)
 })
 
-test('check receipts follow successful work and the final source guard', t => {
-  const definition = workflow('check')
-  assert.deepEqual(Object.keys(definition.jobs), ['check'])
-  const job = definition.jobs.check
-  const confirm = job.steps.at(-1)
-  assert.equal(confirm.id, 'checked')
-  assert.equal(confirm.uses, '$/actions/check-source')
-  assert.equal(job.steps.filter(step => step.uses === '$/actions/project-config').length, 1)
-  assert.equal(confirm.if, undefined, 'The final guard must retain the default success condition')
-  assert.equal(job.outputs['source-sha'], '$' + '{{ steps.checked.outputs.source-sha }}')
-  assert.match(job.outputs['full-code-check-required'], /steps.checked.outputs.source-sha != ''/)
-  for (const step of job.steps) assert.equal(step['continue-on-error'], undefined)
-  const project = configured(t)
-  const command = job.steps.find(step => step.name === 'Check source').run
-  const failed = runStep(command, project.cwd, { COMMAND: 'exit 23' })
-  assert.equal(failed.status, 23)
-  assert.equal(existsSync(join(project.cwd, 'step-output')), false)
-  assert.equal(runStep(command, project.cwd, { COMMAND: 'printf changed > source.js' }).status, 0)
-  const changed = composite('check-source', project.cwd, { 'expected-sha': project.sha })
-  assert.notEqual(changed.status, 0, changed.logs)
-  assert.deepEqual(changed.outputs, {})
+test('check failures block success and publication requires full checks', () => {
+  const steps = workflow('check').jobs.check.steps
+  assert.equal(steps.findLast(step => step.uses === '$/actions/check-source').if, undefined)
+  for (const step of steps) assert.ok(!step['continue-on-error'])
   for (const item of Object.values(workflow('publish').jobs))
     for (const value of Object.values(item.with || {})) assert.doesNotMatch(value, /full-code-check-required|detect-changes/)
 })

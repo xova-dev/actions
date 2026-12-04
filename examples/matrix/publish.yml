@@ -24,7 +24,7 @@ jobs:
       contents: write
       id-token: write
     with:
-      require-artifact: true
+      build-deploy-artifact: true
       expected-sha: ${{ needs.checks.outputs.source-sha || needs.ci.outputs.source-sha }}
   deploy:
     needs: release
@@ -36,5 +36,5 @@ jobs:
       id-token: write
     with:
       source-sha: ${{ needs.release.outputs.source-sha }}
-      artifact-id: ${{ needs.release.outputs.artifact-id }}
+      artifact-id: ${{ needs.release.outputs.deploy-artifact-id }}
       release-tag: ${{ github.ref_name }}
