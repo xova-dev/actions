@@ -15,7 +15,9 @@ function runner(t) {
 
 function packageOutput(project, inputs, directory) {
   const result = composite('artifact-pack', project.cwd, {
-    'expected-sha': project.git('rev-parse', 'HEAD'), 'output-directory': 'out', ...inputs,
+    'expected-sha': project.git('rev-parse', 'HEAD'),
+    'output-directory': 'out',
+    ...inputs,
   }, {}, (uses, options) => {
     assert.match(uses, /^actions\/upload-artifact@/)
     cpSync(options.path, directory, { recursive: true })
@@ -34,14 +36,17 @@ function download(options, directory) {
 function substituteNpx(directory, script) {
   const bin = join(directory, 'bin')
   mkdirSync(bin)
-  writeFileSync(join(bin, 'npx'), '#!/bin/bash\nset -eu\n' + script)
+  writeFileSync(join(bin, 'npx'), `#!/bin/bash\nset -eu\n${script}`)
   chmodSync(join(bin, 'npx'), 0o755)
-  return { PATH: bin + ':' + process.env.PATH, RUNNER_TEMP: directory }
+  return { PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: directory }
 }
 
-test('one static artifact ID supplies the same bytes to all three adapters', t => {
+test('one static artifact ID supplies the same bytes to all three adapters', (t) => {
   const project = fixture(t)
-  project.write('wrangler.jsonc', { name: 'guide', assets: { directory: './public' } })
+  project.write('wrangler.jsonc', {
+    name: 'guide',
+    assets: { directory: './public' },
+  })
   project.commit('test: configure static Worker')
   project.write('out/index.html', 'shared bytes')
   const temp = runner(t)
@@ -51,14 +56,23 @@ test('one static artifact ID supplies the same bytes to all three adapters', t =
 cat "$5/index.html" > "$RUNNER_TEMP/pages-body"
 echo '{"type":"pages-deploy","url":"https://pages.example.invalid"}' > "$WRANGLER_OUTPUT_FILE_PATH"
 `)
-  const inputs = { ...selection, component: 'web', 'project-name': 'guide', 'api-token': 'fixture', 'account-id': 'fixture' }
+  const inputs = {
+    ...selection,
+    'component': 'web',
+    'project-name': 'guide',
+    'api-token': 'fixture',
+    'account-id': 'fixture',
+  }
   const bodies = []
   for (const action of ['deploy-github-pages', 'deploy-cloudflare-worker', 'deploy-cloudflare-pages']) {
     const result = composite(action, project.cwd, inputs, env, (uses, options) => {
-      if (uses.startsWith('actions/download-artifact@')) return download(options, artifact)
-      if (uses.startsWith('actions/upload-pages-artifact@')) bodies.push(readFileSync(join(options.path, 'index.html'), 'utf8'))
-      if (uses.startsWith('cloudflare/wrangler-action@')) bodies.push(readFileSync(join(options.workingDirectory, 'site/public/index.html'), 'utf8'))
-      return { page_url: 'https://github.example.invalid', 'deployment-url': 'https://worker.example.invalid' }
+      if (uses.startsWith('actions/download-artifact@'))
+        return download(options, artifact)
+      if (uses.startsWith('actions/upload-pages-artifact@'))
+        bodies.push(readFileSync(join(options.path, 'index.html'), 'utf8'))
+      if (uses.startsWith('cloudflare/wrangler-action@'))
+        bodies.push(readFileSync(join(options.workingDirectory, 'site/public/index.html'), 'utf8'))
+      return { 'page_url': 'https://github.example.invalid', 'deployment-url': 'https://worker.example.invalid' }
     })
     assert.equal(result.status, 0, result.logs)
     assert.match(result.outputs.url, /^https:\/\//)
@@ -67,7 +81,7 @@ echo '{"type":"pages-deploy","url":"https://pages.example.invalid"}' > "$WRANGLE
   assert.deepEqual(bodies, ['shared bytes', 'shared bytes', 'shared bytes'])
 })
 
-test('GitHub Pages and Cloudflare Pages download the requested artifact by name', t => {
+test('GitHub Pages and Cloudflare Pages download the requested artifact by name', (t) => {
   const project = fixture(t)
   project.write('out/index.html', 'handbook')
   const temp = runner(t)
@@ -78,38 +92,61 @@ test('GitHub Pages and Cloudflare Pages download the requested artifact by name'
   const env = substituteNpx(temp, 'test "$3 $4" = "pages deploy"')
   for (const [action, inputs] of [
     ['deploy-github-pages', {}],
-    ['deploy-cloudflare-pages', { 'project-name': 'guide', 'api-token': 'fixture', 'account-id': 'fixture' }],
+    [
+      'deploy-cloudflare-pages',
+      { 'project-name': 'guide', 'api-token': 'fixture', 'account-id': 'fixture' },
+    ],
   ]) {
     const downloads = []
-    const result = composite(action, project.cwd, { ...selection, ...inputs }, env, (uses, options) => {
-      if (uses.startsWith('actions/deploy-pages@')) return { page_url: 'https://pages.example.invalid' }
-      if (!uses.startsWith('actions/download-artifact@')) return {}
+    const result = composite(action, project.cwd, {
+      ...selection,
+      ...inputs,
+    }, env, (uses, options) => {
+      if (uses.startsWith('actions/deploy-pages@'))
+        return { page_url: 'https://pages.example.invalid' }
+      if (!uses.startsWith('actions/download-artifact@'))
+        return {}
       downloads.push([options.name, options['artifact-ids']])
       return { 'download-path': artifact }
     })
-    assert.equal(result.status, 0, action + ': ' + result.logs)
-    assert.deepEqual(downloads, [[artifactName, '']], action)
+    assert.equal(result.status, 0, `${action}: ${result.logs}`)
+    assert.deepEqual(downloads, [
+      [artifactName, ''],
+    ], action)
   }
 })
 
-test('prebuilt Worker modules deploy from a downloaded bundle with no source checkout', t => {
+test('prebuilt Worker modules deploy from a downloaded bundle with no source checkout', (t) => {
   const project = fixture(t)
-  const inputs = { kind: 'bundle', component: 'api', 'wrangler-config': 'server/wrangler.json' }
+  const inputs = { 'kind': 'bundle', 'component': 'api', 'wrangler-config': 'server/wrangler.json' }
   project.write('.github/xova.json', {
-    schemaVersion: 1, setup: { 'install-command': ':' },
+    schemaVersion: 1,
+    setup: { 'install-command': ':' },
     artifact: {
-      ...inputs, provider: 'cloudflare-workers', 'worker-name': 'example-api',
-      'check-command': 'node --check server/main.mjs', 'build-command': 'mkdir out && cp -R server public out/',
+      ...inputs,
+      'provider': 'cloudflare-workers',
+      'worker-name': 'example-api',
+      'check-command': 'node --check server/main.mjs',
+      'build-command': 'mkdir out && cp -R server public out/',
       'output-directory': 'out',
     },
   })
-  const main = "import { message } from './chunks/message.mjs'\nexport default {fetch() { return new Response(message) }}\n"
+  const main = 'import { message } from \'./chunks/message.mjs\'\nexport default {fetch() { return new Response(message) }}\n'
   project.write('server/main.mjs', main)
   project.write('server/chunks/message.mjs', 'export const message = "bundle"\n')
   project.write('public/index.html', 'asset')
   project.write('server/wrangler.json', {
-    name: 'example-api', account_id: 'fixture', main: './main.mjs', compatibility_date: '2025-01-01',
-    find_additional_modules: true, rules: [{ type: 'ESModule', globs: ['**/*.mjs'] }],
+    name: 'example-api',
+    account_id: 'fixture',
+    main: './main.mjs',
+    compatibility_date: '2025-01-01',
+    find_additional_modules: true,
+    rules: [
+      {
+        type: 'ESModule',
+        globs: ['**/*.mjs'],
+      },
+    ],
     assets: { directory: '../public' },
   })
   const temp = runner(t)
@@ -134,13 +171,28 @@ if [[ -n "\${XOVA_TEST_WRANGLER:-}" ]]; then
 fi
 touch "$RUNNER_TEMP/called"
 `)
-  const target = { ...selection, ...inputs, 'worker-name': 'example-api', 'api-token': 'fixture', 'account-id': 'fixture' }
-  const deploy = (action, changes) => composite(action, temp, { ...target, ...changes }, env, (uses, options) => {
+  const target = {
+    ...selection,
+    ...inputs,
+    'worker-name': 'example-api',
+    'api-token': 'fixture',
+    'account-id': 'fixture',
+  }
+  const deploy = (action, changes) => composite(action, temp, {
+    ...target,
+    ...changes,
+  }, env, (uses, options) => {
     assert.match(uses, /^actions\/download-artifact@/)
     return download(options, artifact)
   })
-  for (const changes of [{ kind: 'static' }, { component: 'web' }, { 'worker-name': 'another-worker' }, { 'account-id': 'other' },
-    { target: 'preview' }, { 'wrangler-config': 'another.json' }])
+  for (const changes of [
+    { kind: 'static' },
+    { component: 'web' },
+    { 'worker-name': 'another-worker' },
+    { 'account-id': 'other' },
+    { target: 'preview' },
+    { 'wrangler-config': 'another.json' },
+  ])
     assert.notEqual(deploy('deploy-cloudflare-worker', changes).status, 0)
   for (const action of ['deploy-github-pages', 'deploy-cloudflare-pages']) assert.notEqual(deploy(action, {}).status, 0)
   assert.equal(existsSync(join(temp, 'called')), false)
@@ -155,20 +207,25 @@ touch "$RUNNER_TEMP/called"
   assert.match(deploy('deploy-cloudflare-worker', {}).logs, /digest/)
 })
 
-test('bundle packaging requires files only when an assets directory is declared', t => {
+test('bundle packaging requires files only when an assets directory is declared', (t) => {
   const project = fixture(t)
-  const inputs = { kind: 'bundle', 'wrangler-config': 'server/wrangler.json' }
+  const inputs = { 'kind': 'bundle', 'wrangler-config': 'server/wrangler.json' }
   const config = { main: './main.mjs', name: 'api' }
   project.write('out/server/main.mjs', 'export default {}')
   project.write('out/server/wrangler.json', config)
   const temp = runner(t)
   packageOutput(project, inputs, join(temp, 'api-only'))
 
-  project.write('out/server/wrangler.json', { ...config, assets: { directory: '../public' } })
+  project.write('out/server/wrangler.json', {
+    ...config,
+    assets: { directory: '../public' },
+  })
   for (const directory of ['out/public', 'out/public/nested/empty']) {
     mkdirSync(join(project.cwd, directory), { recursive: true })
     const rejected = composite('artifact-pack', project.cwd, {
-      ...inputs, 'expected-sha': project.git('rev-parse', 'HEAD'), 'output-directory': 'out',
+      ...inputs,
+      'expected-sha': project.git('rev-parse', 'HEAD'),
+      'output-directory': 'out',
     }, {}, () => assert.fail('Empty assets directory reached upload'))
     assert.notEqual(rejected.status, 0)
     assert.match(rejected.logs, /assets\.directory must contain at least one file/)
@@ -177,14 +234,26 @@ test('bundle packaging requires files only when an assets directory is declared'
   packageOutput(project, inputs, join(temp, 'with-assets'))
 })
 
-test('bundle packaging rejects custom build steps and references outside its output', t => {
+test('bundle packaging rejects custom build steps and references outside its output', (t) => {
   const project = fixture(t)
   project.write('out/server/main.mjs', 'export default {}')
-  for (const fields of [{ build: { command: 'exit 1' } }, { extends: '../../extra.json' },
-    { main: '../../source.js' }, { assets: { directory: '../..' } }, { base_dir: '../..' }, { main: 'missing.mjs' }]) {
+  for (const fields of [
+    {
+      build: { command: 'exit 1' },
+    },
+    { extends: '../../extra.json' },
+    { main: '../../source.js' },
+    {
+      assets: { directory: '../..' },
+    },
+    { base_dir: '../..' },
+    { main: 'missing.mjs' },
+  ]) {
     project.write('out/server/wrangler.jsonc', { main: './main.mjs', ...fields })
     const result = composite('artifact-pack', project.cwd, {
-      'expected-sha': project.git('rev-parse', 'HEAD'), kind: 'bundle', 'output-directory': 'out',
+      'expected-sha': project.git('rev-parse', 'HEAD'),
+      'kind': 'bundle',
+      'output-directory': 'out',
       'wrangler-config': 'server/wrangler.jsonc',
     }, {}, () => assert.fail('Invalid bundle reached upload'))
     assert.notEqual(result.status, 0)

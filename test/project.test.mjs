@@ -2,32 +2,49 @@ import assert from 'node:assert/strict'
 import { cpSync, existsSync, readFileSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { composite } from './composite.mjs'
 import { check } from './check.mjs'
+import { composite } from './composite.mjs'
 import { actionStep, fixture, linkReleaseIt, output, root, runStep, stubNpmPublication, workflow } from './helpers.mjs'
 
-const settings = () => ({
-  schemaVersion: 1, setup: { 'install-command': ':' },
-  code: { 'check-command': 'node --check source.js', 'docs-only-command': 'true', 'docs-only-paths': ['docs/**', 'README.md'] },
-  npm: { 'verify-command': 'mkdir dist && cp source.js dist/index.js' },
-  artifact: { provider: 'github-pages', 'check-command': 'node --check source.js', 'build-command': 'mkdir site && cp source.js site/index.html', 'output-directory': 'site' },
-})
+function settings() {
+  return {
+    schemaVersion: 1,
+    setup: { 'install-command': ':' },
+    code: {
+      'check-command': 'node --check source.js',
+      'docs-only-command': 'true',
+      'docs-only-paths': ['docs/**', 'README.md'],
+    },
+    npm: { 'verify-command': 'mkdir dist && cp source.js dist/index.js' },
+    artifact: {
+      'provider': 'github-pages',
+      'check-command': 'node --check source.js',
+      'build-command': 'mkdir site && cp source.js site/index.html',
+      'output-directory': 'site',
+    },
+  }
+}
 function configured(t, config = settings()) {
   const project = fixture(t)
   project.write('.github/xova.json', config)
   const sha = project.commit('chore: configure project')
   const read = (task = 'code', inputs = {}, env = {}) => composite('project-config', project.cwd, {
-    task, 'expected-sha': project.git('rev-parse', 'HEAD'), ...inputs,
+    task,
+    'expected-sha': project.git('rev-parse', 'HEAD'),
+    ...inputs,
   }, env)
   return { ...project, sha, read }
 }
 
-test('project configuration supplies shared defaults and remains independent of toolkit dependencies', t => {
+test('project configuration supplies shared defaults and remains independent of toolkit dependencies', (t) => {
   const project = configured(t)
   const toolkit = join(project.cwd, 'downloaded-toolkit')
   for (const name of ['lib', 'dist']) cpSync(join(root, name), join(toolkit, name), { recursive: true })
   const result = runStep(actionStep('project-config', 'config').run, project.cwd, {
-    XOVA_ACTION_PATH: join(toolkit, 'actions/project-config'), CONFIG_FILE: '.github/xova.json', EXPECTED_SHA: project.sha, PROJECT_TASK: 'code',
+    XOVA_ACTION_PATH: join(toolkit, 'actions/project-config'),
+    CONFIG_FILE: '.github/xova.json',
+    EXPECTED_SHA: project.sha,
+    PROJECT_TASK: 'code',
   })
   assert.equal(result.status, 0, output(result))
   assert.equal(existsSync(join(toolkit, 'node_modules')), false)
@@ -40,20 +57,21 @@ test('project configuration supplies shared defaults and remains independent of 
   assert.equal(parsed.outputs['source-sha'], project.sha)
 })
 
-test('source guards run without configuration readers or unrelated runtime bundles', t => {
+test('source guards run without configuration readers or unrelated runtime bundles', (t) => {
   const project = configured(t)
   const toolkit = 'source-toolkit'
   for (const name of ['cli.mjs', 'git.mjs'])
-    project.write(toolkit + '/lib/' + name, readFileSync(join(root, 'lib', name), 'utf8'))
-  project.write(toolkit + '/actions/check-source/action.yml', readFileSync(join(root, 'actions/check-source/action.yml'), 'utf8'))
+    project.write(`${toolkit}/lib/${name}`, readFileSync(join(root, 'lib', name), 'utf8'))
+  project.write(`${toolkit}/actions/check-source/action.yml`, readFileSync(join(root, 'actions/check-source/action.yml'), 'utf8'))
   const checked = runStep(actionStep('check-source', 'source').run, project.cwd, {
-    XOVA_ACTION_PATH: join(project.cwd, toolkit, 'actions/check-source'), EXPECTED_SHA: project.sha,
+    XOVA_ACTION_PATH: join(project.cwd, toolkit, 'actions/check-source'),
+    EXPECTED_SHA: project.sha,
   })
   assert.equal(checked.status, 0, output(checked))
-  assert.equal(readFileSync(join(project.cwd, 'step-output'), 'utf8'), 'source-sha=' + project.sha + '\n')
+  assert.equal(readFileSync(join(project.cwd, 'step-output'), 'utf8'), `source-sha=${project.sha}\n`)
 })
 
-test('project-config reports the rejected field and exports no outputs', t => {
+test('project-config reports the rejected field and exports no outputs', (t) => {
   const config = settings()
   config.setup.toolchain = 'unknown'
   const result = configured(t, config).read()
@@ -62,9 +80,11 @@ test('project-config reports the rejected field and exports no outputs', t => {
   assert.deepEqual(result.outputs, {})
 })
 
-test('configuration must belong to the exact clean tracked source and stay within the repository', t => {
+test('configuration must belong to the exact clean tracked source and stay within the repository', (t) => {
   const project = configured(t)
-  assert.notEqual(project.read('code', { 'expected-sha': 'a'.repeat(40) }).status, 0)
+  assert.notEqual(project.read('code', {
+    'expected-sha': 'a'.repeat(40),
+  }).status, 0)
   project.write('untracked.json', settings())
   assert.notEqual(project.read('code', { 'config-file': 'untracked.json' }).status, 0)
   project.write('.github/xov*.json', settings())
@@ -72,15 +92,28 @@ test('configuration must belong to the exact clean tracked source and stay withi
   const outside = configured(t)
   symlinkSync(join(outside.cwd, '.github/xova.json'), join(project.cwd, 'external.json'))
   assert.notEqual(project.read('code', { 'config-file': 'external.json' }).status, 0)
-  project.write('.github/xova.json', { ...settings(), setup: { 'install-command': 'touch not-executed' } })
+  project.write('.github/xova.json', {
+    ...settings(),
+    setup: { 'install-command': 'touch not-executed' },
+  })
   assert.notEqual(project.read().status, 0)
   assert.equal(existsSync(join(project.cwd, 'not-executed')), false)
 })
 
-test('docs-only optimization handles real changes and never replaces final-candidate checks', t => {
-  for (const [file, changed] of [['docs/guide.md', 'false'], ['README.md', 'false'], ['source.js', 'true'], ['.github/xova.json', 'true']]) {
+test('docs-only optimization handles real changes and never replaces final-candidate checks', (t) => {
+  for (const [file, changed] of [
+    ['docs/guide.md', 'false'],
+    ['README.md', 'false'],
+    ['source.js', 'true'],
+    ['.github/xova.json', 'true'],
+  ]) {
     const project = configured(t)
-    project.write(file, file.endsWith('.json') ? { ...settings(), setup: { 'node-version': '26' } } : 'changed')
+    project.write(file, file.endsWith('.json')
+      ? {
+          ...settings(),
+          setup: { 'node-version': '26' },
+        }
+      : 'changed')
     project.commit('docs: or source changes')
     const inputs = { 'detect-changes': 'true', 'base-sha': project.sha }
     const ordinary = project.read('code', inputs, { GITHUB_EVENT_NAME: 'push' })
@@ -98,13 +131,22 @@ test('docs-only optimization handles real changes and never replaces final-candi
   const tagged = configured(t)
   tagged.write('docs/guide.md', 'documentation')
   tagged.commit('docs: tagged candidate')
-  for (const env of [{ GITHUB_EVENT_NAME: 'release' }, { GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/tags/v0.1.0' }, { GITHUB_EVENT_NAME: 'workflow_dispatch' }])
+  for (const env of [
+    { GITHUB_EVENT_NAME: 'release' },
+    { GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/tags/v0.1.0' },
+    { GITHUB_EVENT_NAME: 'workflow_dispatch' },
+  ])
     assert.equal(tagged.read('code', { 'detect-changes': 'true', 'base-sha': tagged.sha }, env).outputs['full-code-check-required'], 'true')
 })
 
-test('missing bases, empty diffs and manual runs conservatively retain complete code checks', t => {
+test('missing bases, empty diffs and manual runs conservatively retain complete code checks', (t) => {
   const project = configured(t)
-  for (const base of ['', '0'.repeat(40), 'b'.repeat(40), project.sha]) {
+  for (const base of [
+    '',
+    '0'.repeat(40),
+    'b'.repeat(40),
+    project.sha,
+  ]) {
     const result = project.read('code', { 'detect-changes': 'true', 'base-sha': base })
     assert.equal(result.status, 0, result.logs)
     assert.equal(result.outputs['full-code-check-required'], 'true')
@@ -113,7 +155,7 @@ test('missing bases, empty diffs and manual runs conservatively retain complete 
   assert.notEqual(invalid.status, 0)
 })
 
-test('configuration uses the action default and rejects empty or missing file selections', t => {
+test('configuration uses the action default and rejects empty or missing file selections', (t) => {
   const project = configured(t)
   assert.equal(project.read('publish').status, 0)
   for (const value of ['', '  ', 'missing.json']) {
@@ -130,23 +172,30 @@ test('configuration uses the action default and rejects empty or missing file se
   assert.deepEqual(missing.outputs, {})
 })
 
-test('configured publication builds, tests and publishes the same bytes through native release-it', t => {
+test('configured publication builds, tests and publishes the same bytes through native release-it', (t) => {
   const project = configured(t)
   project.git('tag', '-f', 'v0.1.0')
   linkReleaseIt(project.cwd)
   const resolved = project.read('publish')
   assert.equal(resolved.status, 0, resolved.logs)
   const { npm } = JSON.parse(resolved.outputs.config)
-  const published = composite('publish-npm', project.cwd, { ...npm, 'release-tag': 'v0.1.0', 'expected-sha': project.sha,
+  const published = composite('publish-npm', project.cwd, {
+    ...npm,
+    'release-tag': 'v0.1.0',
+    'expected-sha': project.sha,
     'tarball-verify-command': 'test -f "$TARBALL"',
-  }, { ...stubNpmPublication(project), GITHUB_SHA: project.sha, GITHUB_REF: 'refs/tags/v0.1.0' })
+  }, {
+    ...stubNpmPublication(project),
+    GITHUB_SHA: project.sha,
+    GITHUB_REF: 'refs/tags/v0.1.0',
+  })
   assert.equal(published.status, 0, published.logs)
   const record = JSON.parse(readFileSync(join(project.cwd, 'publication.json')))
   assert.equal(record.digest, published.outputs['tarball-sha256'])
   assert.equal(published.outputs['source-sha'], project.sha)
 })
 
-test('independent docs checks and delivery share configuration without an npm package or release', t => {
+test('independent docs checks and delivery share configuration without an npm package or release', (t) => {
   const config = settings()
   delete config.npm
   delete config.code
@@ -159,7 +208,8 @@ test('independent docs checks and delivery share configuration without an npm pa
   const { artifact: docs } = JSON.parse(checked.outputs.config)
   let artifact
   const built = check(project, { task: 'artifact' }, (uses, inputs) => {
-    if (uses.startsWith('actions/upload-artifact@')) artifact = inputs.path
+    if (uses.startsWith('actions/upload-artifact@'))
+      artifact = inputs.path
     return {}
   })
   assert.equal(built.status, 0, built.logs)
@@ -167,7 +217,8 @@ test('independent docs checks and delivery share configuration without an npm pa
   assert.equal(selected.status, 0, selected.logs)
   assert.deepEqual(JSON.parse(selected.outputs.config).artifact, docs)
   const deployed = composite('deploy-github-pages', project.cwd, { 'expected-sha': sha, 'artifact-id': built.outputs['artifact-id'] }, {}, (uses, inputs) => {
-    if (uses.startsWith('actions/download-artifact@')) return { 'download-path': artifact }
+    if (uses.startsWith('actions/download-artifact@'))
+      return { 'download-path': artifact }
     if (uses.startsWith('actions/upload-pages-artifact@'))
       assert.equal(readFileSync(join(inputs.path, 'index.html'), 'utf8'), readFileSync(join(project.cwd, 'source.js'), 'utf8'))
     return { page_url: 'https://example.invalid/docs/' }
@@ -180,6 +231,7 @@ test('check failures block success and publication requires full checks', () => 
   const steps = workflow('check').jobs.check.steps
   assert.equal(steps.findLast(step => step.uses === '$/actions/check-source').if, undefined)
   for (const step of steps) assert.ok(!step['continue-on-error'])
-  for (const item of Object.values(workflow('publish').jobs))
+  for (const item of Object.values(workflow('publish').jobs)) {
     for (const value of Object.values(item.with || {})) assert.doesNotMatch(value, /full-code-check-required|detect-changes/)
+  }
 })

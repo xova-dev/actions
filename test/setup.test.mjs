@@ -12,20 +12,24 @@ function cached(t) {
   project.write('tests/skills/uv.lock', 'locked python dependencies\n')
   project.write('bin/uv', '#!/bin/bash\nif [ "$UV_LOOKUP_FAILURE" = 1 ]; then exit 37; fi\ntest "$*" = "cache dir"\nprintf "%s\\n" "$UV_CACHE_DIR"\n')
   chmodSync(join(project.cwd, 'bin/uv'), 0o755)
-  const env = { PATH: join(project.cwd, 'bin') + ':' + process.env.PATH,
+  const env = {
+    PATH: `${join(project.cwd, 'bin')}:${process.env.PATH}`,
     // Isolate the selected fixture cache from a hosting setup's exported cache.
     NPM_CONFIG_CACHE: undefined,
-    npm_config_cache: join(project.cwd, 'npm-downloads'), UV_CACHE_DIR: join(project.cwd, 'uv-downloads') }
+    npm_config_cache: join(project.cwd, 'npm-downloads'),
+    UV_CACHE_DIR: join(project.cwd, 'uv-downloads'),
+  }
   return { ...project, env }
 }
 
-test('enabled caches precede real installation on hits and misses without selecting another runtime', t => {
+test('enabled caches precede real installation on hits and misses without selecting another runtime', (t) => {
   for (const hit of ['true', 'false']) {
     const project = cached(t)
     const calls = []
     const cache = { npm: 'pnpm-lock.yaml', pnpm: 'pnpm-lock.yaml', uv: 'tests/skills/uv.lock' }
     const run = () => composite('setup', project.cwd, {
-      toolchain: 'mise', cache: JSON.stringify(cache),
+      'toolchain': 'mise',
+      'cache': JSON.stringify(cache),
       'install-command': 'printf "%s" "$NPM_CONFIG_CACHE" > observed-cache',
     }, project.env, (uses, inputs) => {
       assert.equal(existsSync(join(project.cwd, 'observed-cache')), false)
@@ -35,7 +39,12 @@ test('enabled caches precede real installation on hits and misses without select
     const result = run()
     assert.equal(result.status, 0, result.logs)
     assert.equal(readFileSync(join(project.cwd, 'observed-cache'), 'utf8'), project.env.npm_config_cache)
-    assert.deepEqual(calls.map(call => call.uses), ['jdx/mise-action', 'actions/cache', 'actions/cache', 'actions/cache'])
+    assert.deepEqual(calls.map(call => call.uses), [
+      'jdx/mise-action',
+      'actions/cache',
+      'actions/cache',
+      'actions/cache',
+    ])
     assert.equal(calls[1].inputs.path, project.env.npm_config_cache)
     assert.match(calls[2].inputs.key, /-pnpm-[a-f0-9]{64}$/)
     assert.equal(calls.at(-1).inputs.path, project.env.UV_CACHE_DIR)
@@ -43,7 +52,7 @@ test('enabled caches precede real installation on hits and misses without select
   }
 })
 
-test('disabled caches need no lockfiles or uv and never skip installation', t => {
+test('disabled caches need no lockfiles or uv and never skip installation', (t) => {
   const project = fixture(t)
   const calls = []
   const result = composite('setup', project.cwd, { 'install-command': 'touch installed' }, {}, (uses, inputs) => {
@@ -56,7 +65,7 @@ test('disabled caches need no lockfiles or uv and never skip installation', t =>
   assert.ok(existsSync(join(project.cwd, 'installed')))
 })
 
-test('automatic pnpm caching requires a local unambiguous lock and an available pnpm', t => {
+test('automatic pnpm caching requires a local unambiguous lock and an available pnpm', (t) => {
   const project = fixture(t)
   project.write('docs/pnpm-lock.yaml', '')
   project.write('bin/.keep', '')
@@ -65,8 +74,9 @@ test('automatic pnpm caching requires a local unambiguous lock and an available 
   symlinkSync(process.execPath, join(bin, 'node'))
   function selectedCaches() {
     const caches = []
-    const result = composite('setup', project.cwd, { cache: 'auto', 'install-command': ':' }, { PATH: bin }, (uses, inputs) => {
-      if (uses.startsWith('actions/cache@')) caches.push(inputs.path)
+    const result = composite('setup', project.cwd, { 'cache': 'auto', 'install-command': ':' }, { PATH: bin }, (uses, inputs) => {
+      if (uses.startsWith('actions/cache@'))
+        caches.push(inputs.path)
       return {}
     })
     assert.equal(result.status, 0, result.logs)
@@ -82,13 +92,22 @@ test('automatic pnpm caching requires a local unambiguous lock and an available 
   assert.deepEqual(selectedCaches(), [])
 })
 
-test('a missing uv lockfile or failed cache lookup stops before caching or installation', t => {
+test('a missing uv lockfile or failed cache lookup stops before caching or installation', (t) => {
   for (const failure of ['missing-lock', 'lookup']) {
     const project = cached(t)
     const result = composite('setup', project.cwd, {
-      cache: JSON.stringify({ uv: failure === 'missing-lock' ? 'missing.lock' : 'tests/skills/uv.lock' }),
+      'cache': JSON.stringify({
+        uv: failure === 'missing-lock'
+          ? 'missing.lock'
+          : 'tests/skills/uv.lock',
+      }),
       'install-command': 'touch installed',
-    }, { ...project.env, UV_LOOKUP_FAILURE: failure === 'lookup' ? '1' : '' }, uses => {
+    }, {
+      ...project.env,
+      UV_LOOKUP_FAILURE: failure === 'lookup'
+        ? '1'
+        : '',
+    }, (uses) => {
       assert.doesNotMatch(uses, /^actions\/cache@/)
       return {}
     })
@@ -97,34 +116,41 @@ test('a missing uv lockfile or failed cache lookup stops before caching or insta
   }
 })
 
-test('subproject caches use the install directory and only detected lockfiles are literal', t => {
+test('subproject caches use the install directory and only detected lockfiles are literal', (t) => {
   for (const manager of ['npm', 'pnpm']) {
     const project = fixture(t)
     const subdir = 'packages/[docs]'
     const directory = join(realpathSync(project.cwd), subdir)
-    const lock = manager === 'npm' ? 'package-lock.json' : 'pnpm-lock.yaml'
+    const lock = manager === 'npm'
+      ? 'package-lock.json'
+      : 'pnpm-lock.yaml'
     const env = { ...process.env, NPM_CONFIG_CACHE: undefined, npm_config_cache: undefined }
     project.write(`${subdir}/package.json`, '{}')
     project.write(`${subdir}/${lock}`, 'first')
     project.write(`packages/d/${lock}`, 'decoy')
     project.write(`${subdir}/.npmrc`, `cache=${directory}/npm-cache\n`)
     project.write(`${subdir}/pnpm-workspace.yaml`, 'storeDir: .pnpm-store\n')
-    const cacheDirectory = manager === 'npm' ? join(directory, 'npm-cache')
+    const cacheDirectory = manager === 'npm'
+      ? join(directory, 'npm-cache')
       : execFileSync('pnpm', ['store', 'path', '--silent'], { cwd: directory, env, encoding: 'utf8' }).trim()
-    assert.ok(cacheDirectory.startsWith(directory + '/'))
+    assert.ok(cacheDirectory.startsWith(`${directory}/`))
     mkdirSync(cacheDirectory, { recursive: true })
     function cacheKey(cache) {
       const calls = []
       const result = composite('setup', project.cwd, {
-        'working-directory': subdir, 'install-command': ':', cache,
+        'working-directory': subdir,
+        'install-command': ':',
+        cache,
       }, env, (uses, inputs) => {
-        if (uses.startsWith('actions/cache@')) calls.push(inputs)
+        if (uses.startsWith('actions/cache@'))
+          calls.push(inputs)
         return {}
       })
       assert.equal(result.status, 0, result.logs)
       assert.equal(calls.length, 1)
       assert.deepEqual(globSync(calls[0].path), [cacheDirectory])
-      if (manager === 'npm') assert.equal(result.environment.NPM_CONFIG_CACHE, cacheDirectory)
+      if (manager === 'npm')
+        assert.equal(result.environment.NPM_CONFIG_CACHE, cacheDirectory)
       return calls[0].key
     }
     const explicit = JSON.stringify({ [manager]: `packages/*/${lock}` })
@@ -138,45 +164,108 @@ test('subproject caches use the install directory and only detected lockfiles ar
   }
 })
 
-test('pnpm verification cache restores exactly one file and saves only bounded install results', t => {
+test('pnpm verification cache restores exactly one file and saves only bounded install results', (t) => {
   for (const [name, cache, before, install, saves] of [
-    ['cold', 'auto', '', 'echo verdict >> "$LOG"', true],
-    ['append', '{"pnpm":"docs/pnpm-lock.yaml"}', 'prior\n', 'echo verdict >> "$LOG"', true],
-    ['hit', 'auto', '', 'test -s "$LOG"', false],
-    ['replaced', 'auto', 'prior\n', 'echo other > "$LOG"', false],
-    ['extra records', 'auto', '', 'printf "one\\ntwo\\n" > "$LOG"', false],
+    [
+      'cold',
+      'auto',
+      '',
+      'echo verdict >> "$LOG"',
+      true,
+    ],
+    [
+      'append',
+      '{"pnpm":"docs/pnpm-lock.yaml"}',
+      'prior\n',
+      'echo verdict >> "$LOG"',
+      true,
+    ],
+    [
+      'hit',
+      'auto',
+      '',
+      'test -s "$LOG"',
+      false,
+    ],
+    [
+      'replaced',
+      'auto',
+      'prior\n',
+      'echo other > "$LOG"',
+      false,
+    ],
+    [
+      'extra records',
+      'auto',
+      '',
+      'printf "one\\ntwo\\n" > "$LOG"',
+      false,
+    ],
     ['absent', 'auto', '', ':', false],
-    ['failed install', 'auto', '', 'echo verdict > "$LOG" && exit 7', false],
-    ['unsupported pnpm', 'auto', '', ':', false],
+    [
+      'failed install',
+      'auto',
+      '',
+      'echo verdict > "$LOG" && exit 7',
+      false,
+    ],
+    [
+      'unsupported pnpm',
+      'auto',
+      '',
+      ':',
+      false,
+    ],
     ['disabled', '{}', '', ':', false],
   ]) {
     const project = fixture(t)
     project.write('docs/pnpm-lock.yaml', 'locked\n')
     const log = join(project.cwd, '[metadata]', 'lockfile-verified.jsonl')
     project.write('[metadata]/other-file', 'not part of the cache')
-    if (before) project.write('[metadata]/lockfile-verified.jsonl', before)
+    if (before)
+      project.write('[metadata]/lockfile-verified.jsonl', before)
     project.write('bin/pnpm', '#!/bin/bash\n[[ "$PWD" == */docs ]] || exit 1\ncase "$*" in\n  "store path --silent") echo /fixture/store ;;\n  "cache path") printf "notice\\n%s\\n" "$PNPM_CACHE_PATH" ;;\n  *) exit 1 ;;\nesac\n')
     chmodSync(join(project.cwd, 'bin/pnpm'), 0o755)
     const transfers = []
     const result = composite('setup', project.cwd, {
-      cache, 'cache-pnpm-verification': 'true', 'working-directory': 'docs', 'install-command': install,
-    }, { LOG: log, PATH: join(project.cwd, 'bin') + ':' + process.env.PATH,
-      PNPM_CACHE_PATH: name === 'unsupported pnpm' ? 'Usage: pnpm cache' : join(project.cwd, '[metadata]') }, (uses, inputs) => {
-      if (!uses.startsWith('actions/cache/')) return {}
+      cache,
+      'cache-pnpm-verification': 'true',
+      'working-directory': 'docs',
+      'install-command': install,
+    }, {
+      LOG: log,
+      PATH: `${join(project.cwd, 'bin')}:${process.env.PATH}`,
+      PNPM_CACHE_PATH: name === 'unsupported pnpm'
+        ? 'Usage: pnpm cache'
+        : join(project.cwd, '[metadata]'),
+    }, (uses, inputs) => {
+      if (!uses.startsWith('actions/cache/'))
+        return {}
       assert.equal(inputs.path, join(project.cwd, '[[]metadata]', 'lockfile-verified.jsonl'), name)
       assert.match(inputs.key, /^pnpm-lockfile-verified-v1-fixture-os-fixture-arch-[a-f0-9]{64}$/)
       assert.equal(inputs['restore-keys'], undefined)
       transfers.push(uses.split('@')[0])
       if (uses.startsWith('actions/cache/restore')) {
-        if (name === 'hit') project.write('[metadata]/lockfile-verified.jsonl', 'restored\n')
-        return { 'cache-primary-key': inputs.key, 'cache-hit': name === 'hit' ? 'true' : '' }
+        if (name === 'hit')
+          project.write('[metadata]/lockfile-verified.jsonl', 'restored\n')
+        return {
+          'cache-primary-key': inputs.key,
+          'cache-hit': name === 'hit'
+            ? 'true'
+            : '',
+        }
       }
-      assert.equal(readFileSync(log, 'utf8'), before + 'verdict\n')
+      assert.equal(readFileSync(log, 'utf8'), `${before}verdict\n`)
       return {}
     })
-    assert.equal(result.status, name === 'failed install' ? 7 : 0, name + result.logs)
-    const expected = ['disabled', 'unsupported pnpm'].includes(name) ? [] : ['actions/cache/restore']
-    if (saves) expected.push('actions/cache/save')
+    assert.equal(result.status, name === 'failed install'
+      ? 7
+      : 0, name + result.logs)
+    const expected = ['disabled', 'unsupported pnpm'].includes(name)
+      ? []
+      : ['actions/cache/restore']
+    if (saves)
+      expected.push('actions/cache/save')
     assert.deepEqual(transfers, expected, name)
   }
 })
