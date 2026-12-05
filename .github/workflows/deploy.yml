@@ -16,7 +16,7 @@ on:
         required: true
       release-tag:
         type: string
-        default: ""
+        default: ''
       artifact-id:
         type: string
         description: ID from the successful component build.
@@ -55,7 +55,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: "24"
+          node-version: '24'
           package-manager-cache: false
       - id: config
         uses: $/actions/project-config
@@ -97,7 +97,7 @@ jobs:
     steps:
       - uses: actions/setup-node@v7
         with:
-          node-version: "24"
+          node-version: '24'
           package-manager-cache: false
       - id: policy
         if: inputs.release-tag != ''
@@ -130,7 +130,7 @@ jobs:
     steps:
       - uses: actions/setup-node@v7
         with:
-          node-version: "24"
+          node-version: '24'
           package-manager-cache: false
       - id: policy
         if: inputs.release-tag != ''

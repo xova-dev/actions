@@ -21,7 +21,7 @@ inputs:
     default: v
   working-directory:
     description: Package directory in the checked-out repository.
-    default: '.'
+    default: .
   dist-tag:
     description: auto selects latest for stable versions and next for prereleases.
     default: auto

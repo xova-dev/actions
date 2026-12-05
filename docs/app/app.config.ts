@@ -1,5 +1,7 @@
 export default defineAppConfig({
-  ui: { colors: { primary: 'indigo' } },
+  ui: {
+    colors: { primary: 'indigo' },
+  },
   header: {
     logo: {
       light: '/xova.svg',

@@ -16,7 +16,7 @@ inputs:
     default: app
   working-directory:
     description: Checked-out directory containing the selected configuration.
-    default: '.'
+    default: .
   wrangler-config:
     description: Tracked config relative to working-directory for static, or final config relative to the bundle root.
     default: wrangler.jsonc

@@ -2,7 +2,10 @@ import * as v from 'valibot'
 
 const text = v.pipe(v.string(), v.regex(/^[^\r\n\0]*$/))
 const command = v.pipe(v.string(), v.regex(/^(?=[\s\S]*\S)[^\r\n\0]*$/))
-const cachePath = v.union([v.literal(''), command])
+const cachePath = v.union([
+  v.literal(''),
+  command,
+])
 const cache = v.strictObject({
   npm: v.optional(cachePath, ''),
   pnpm: v.optional(cachePath, ''),
@@ -11,44 +14,50 @@ const cache = v.strictObject({
 
 // Structural input rules are also exported as JSON Schema by pnpm build.
 export const projectSchema = v.strictObject({
-  $schema: v.optional(v.string()),
-  schemaVersion: v.literal(1),
-  setup: v.optional(v.strictObject({
-    toolchain: v.optional(v.picklist(['node', 'mise']), 'node'),
+  '$schema': v.optional(v.string()),
+  'schemaVersion': v.literal(1),
+  'setup': v.optional(v.strictObject({
+    'toolchain': v.optional(v.picklist(['node', 'mise']), 'node'),
     'node-version': v.optional(command, '24'),
     'install-command': v.optional(command, 'npm ci'),
     'working-directory': v.optional(command, '.'),
-    cache: v.optional(cache),
+    'cache': v.optional(cache),
   }), {}),
-  code: v.optional(v.strictObject({
+  'code': v.optional(v.strictObject({
     'check-command': v.optional(command),
     'docs-only-command': v.optional(text, ''),
     'docs-only-paths': v.optional(v.array(command), []),
   })),
-  npm: v.optional(v.strictObject({
+  'npm': v.optional(v.strictObject({
     'package-manager': v.optional(v.picklist(['npm', 'pnpm']), 'npm'),
     'verify-command': v.optional(command),
     'tarball-verify-command': v.optional(text, ''),
     'tag-prefix': v.optional(text, 'v'),
     'dist-tag': v.optional(command, 'auto'),
-    environment: v.optional(command, 'npm-publish'),
+    'environment': v.optional(command, 'npm-publish'),
   })),
   'github-release': v.optional(v.strictObject({
     'tag-prefix': v.optional(text),
-    assets: v.optional(v.array(v.pipe(v.string(), v.regex(/^[A-Za-z0-9](?:[A-Za-z0-9._+-]*[A-Za-z0-9_-])?$/)))),
+    // eslint-disable-next-line regexp/use-ignore-case, regexp/prefer-w -- Preserve the published JSON Schema pattern, which cannot carry JS flags.
+    'assets': v.optional(v.array(v.pipe(v.string(), v.regex(/^[A-Za-z0-9](?:[A-Za-z0-9._+-]*[A-Za-z0-9_-])?$/)))),
   })),
-  artifact: v.optional(v.strictObject({
-    provider: v.optional(v.picklist(['none', 'github-pages', 'cloudflare-workers', 'cloudflare-pages']), 'none'),
+  'artifact': v.optional(v.strictObject({
+    'provider': v.optional(v.picklist([
+      'none',
+      'github-pages',
+      'cloudflare-workers',
+      'cloudflare-pages',
+    ]), 'none'),
     'check-command': v.optional(text, ''),
     'build-command': v.optional(text, ''),
     'output-directory': v.optional(text, ''),
     'working-directory': v.optional(command),
     'install-command': v.optional(command),
-    cache: v.optional(cache),
-    environment: v.optional(text, ''),
+    'cache': v.optional(cache),
+    'environment': v.optional(text, ''),
     'concurrency-group': v.optional(text, ''),
-    kind: v.optional(v.picklist(['static', 'bundle', 'release-assets']), 'static'),
-    component: v.optional(command, 'app'),
+    'kind': v.optional(v.picklist(['static', 'bundle', 'release-assets']), 'static'),
+    'component': v.optional(command, 'app'),
     'wrangler-config': v.optional(command, 'wrangler.jsonc'),
     'worker-name': v.optional(command),
     'project-name': v.optional(command),
@@ -57,23 +66,35 @@ export const projectSchema = v.strictObject({
 })
 
 function required(value, keys, name) {
-  for (const key of keys)
-    if (!value?.[key]?.trim()) throw new Error('Required project setting: ' + name + '.' + key)
+  for (const key of keys) {
+    if (!value?.[key]?.trim())
+      throw new Error(`Required project setting: ${name}.${key}`)
+  }
 }
 
 export function parseProjectConfig(input, task) {
-  if (!['code', 'artifact', 'publish', 'deploy'].includes(task))
+  if (![
+    'code',
+    'artifact',
+    'publish',
+    'deploy',
+  ].includes(task)) {
     throw new Error('Invalid project setting: task')
+  }
   // Valibot accepts empty arrays as object shapes; JSON object inputs must reject them.
-  const array = [['', input], ...Object.entries(input ?? {}),
-    ...['setup', 'artifact'].map(section => [section + '/cache', input?.[section]?.cache])].find(([, value]) => Array.isArray(value))
-  if (array) throw new Error('Invalid project configuration at /' + array[0] + ': expected object')
+  const array = [
+    ['', input],
+    ...Object.entries(input ?? {}),
+    ...['setup', 'artifact'].map(section => [`${section}/cache`, input?.[section]?.cache]),
+  ].find(([, value]) => Array.isArray(value))
+  if (array)
+    throw new Error(`Invalid project configuration at /${array[0]}: expected object`)
   const result = v.safeParse(projectSchema, input)
   if (!result.success) {
     const issue = result.issues[0]
     const path = issue.path?.map(item => String(item.key).replaceAll('~', '~0').replaceAll('/', '~1')).join('/')
     // Default library diagnostics may include input values; report only location/type.
-    throw new Error('Invalid project configuration at /' + (path || '') + ': ' + issue.type)
+    throw new Error(`Invalid project configuration at /${path || ''}: ${issue.type}`)
   }
   const { setup, code, npm, artifact } = result.output
   artifact['working-directory'] ??= setup['working-directory']
@@ -82,13 +103,18 @@ export function parseProjectConfig(input, task) {
   artifact.cache ??= { ...setup.cache }
   if (task === 'artifact')
     required(artifact, ['check-command', 'build-command', 'output-directory'], 'artifact')
-  if (task === 'code') required(code, ['check-command'], 'code')
+  if (task === 'code')
+    required(code, ['check-command'], 'code')
   const release = result.output['github-release']
-  if (task === 'publish' && !npm && !release) throw new Error('npm or github-release configuration is required.')
-  if (task === 'publish' && npm) required(npm, ['verify-command'], 'npm')
+  if (task === 'publish' && !npm && !release)
+    throw new Error('npm or github-release configuration is required.')
+  if (task === 'publish' && npm)
+    required(npm, ['verify-command'], 'npm')
   if (npm && release?.['tag-prefix'] !== undefined && release['tag-prefix'] !== npm['tag-prefix'])
     throw new Error('Invalid project setting: GitHub and npm tag prefixes must match.')
-  const assets = release?.assets ?? (npm ? null : [])
+  const assets = release?.assets ?? (npm
+    ? null
+    : [])
   const githubRelease = { 'tag-prefix': release?.['tag-prefix'] ?? npm?.['tag-prefix'] ?? 'v', assets }
   if (assets && new Set(assets).size !== assets.length)
     throw new Error('Invalid project setting: duplicate GitHub Release asset names.')
@@ -99,8 +125,16 @@ export function parseProjectConfig(input, task) {
   if (task === 'deploy' && artifact.provider === 'cloudflare-pages')
     required(artifact, ['project-name'], 'artifact')
   if (task === 'deploy' && artifact.kind === 'bundle') {
-    if (artifact.provider !== 'cloudflare-workers') throw new Error('Unsupported deployment provider for a Worker bundle.')
+    if (artifact.provider !== 'cloudflare-workers')
+      throw new Error('Unsupported deployment provider for a Worker bundle.')
     required(artifact, ['worker-name'], 'artifact')
   }
-  return { schemaVersion: 1, setup, code: code || null, npm: npm || null, 'github-release': githubRelease, artifact }
+  return {
+    'schemaVersion': 1,
+    setup,
+    'code': code || null,
+    'npm': npm || null,
+    'github-release': githubRelease,
+    artifact,
+  }
 }

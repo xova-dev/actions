@@ -12,7 +12,7 @@ inputs:
     default: npm ci
   working-directory:
     description: Project directory in the checkout.
-    default: '.'
+    default: .
   cache:
     description: JSON mapping pnpm, npm and uv to checkout-relative lockfiles or globs, or auto to detect pnpm or npm in the install directory.
     default: '{}'

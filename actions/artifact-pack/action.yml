@@ -18,7 +18,7 @@ inputs:
     default: app
   working-directory:
     description: Project directory in the checkout.
-    default: '.'
+    default: .
   artifact-name:
     description: Optional component-specific name for matrix callers. Defaults to a name unique to this build job.
   retention-days:

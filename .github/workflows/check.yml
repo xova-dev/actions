@@ -12,7 +12,7 @@ on:
       source-sha:
         description: Exact source; defaults to the native event SHA.
         type: string
-        default: ""
+        default: ''
       require-reachable:
         description: Require the source to belong to a branch or tag in this repository before running project commands.
         type: boolean
@@ -61,7 +61,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: "24"
+          node-version: '24'
           package-manager-cache: false
       - id: config
         uses: $/actions/project-config

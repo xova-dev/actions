@@ -1,7 +1,7 @@
 {
   "name": "@xova/actions-docs",
-  "private": true,
   "type": "module",
+  "private": true,
   "scripts": {
     "dev": "nuxt dev",
     "build": "nuxt build",

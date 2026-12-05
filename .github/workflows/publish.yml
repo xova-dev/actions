@@ -12,7 +12,7 @@ on:
         default: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
       expected-sha:
         type: string
-        default: ""
+        default: ''
       release-artifact-id:
         description: Same-run artifact-pack ID for the configured GitHub Release assets.
         type: string
@@ -46,7 +46,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: "24"
+          node-version: '24'
           package-manager-cache: false
       - id: config
         uses: $/actions/project-config

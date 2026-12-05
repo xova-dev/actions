@@ -1,4 +1,5 @@
 import { copyFileSync } from 'node:fs'
+import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { prepareExamples } from './prepare-examples.mjs'
 import { prepareWorkflowDiagrams } from './prepare-workflow-diagrams.mjs'
@@ -23,15 +24,21 @@ export default defineNuxtConfig({
       { code: 'en', language: 'en', name: 'English' },
     ],
   },
-  routeRules: { '/': { redirect: '/zh-cn' } },
-  docus: { assistant: { enabled: false } },
+  routeRules: {
+    '/': { redirect: '/zh-cn' },
+  },
+  docus: {
+    assistant: { enabled: false },
+  },
   icon: {
     clientBundle: {
       icons: ['vscode-icons:file-type-json', 'vscode-icons:file-type-yaml'],
     },
   },
   mcp: { name: 'Xova Actions' },
-  agentDiscovery: { skills: { dir: '../skills' } },
+  agentDiscovery: {
+    skills: { dir: '../skills' },
+  },
   llms: {
     domain: siteUrl,
     description: `Guides and configuration examples for checking code, publishing releases and deploying with Xova Actions. [Chinese documentation](${new URL('/zh-cn', siteUrl).href}) is also available.`,
@@ -43,7 +50,14 @@ export default defineNuxtConfig({
     prerender: { failOnError: true },
     cloudflare: { deployConfig: true },
   },
-  fonts: { families: [{ name: 'Inter', provider: 'none' }] },
+  fonts: {
+    families: [
+      { name: 'Inter', provider: 'none' },
+    ],
+  },
   ogImage: { enabled: false },
-  watch: [schemaPath, ...prepareExamples()],
+  watch: [
+    schemaPath,
+    ...prepareExamples(),
+  ],
 })
