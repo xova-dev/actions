@@ -1,4 +1,4 @@
-name: Actions documentation
+name: 'Internal: Actions documentation'
 on:
   pull_request:
   push:

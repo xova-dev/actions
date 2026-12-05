@@ -1,4 +1,4 @@
-name: Toolkit CI
+name: 'Internal: Toolkit CI'
 on:
   push:
     branches: [main]

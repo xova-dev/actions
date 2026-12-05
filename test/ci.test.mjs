@@ -42,7 +42,7 @@ function assertReadOnlyBoundary(ci, shared, definition, setup = action('setup'))
 }
 
 test('CI runs code/docs checks in parallel and verifies both outputs and the downloaded artifact', () => {
-  const ci = workflow('ci')
+  const ci = workflow('internal-ci')
   assert.deepEqual(Object.keys(ci.jobs), ['check', 'code', 'docs', 'verify'])
   assert.equal(ci.jobs.check.needs, undefined)
   assert.equal(ci.jobs.code.with['config-file'], ci.jobs.docs.with['config-file'])
@@ -75,7 +75,7 @@ test('CI integration rejects nested publishers, elevated grants and production e
     ({ ci }) => { ci.jobs.docs.environment = 'production' },
     ({ ci }) => { ci.jobs.verify.environment = 'production' },
   ]) {
-    const graph = { ci: workflow('ci'), shared: workflow('check'), definition: action('artifact-pack'), setup: action('setup') }
+    const graph = { ci: workflow('internal-ci'), shared: workflow('check'), definition: action('artifact-pack'), setup: action('setup') }
     mutate(graph)
     assert.throws(() => assertReadOnlyBoundary(graph.ci, graph.shared, graph.definition, graph.setup))
   }
@@ -90,7 +90,7 @@ function project(t) {
 }
 
 function runPaths(project) {
-  const ci = workflow('ci')
+  const ci = workflow('internal-ci')
   const sha = project.git('rev-parse', 'HEAD')
   const code = check(project, ci.jobs.code.with, uses => {
     assert.doesNotMatch(uses, /upload-artifact/, 'The code path uploaded a documentation artifact')
@@ -121,7 +121,7 @@ function verify(cwd, { artifact, artifactId, ...env }) {
     return { 'download-path': options.path }
   })
   if (restored.status !== 0) return restored
-  const result = runStep(workflow('ci').jobs.verify.steps.at(-1).run, cwd, { ...env, PAYLOAD_DIRECTORY: restored.outputs['payload-directory'] })
+  const result = runStep(workflow('internal-ci').jobs.verify.steps.at(-1).run, cwd, { ...env, PAYLOAD_DIRECTORY: restored.outputs['payload-directory'] })
   return { status: result.status, logs: output(result), restored: true }
 }
 
@@ -129,7 +129,7 @@ test('the shared code path runs the workspace tests and rejects a broken core de
   const value = project(t)
   value.write('examples/monorepo/packages/core/index.mjs', 'export const answer = 41\n')
   const sha = value.commit('test: break the example export')
-  const failed = check(value, { ...workflow('ci').jobs.code.with, 'source-sha': sha })
+  const failed = check(value, { ...workflow('internal-ci').jobs.code.with, 'source-sha': sha })
   assert.notEqual(failed.status, 0, failed.logs)
   assert.match(failed.logs, /widget uses the core answer/)
   assert.match(failed.logs, /AssertionError/)
