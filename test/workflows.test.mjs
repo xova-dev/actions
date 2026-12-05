@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFil
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { parse } from 'yaml'
+import { workflowFiles } from '../scripts/workflow-files.mjs'
 import { action, actionStep, fixture, linkReleaseIt, output, root, runStep, workflow } from './helpers.mjs'
 import { composite } from './composite.mjs'
 import { check } from './check.mjs'
@@ -269,13 +270,12 @@ test('all consumer and same-commit recipe calls satisfy actual action/workflow c
     for (const item of action(name).runs.steps)
       if (item.uses?.startsWith('$/actions/')) checkInputs(action(item.uses.slice('$/actions/'.length)), item, name)
   }
-  const files = []
-  for (const directory of readdirSync(join(root, 'examples')))
-    for (const file of readdirSync(join(root, 'examples', directory)))
-      if (file.endsWith('.yml')) files.push(join(root, 'examples', directory, file))
-  for (const name of readdirSync(join(root, '.github/workflows')))
-    if (name.endsWith('.yml')) files.push(join(root, '.github/workflows', name))
-  for (const file of files) {
+  const files = workflowFiles(root)
+  for (const example of ['downloads', 'monorepo'])
+    for (const name of ['ci', 'publish'])
+      assert.ok(files.includes(`examples/${example}/.github/workflows/${name}.yml`), `Missing ${example}/${name} workflow`)
+  for (const relative of files) {
+    const file = join(root, relative)
     const document = parse(readFileSync(file, 'utf8'))
     for (const job of Object.values(document.jobs)) {
       if (job.uses?.startsWith('xova-dev/actions/')) {

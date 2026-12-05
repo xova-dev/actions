@@ -10,7 +10,8 @@ function lintFixture(t) {
   const project = fixture(t)
   const workflow = 'on: push\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n'
   project.write('.github/workflows/check.yml', workflow)
-  project.write('examples/sample/check.yml', workflow)
+  project.write('examples/sample/.github/workflows/check.yml', workflow)
+  project.write('examples/npm-package/node_modules/old-package/package.json', {})
   const action = readFileSync(join(root, 'actions/check-release-eligibility/action.yml'), 'utf8')
   project.write('actions/fixture/action.yml', action)
   const lint = () => spawnSync(process.execPath, [join(root, 'scripts/lint.mjs')], {
@@ -40,21 +41,21 @@ test('lint rejects malformed composite metadata including nested action.yaml def
 
 test('lint still reports workflow errors when composite metadata is valid', t => {
   const project = lintFixture(t)
-  project.write('examples/sample/check.yml', 'on: push\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n        invalid: value\n')
+  project.write('examples/sample/.github/workflows/check.yml', 'on: push\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n        invalid: value\n')
   const rejected = project.lint()
   assert.notEqual(rejected.status, 0)
-  assert.match(output(rejected), /examples\/sample\/check.yml/)
+  assert.match(output(rejected), /examples\/sample\/\.github\/workflows\/check.yml/)
 })
 
 test('lint resolves local example workflows in the consumer layout and validates their required inputs', t => {
   const project = lintFixture(t)
-  project.write('examples/sample/checks.yml', 'on:\n  workflow_call:\n    inputs:\n      source-sha:\n        type: string\n        required: true\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n')
+  project.write('examples/sample/.github/workflows/checks.yml', 'on:\n  workflow_call:\n    inputs:\n      source-sha:\n        type: string\n        required: true\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n')
   const caller = 'on: push\njobs:\n  check:\n    uses: ./.github/workflows/checks.yml\n'
-  project.write('examples/sample/check.yml', caller)
+  project.write('examples/sample/.github/workflows/check.yml', caller)
   const rejected = project.lint()
   assert.notEqual(rejected.status, 0)
   assert.match(output(rejected), /source-sha/)
-  project.write('examples/sample/check.yml', caller + '    with:\n      source-sha: fixture\n')
+  project.write('examples/sample/.github/workflows/check.yml', caller + '    with:\n      source-sha: fixture\n')
   const accepted = project.lint()
   assert.equal(accepted.status, 0, output(accepted))
 })

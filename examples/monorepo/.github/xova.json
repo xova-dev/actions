@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "setup": {
+    "toolchain": "mise",
+    "working-directory": "packages/widget",
+    "install-command": "pnpm install --frozen-lockfile",
+    "cache": {
+      "pnpm": "pnpm-lock.yaml"
+    }
+  },
+  "code": {
+    "check-command": "pnpm -w test"
+  },
+  "npm": {
+    "tag-prefix": "widget@",
+    "package-manager": "pnpm",
+    "verify-command": "pnpm build",
+    "tarball-verify-command": "pnpm test:pack"
+  },
+  "artifact": {
+    "provider": "github-pages",
+    "working-directory": "apps/docs",
+    "check-command": "pnpm test",
+    "build-command": "pnpm build",
+    "output-directory": "_site",
+    "deployment-policy": "always",
+    "environment": "github-pages",
+    "concurrency-group": "github-pages"
+  }
+}

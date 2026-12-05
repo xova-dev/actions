@@ -1,163 +1,68 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
-const read = path => readFileSync(join(root, path), 'utf8')
-const examples = [
-  {
-    slug: 'project',
-    'zh-cn': {
-      title: '检查代码与构建文档',
-      description: '用两个 job 分别运行项目测试和构建文档，共用一份 xova.json。',
-      setup: '将 `examples/npm-package` 和 `examples/docs-only` 换成项目的测试和文档目录，调整对应命令。调用 `check.yml` 时，测试选 `code`，文档构建选 `artifact`。',
-    },
-    en: {
-      title: 'Check code and build docs',
-      description: 'Run tests and build docs in separate jobs using the same xova.json.',
-      setup: 'Replace `examples/npm-package` and `examples/docs-only` with your test and docs directories and adjust their commands. Call `check.yml` with `code` for tests and `artifact` for docs.',
-    },
+const files = ['.github/xova.json', '.github/workflows/ci.yml', '.github/workflows/publish.yml']
+const downloads = {
+  'zh-cn': {
+    section: '配置样例', title: '从 CI 下载到标签发布',
+    intro: '同一个项目用两份工作流交付源码 ZIP 和校验和。提交样例中的 `CHANGELOG.md`，保留 `.github/` 的目录结构，将 `@v1` 替换为已通过 CI 的工具库完整 SHA。',
+    headings: ['项目配置', '日常 CI', '标签发布'],
+    notes: ['本例只需 Git、unzip 和 sha256sum。替换项目检查、构建命令及附件清单即可用于 APK 等其他文件。', 'PR、main 推送和每夜定时使用同一套检查。构建在检查通过后开始，下载 Actions 产物并打开 `payload/` 即可测试。只需代码检查时可省略 build job。', '标签运行复用同一 SHA 的完整 CI，未命中就补跑，再用相同配置重新构建并传递本次运行的附件 ID。只发版本说明时，设 `"github-release": {}`，让 publish 直接依赖 verify 并传其 SHA，省略 build 和附件 ID。'],
+    links: '可选交付见[发布 npm 包](/zh-cn/guides/releasing)和[独立或随稳定版部署](/zh-cn/guides/deployment)。',
   },
-  {
-    slug: 'npm-package',
-    'zh-cn': {
-      title: '发布 npm 包',
-      description: '从版本标签发布仓库根目录的 npm 包，并在发布前测试实际打包的 tarball。',
-      setup: '`node check-package.mjs` 测试打好的 npm 包。把 `npm.tarball-verify-command` 换成你项目的测试命令，用 `TARBALL` 读取归档。`npm.environment` 要与 [npm Trusted Publishing 登记的环境](/zh-cn/guides/releasing#npm-trusted-publishing)一致。',
-    },
-    en: {
-      title: 'Publish an npm package',
-      description: 'Publish an npm package from the repository root on a version tag and test the packed tarball before publication.',
-      setup: '`node check-package.mjs` tests the packed npm package. Set `npm.tarball-verify-command` to your own test command and read the archive from `TARBALL`. Set `npm.environment` to the environment registered with [npm Trusted Publishing](/en/guides/releasing#npm-trusted-publishing).',
-    },
+  en: {
+    section: 'Examples', title: 'From CI downloads to tagged releases',
+    intro: 'Two workflows share a project configuration for a source ZIP and checksum. Commit the example’s `CHANGELOG.md`, keep the `.github/` directory structure and replace `@v1` with the full toolkit SHA that passed CI.',
+    headings: ['Project configuration', 'Daily CI', 'Tag publication'],
+    notes: ['The example uses Git, unzip and sha256sum. Set your own checks, build command and asset list for APKs or other files.', 'Pull requests, pushes to main and nightly runs use the same checks. The build waits for them to pass. Download the Actions artifact and open `payload/` to test it. For checks alone, omit the build job.', 'Reuse full CI at the tag SHA or run the full check on a miss. Rebuild with the same configuration and publish the files by their same-run artifact ID. For notes alone, set `"github-release": {}`, make publish depend on verify and pass its SHA. Omit build and the attachment ID.'],
+    links: 'For optional delivery, see [npm publication](/en/guides/releasing) and [standalone or stable-release deployment](/en/guides/deployment).',
   },
-  {
-    slug: 'subpackage',
-    'zh-cn': {
-      title: '发布子目录中的包',
-      description: '用包专属标签发布子目录中的 npm 包，例如用 widget@1.0.0 发布 packages/widget。',
-      setup: '将 `setup.working-directory` 指向包目录，并同步更新 `npm.tag-prefix` 和 `publish.yml` 中的 `widget@*` 标签过滤条件。',
-    },
-    en: {
-      title: 'Publish a subpackage',
-      description: 'Publish an npm package from a subdirectory with a package-specific tag, such as widget@1.0.0 for packages/widget.',
-      setup: 'Point `setup.working-directory` at your package. Update `npm.tag-prefix` and the `widget@*` tag filter in `publish.yml` together.',
-    },
-  },
-  {
-    slug: 'release-assets',
-    'zh-cn': {
-      title: '发布 GitHub Release 附件',
-      description: '项目生成 ZIP 和校验和后，将已验证的文件附加到对应标签的 GitHub Release。',
-      setup: '若重命名 `source.zip` 或 `source.zip.sha256`，同步更新 `github-release.assets`。将同次运行的构建产物 ID 传给发布任务的 `release-artifact-id`。',
-    },
-    en: {
-      title: 'Publish GitHub Release assets',
-      description: 'Attach a verified ZIP and checksum to the GitHub Release for the tag that produced them.',
-      setup: 'If you rename `source.zip` or `source.zip.sha256`, update `github-release.assets` to match. Pass the artifact ID from the same run’s build to the publish job as `release-artifact-id`.',
-    },
-  },
-  {
-    slug: 'docs-only',
-    files: ['.github/xova.json', 'docs.yml', '.github/xova-cloudflare-pages.json'],
-    'zh-cn': {
-      title: '部署独立文档站',
-      description: '推送到 main 后构建文档并部署到 GitHub Pages，无需发布软件包。',
-      setup: '使用 GitHub Pages 时，把 `docs.yml` 放在 `.github/workflows/` 下，再把 `.github/xova.json` 里的构建命令和输出目录换成站点实际使用的值。',
-      alternative: '使用 Cloudflare Pages 时，将下方 `project-name` 改为已有 Pages 项目名。构建和部署 job 的 `with.config-file` 都设为 `.github/xova-cloudflare-pages.json`。部署 job 仅需 `contents: read`，并通过 `secrets` 显式传入 `CLOUDFLARE_ACCOUNT_ID` 和具有 Pages 写权限的 `CLOUDFLARE_API_TOKEN`。',
-    },
-    en: {
-      title: 'Deploy a documentation site',
-      description: 'Build and deploy docs to GitHub Pages on pushes to main without publishing a package.',
-      setup: 'For GitHub Pages, put `docs.yml` in `.github/workflows/` and set your site’s build command and output directory in `.github/xova.json`.',
-      alternative: 'For Cloudflare Pages, set `project-name` below to an existing Pages project. Set `with.config-file` to `.github/xova-cloudflare-pages.json` in both jobs. Give the deploy job only `contents: read` and explicitly pass `CLOUDFLARE_ACCOUNT_ID` and a `CLOUDFLARE_API_TOKEN` with Pages write access through `secrets`.',
-    },
-  },
-  {
-    slug: 'multi-site',
-    files: ['docs.yml', '.github/xova-handbook.json', '.github/xova-api.json'],
-    'zh-cn': {
-      title: '部署多个站点',
-      description: '从同一仓库分别构建并部署手册站和 API 站，每个站点使用独立的配置和产物。',
-      setup: '`docs.yml` 里的 `matrix.site` 决定每个站点使用哪份配置。套用这个样例时，每个站点都需要自己的 workspace、构建脚本和 Wrangler 配置。',
-    },
-    en: {
-      title: 'Deploy multiple sites',
-      description: 'Build and deploy a handbook and an API site from one repository, with a separate configuration and artifact for each site.',
-      setup: 'In `docs.yml`, `matrix.site` selects the configuration for each site. Supply a workspace, build script and Wrangler configuration for each of your sites.',
-    },
-  },
-  {
-    slug: 'matrix',
-    files: ['publish.yml', 'checks.yml', 'ci.yml', 'xova.json'],
-    'zh-cn': {
-      title: '跨平台发布前检查（Matrix）',
-      description: '在候选提交上完成 Matrix 的系统、Node 和 Electron 检查后，再发布软件包。',
-      setup: '`publish.yml` 先查标签指向的提交是否已通过完整 CI。如果没有可复用的结果，就运行 `checks.yml` 里的跨平台测试。按项目支持的平台和版本修改 `checks.yml`，再把 `xova.json` 中的检查和打包命令换成自己的脚本。',
-    },
-    en: {
-      title: 'Cross-platform release checks (Matrix)',
-      description: 'Run the Matrix OS, Node and Electron checks on the release candidate before publishing the package.',
-      setup: '`publish.yml` checks whether the tagged commit has already passed full CI. If no run qualifies, it runs the cross-platform tests in `checks.yml`. Edit that file to match the platforms and versions you support, then set your check and packaging commands in `xova.json`.',
-    },
-  },
-  {
-    slug: 'rsp',
-    files: ['publish.yml', 'xova.json', 'ci.yml', 'docs-preview.yml'],
-    'zh-cn': {
-      title: '复用完整 CI 并预览文档（RSP）',
-      description: '发布时复用标签提交上已通过的完整 CI，也可为指定提交手动部署文档预览。',
-      setup: '`publish.yml` 找不到可复用的 CI 结果时，会在标签指向的提交上补跑完整检查。在 `xova.json` 中填写项目的检查命令，用 `code.docs-only-paths` 指定只影响文档的路径。如果还需要手动预览，再配置预览凭据和 `XOVA_DOCS_PREVIEW_WORKER`。',
-    },
-    en: {
-      title: 'Reuse full CI and preview docs (RSP)',
-      description: 'Reuse successful full CI for the tagged commit at release time, or manually deploy a docs preview for a specific commit.',
-      setup: 'If no CI run qualifies for reuse, `publish.yml` runs the full check on the tagged commit. In `xova.json`, set your check commands and list the paths that affect only documentation under `code.docs-only-paths`. Manual previews also need preview credentials and `XOVA_DOCS_PREVIEW_WORKER`.',
-    },
-  },
-]
+}
 
-export function prepareExamples({ catalog = examples, contentDir = join(root, 'docs/content') } = {}) {
-  const repository = 'https://github.com/xova-dev/actions'
-  const inputs = new Set()
-  for (const locale of ['zh-cn', 'en']) {
-    const zh = locale === 'zh-cn'
-    const outputDir = join(contentDir, locale, 'examples')
+const monorepo = {
+  'zh-cn': {
+    title: 'Monorepo 包与文档站',
+    intro: '这个 pnpm workspace 包含私有的 `packages/core`、可发布的 `packages/widget` 和独立的 `apps/docs`。复制整个目录，包括根锁文件和 `mise.toml`。接入时替换包名、仓库地址和标签前缀，将 `@v1` 固定到已验证的工具库 SHA。',
+    headings: ['项目配置', '日常 CI', '标签发布'],
+    notes: ['从 widget 子目录使用根锁文件安装依赖，运行整个 workspace 的检查。widget 构建时将 core 打入包内，再在 workspace 外安装并导入生成的 tarball。网站在 apps/docs 中单独构建。', 'PR 和 main 推送在检查通过后构建可下载的网站。若希望 main 推送部署到 GitHub Pages，将仓库变量 `DOCS_CHANNEL` 设为 `main`，并在 Pages 设置中选择 GitHub Actions。', '推送 `widget@1.2.0` 这样的标签会复用或补跑同一提交的 CI，再发布 widget 到 npm，并使用包目录的 CHANGELOG 创建 GitHub Release。默认并行构建网站，稳定版 Release 发布后再部署。示例使用 `deployment-policy: always`，重跑较早稳定标签的部署也可能将 Pages 切回旧版。设置 `DOCS_CHANNEL=main` 后，标签工作流会跳过网站构建和部署。'],
+    links: '创建版本标签见[发布指南](/zh-cn/guides/releasing)。',
+  },
+  en: {
+    title: 'Monorepo package and documentation site',
+    intro: 'This pnpm workspace contains a private `packages/core`, a publishable `packages/widget` and an independent `apps/docs`. Copy the full directory, including its root lockfile and `mise.toml`. Replace the package name, repository and tag prefix, and pin `@v1` to a verified toolkit SHA.',
+    headings: ['Project configuration', 'Daily CI', 'Tag publication'],
+    notes: ['Install from the widget directory using the root lockfile and check the whole workspace. The widget bundles core, then installs and imports the packed tarball outside the workspace. The site builds separately in apps/docs.', 'Pull requests and pushes to main build a downloadable site after checks pass. To deploy main pushes to GitHub Pages, set the repository variable `DOCS_CHANNEL` to `main` and select GitHub Actions in Pages settings.', 'A tag such as `widget@1.2.0` reuses or runs CI at the tag commit, publishes the widget to npm and creates a GitHub Release from the package changelog. By default the site builds alongside publication and deploys after a stable Release. With `deployment-policy: always`, rerunning deployment for an older stable tag can put that version back on Pages. Setting `DOCS_CHANNEL=main` skips the site build and deployment on tags.'],
+    links: 'See the [release guide](/en/guides/releasing) to prepare the tag.',
+  },
+}
+
+export function prepareExamples({ contentDir = join(root, 'docs/content') } = {}) {
+  const projects = { downloads, monorepo }
+  const paths = []
+  for (const locale of ['en', 'zh-cn']) {
+    const output = join(contentDir, locale, 'examples')
+    mkdirSync(output, { recursive: true })
+    writeFileSync(join(output, '.navigation.yml'), `title: ${downloads[locale].section}\n`)
     const pages = new Set()
-    mkdirSync(outputDir, { recursive: true })
-    writeFileSync(join(outputDir, '.navigation.yml'), `title: ${zh ? '配置样例' : 'Examples'}\n`)
-    for (const [index, example] of catalog.entries()) {
-      const { slug } = example
-      const { title, description, setup, alternative } = example[locale]
-      const directory = `examples/${slug}`
-      const configs = readdirSync(join(root, directory)).filter(file => file === 'xova.json' || file.endsWith('.yml')).sort()
-      const github = join(root, directory, '.github')
-      if (existsSync(github)) {
-        configs.unshift(...readdirSync(github).filter(file => file.endsWith('.json')).sort().map(file => `.github/${file}`))
-      }
-      const blocks = (example.files ?? configs).map((file, index) => {
-        const path = `${directory}/${file}`
-        inputs.add(join(root, path))
-        const workflow = file.endsWith('.yml')
-        const target = workflow ? `.github/workflows/${file}` : `.github/${file.split('/').pop()}`
-        const code = `\`\`\`${workflow ? 'yaml' : 'json'} [${target}]\n${read(path).trimEnd()}\n\`\`\``
-        const folded = ['matrix', 'rsp'].includes(slug) && index > 0
-        const body = folded ? `::collapsible{name="${file}"}\n${code}\n::` : code
-        const note = alternative && file === '.github/xova-cloudflare-pages.json' ? `${alternative}\n\n` : ''
-        return `## ${file}\n\n${note}${body}\n\n[${zh ? '查看源文件' : 'View source'}](${repository}/blob/main/${path})`
+    for (const [name, translations] of Object.entries(projects)) {
+      const guide = translations[locale]
+      const directory = `examples/${name}`
+      const sections = files.map((file, i) => {
+        const path = join(root, directory, file)
+        paths.push(path)
+        const source = readFileSync(path, 'utf8').trimEnd()
+        const language = file.endsWith('.json') ? 'json' : 'yaml'
+        return `## ${guide.headings[i]}\n\n${guide.notes[i]}\n\n\`\`\`${language} [${file}]\n${source}\n\`\`\``
       })
-      const tree = `${repository}/tree/main/${directory}`
-      const links = zh
-        ? `[查看完整样例](${tree}) · [接入工作流并固定 SHA](/zh-cn/guides/adoption)`
-        : `[View the complete example](${tree}) · [Set up the workflow and pin its SHA](/en/guides/adoption)`
-      const name = `${index + 1}.${slug}.md`
-      writeFileSync(join(outputDir, name), `---\ntitle: ${title}\ndescription: ${JSON.stringify(description)}\n---\n\n${setup}\n\n${links}\n\n${blocks.join('\n\n')}\n`)
-      pages.add(name)
+      const page = `${pages.size + 1}.${name}.md`
+      pages.add(page)
+      const link = `[${locale === 'en' ? 'Complete project' : '完整项目'}](https://github.com/xova-dev/actions/tree/main/${directory})`
+      writeFileSync(join(output, page), `---\ntitle: ${guide.title}\n---\n\n${guide.intro}\n\n${link}\n\n${sections.join('\n\n')}\n\n${guide.links}\n`)
     }
-    for (const entry of readdirSync(outputDir, { withFileTypes: true })) {
-      if (entry.isFile() && /^\d+\..+\.md$/.test(entry.name) && !pages.has(entry.name))
-        rmSync(join(outputDir, entry.name), { force: true })
-    }
+    for (const file of readdirSync(output))
+      if (/^\d+\..+\.md$/.test(file) && !pages.has(file)) rmSync(join(output, file))
   }
-  return [...inputs]
+  return [...new Set(paths)]
 }

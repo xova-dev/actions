@@ -118,14 +118,9 @@ test('diagnostics report the setting path without exposing rejected values', () 
   }
 })
 
-test('the actual npm/docs and Matrix example configurations remain usable in their intended paths', () => {
-  const docs = JSON.parse(readFileSync(join(root, 'examples/project/xova.json'), 'utf8'))
-  for (const task of ['code', 'artifact']) assert.doesNotThrow(() => parseProjectConfig(clone(docs), task))
-  const matrix = JSON.parse(readFileSync(join(root, 'examples/matrix/xova.json'), 'utf8'))
-  for (const task of ['code', 'artifact', 'publish', 'deploy']) {
-    const result = parseProjectConfig(clone(matrix), task)
-    assert.equal(result.setup.toolchain, 'mise')
-    assert.equal(result.npm['package-manager'], 'pnpm')
-    assert.equal(result.artifact['concurrency-group'], 'github-pages')
+test('the shipped example configs validate for their actual tasks', () => {
+  for (const [name, tasks] of [['downloads', ['code', 'artifact', 'publish']], ['monorepo', ['code', 'artifact', 'publish', 'deploy']]]) {
+    const input = JSON.parse(readFileSync(join(root, 'examples', name, '.github/xova.json'), 'utf8'))
+    for (const task of tasks) assert.doesNotThrow(() => parseProjectConfig(input, task))
   }
 })

@@ -9,7 +9,7 @@ import { fixture, root, runStep, workflow } from './helpers.mjs'
 
 const deploy = workflow('deploy')
 const preview = deploy.jobs.preview
-const manual = parse(readFileSync(join(root, 'examples/rsp/docs-preview.yml'), 'utf8'))
+const manual = parse(readFileSync(join(root, 'test/fixtures/preview/docs-preview.yml'), 'utf8'))
 
 test('manual previews check reachability before executing commands for a selected SHA', t => {
   const project = fixture(t)

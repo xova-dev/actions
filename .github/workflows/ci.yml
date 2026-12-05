@@ -22,15 +22,9 @@ jobs:
         with:
           toolchain: mise
           install-command: pnpm install --frozen-lockfile
-          cache: '{"pnpm":"pnpm-lock.yaml","npm":"examples/**/package-lock.json"}'
+          cache: '{"pnpm":"**/pnpm-lock.yaml"}'
       - name: Check bundled runtime dependencies
         run: pnpm build:check
-      - name: Install locked npm consumer tools
-        run: |
-          for project in examples/npm-package examples/subpackage/packages/widget; do
-            npm ci --prefix "$project" --ignore-scripts --no-audit --no-fund
-            "$project/node_modules/.bin/release-it" --version
-          done
       - run: pnpm test
       - name: Lint workflows, action metadata and consumer examples
         run: pnpm lint
@@ -38,13 +32,13 @@ jobs:
     name: Code workflow
     uses: ./.github/workflows/check.yml
     with:
-      config-file: examples/project/xova.json
+      config-file: .github/xova-ci.json
   docs:
     name: Docs workflow
     uses: ./.github/workflows/check.yml
     with:
       task: artifact
-      config-file: examples/project/xova.json
+      config-file: .github/xova-ci.json
   verify:
     name: Outputs and artifacts
     needs: [code, docs]

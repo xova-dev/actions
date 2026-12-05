@@ -12,8 +12,5 @@
     "agents": "0.20.1",
     "docus": "5.15.1",
     "nuxt": "4.7.1"
-  },
-  "devDependencies": {
-    "beautiful-mermaid": "1.1.3"
   }
 }

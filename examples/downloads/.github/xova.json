@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "setup": { "install-command": ":" },
+  "code": { "check-command": "git show --check --oneline HEAD" },
+  "artifact": {
+    "kind": "release-assets",
+    "check-command": "git ls-files --error-unmatch CHANGELOG.md",
+    "build-command": "mkdir -p dist && git archive --format=zip -o dist/source.zip HEAD && cd dist && unzip -tq source.zip && sha256sum source.zip > source.zip.sha256",
+    "output-directory": "dist"
+  },
+  "github-release": { "assets": ["source.zip", "source.zip.sha256"] }
+}

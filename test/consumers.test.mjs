@@ -3,23 +3,42 @@ import { execFileSync, spawn } from 'node:child_process'
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { basename, join } from 'node:path'
+import { join } from 'node:path'
+import { createHash } from 'node:crypto'
+import { githubRelease } from '../lib/github-release.mjs'
+import { remoteRelease } from './remote-release.mjs'
 import { test } from 'node:test'
 import { parse } from 'yaml'
 import { parseProjectConfig } from '../dist/project-config.mjs'
-import { action, actionStep, fixture, linkReleaseIt, output, root, runStep, stubNpmPublication, workflow, wranglerVersion } from './helpers.mjs'
+import { action, actionStep, copyExample, exampleWorkflow, fixture, linkReleaseIt, output, root, runStep, stubNpmPublication, workflow, wranglerVersion } from './helpers.mjs'
 import { check } from './check.mjs'
 import { composite } from './composite.mjs'
 
-const example = (directory, file) => parse(readFileSync(join(root, 'examples', directory, file), 'utf8'))
+const scenario = (directory, file) => parse(readFileSync(join(root, 'test/fixtures', directory, file), 'utf8'))
 
-test('standalone consumer hands the verified release files to the publisher by ID', t => {
+async function publishRelease(cwd, sha, tag, config, payload) {
+  const env = { EXPECTED_SHA: sha, GITHUB_SHA: sha, GITHUB_REF: 'refs/tags/' + tag, RELEASE_TAG: tag,
+    TAG_PREFIX: config['tag-prefix'], GITHUB_REPOSITORY: 'fixture/project', GH_TOKEN: 'fixture-only',
+    PAYLOAD_DIRECTORY: payload, RELEASE_ASSETS: JSON.stringify(config.assets) }
+  const { request, state } = remoteRelease(env)
+  const original = process.cwd()
+  try {
+    process.chdir(cwd)
+    await githubRelease(env, request)
+  } finally {
+    process.chdir(original)
+  }
+  assert.equal(state.release.draft, false)
+  return state
+}
+
+test('standalone consumer hands the verified release files to the publisher by ID', async t => {
   const project = fixture(t)
   project.git('rm', 'package.json')
-  cpSync(join(root, 'examples/release-assets'), project.cwd, { recursive: true })
+  copyExample('downloads', project.cwd)
   const sha = project.commit('release: source downloads')
   project.git('tag', 'v1.0.0')
-  const entry = example('release-assets', 'publish.yml')
+  const entry = exampleWorkflow('downloads', 'publish')
   const config = composite('project-config', project.cwd, { task: 'publish', 'expected-sha': sha })
   assert.equal(config.status, 0, config.logs)
   const settings = JSON.parse(config.outputs.config)
@@ -27,14 +46,25 @@ test('standalone consumer hands the verified release files to the publisher by I
   const checked = composite('check-release-notes', project.cwd, { 'expected-sha': sha, 'release-tag': 'v1.0.0' },
     { GITHUB_SHA: sha, GITHUB_REF: 'refs/tags/v1.0.0' })
   assert.equal(checked.status, 0, checked.logs)
-  const build = entry.jobs.build.steps.find(step => step.run)
-  const built = runStep(build.run, project.cwd)
-  assert.equal(built.status, 0, output(built))
-  const inputs = entry.jobs.build.steps.find(step => step.id === 'pack').with
+  const ci = exampleWorkflow('downloads', 'ci')
+  assert.equal(ci.jobs.build.needs, 'check')
+  assert.equal(entry.jobs.build.needs, 'verify')
+  assert.equal(entry.jobs.verify.with['run-check-on-miss'], true)
+  assert.equal(entry.jobs.publish.needs, 'build')
+  for (const job of [ci.jobs.build, entry.jobs.build]) {
+    assert.equal(job.uses, 'xova-dev/actions/.github/workflows/check.yml@v1')
+    assert.equal(job.with.task, 'artifact')
+  }
+  assert.equal(entry.jobs.publish.with['release-artifact-id'], '${{ needs.build.outputs.artifact-id }}')
+  const checkedCode = check(project)
+  assert.equal(checkedCode.status, 0, checkedCode.logs)
   let directory
-  const packed = composite('artifact-pack', project.cwd, { ...inputs, 'expected-sha': sha }, {}, (_, fields) => {
-    directory = fields.path
-    return { 'artifact-id': '135' }
+  const packed = check(project, { task: entry.jobs.build.with.task, 'source-sha': sha }, (uses, fields) => {
+    if (uses.startsWith('actions/upload-artifact@')) {
+      directory = fields.path
+      return { 'artifact-id': '135' }
+    }
+    return {}
   })
   assert.equal(packed.status, 0, packed.logs)
   const restore = actionStep('publish-github-release', 'restore')
@@ -44,36 +74,36 @@ test('standalone consumer hands the verified release files to the publisher by I
     return { 'download-path': directory }
   })
   assert.equal(restored.status, 0, restored.logs)
-  for (const file of settings['github-release'].assets)
-    assert.deepEqual(readFileSync(join(restored.outputs['payload-directory'], file)), readFileSync(join(project.cwd, 'dist', file)))
+  const state = await publishRelease(project.cwd, sha, 'v1.0.0', settings['github-release'], restored.outputs['payload-directory'])
+  assert.deepEqual(state.assets.map(({ name, digest }) => [name, digest]), settings['github-release'].assets.map(file =>
+    [file, 'sha256:' + createHash('sha256').update(readFileSync(join(project.cwd, 'dist', file))).digest('hex')]))
 })
 
-test('package examples publish only on matching tag pushes with separate deployment grants', () => {
-  for (const directory of ['matrix', 'rsp', 'npm-package', 'subpackage']) {
-    const entry = example(directory, 'publish.yml')
-    assert.deepEqual(entry.on, { push: { tags: [directory === 'subpackage' ? 'widget@*' : 'v*'] } })
-    const job = entry.jobs.release || entry.jobs.publish
-    assert.deepEqual(job.permissions, { contents: 'write', 'id-token': 'write' })
-    assert.equal(job.with?.['release-tag'], undefined)
-    const tagDefault = workflow('publish').on.workflow_call.inputs['release-tag'].default
-    const selectTag = Function('github', 'return (' + tagDefault.slice(3, -2) + ')')
-    assert.equal(selectTag({ ref_type: 'tag', ref_name: 'widget@1.2.3' }), 'widget@1.2.3')
-    assert.equal(selectTag({ ref_type: 'branch', ref_name: 'main' }), '')
-    if (directory === 'matrix' || directory === 'rsp') {
-      const deploy = entry.jobs.deploy
-      assert.equal(deploy.needs, 'release')
-      assert.deepEqual(deploy.with, {
-        'source-sha': '${{ needs.release.outputs.source-sha }}', 'artifact-id': '${{ needs.release.outputs.deploy-artifact-id }}',
-        'release-tag': '${{ github.ref_name }}',
-      })
-      assert.equal(deploy.if, "${{ !cancelled() && needs.release.result == 'success' && needs.release.outputs.deployable == 'true' }}")
-      const provider = directory === 'matrix' ? 'pages' : 'cloudflare'
-      const grants = provider === 'pages' ? { contents: 'read', pages: 'write', 'id-token': 'write' } : { contents: 'read' }
-      const deployment = workflow('deploy')
-      assert.deepEqual(deploy.permissions, grants)
-      assert.deepEqual(deployment.jobs[provider].permissions ?? deployment.permissions ?? deploy.permissions, grants)
-    }
+test('monorepo separates tag publication and the two Pages deployment channels', () => {
+  const ci = exampleWorkflow('monorepo', 'ci')
+  const release = exampleWorkflow('monorepo', 'publish')
+  assert.deepEqual(release.on, { push: { tags: ['widget@*'] } })
+  assert.deepEqual(ci.on, { pull_request: null, push: { branches: ['main'] } })
+  assert.equal(ci.jobs.build_site.needs, 'check')
+  assert.equal(ci.jobs.deploy.if, "github.event_name == 'push' && vars.DOCS_CHANNEL == 'main'")
+  assert.equal(ci.jobs.deploy.needs, 'build_site')
+  assert.equal(release.jobs.build_site.if, "vars.DOCS_CHANNEL != 'main'")
+  assert.equal(release.jobs.publish.needs, 'verify')
+  assert.equal(release.jobs.build_site.needs, 'verify')
+  assert.equal(release.jobs.publish.with['expected-sha'], '${{ needs.verify.outputs.source-sha }}')
+  assert.deepEqual(release.jobs.deploy.needs, ['build_site', 'publish'])
+  assert.deepEqual(release.jobs.publish.permissions, { contents: 'write', 'id-token': 'write' })
+  for (const entry of [ci, release]) {
+    assert.deepEqual(entry.jobs.deploy.permissions, { contents: 'read', pages: 'write', 'id-token': 'write' })
+    assert.equal(entry.jobs.deploy.with['artifact-id'], '${{ needs.build_site.outputs.artifact-id }}')
+    assert.equal(entry.jobs.deploy.with['source-sha'], '${{ needs.build_site.outputs.source-sha }}')
   }
+  assert.equal(release.jobs.deploy.with['release-tag'], '${{ github.ref_name }}')
+  assert.equal(ci.jobs.deploy.with['release-tag'], undefined)
+  const tagDefault = workflow('publish').on.workflow_call.inputs['release-tag'].default
+  const selectTag = Function('github', 'return (' + tagDefault.slice(3, -2) + ')')
+  assert.equal(selectTag({ ref_type: 'tag', ref_name: 'widget@1.2.0' }), 'widget@1.2.0')
+  assert.equal(selectTag({ ref_type: 'branch', ref_name: 'main' }), '')
 })
 
 test('a downloaded toolkit verifies and publishes with bundled semver and no toolkit node_modules', t => {
@@ -97,53 +127,57 @@ test('a downloaded toolkit verifies and publishes with bundled semver and no too
   assert.equal(existsSync(join(project.cwd, 'publication.json')), true)
 })
 
-for (const [directory, packageDirectory, tag] of [
-  ['npm-package', '.', 'v1.0.0'], ['subpackage', 'packages/widget', 'widget@2.0.0'],
-]) {
-  test(directory + ' installs, verifies, builds and packs through the public composite without mise or pnpm', t => {
-    const project = fixture(t)
-    cpSync(join(root, 'examples', directory), project.cwd, { recursive: true, filter: path => basename(path) !== 'node_modules' })
-    const sha = project.commit('feat: independent consumer')
-    project.git('tag', tag)
-    const document = example(directory, 'publish.yml')
-    const resolved = composite('project-config', project.cwd, { task: 'publish', 'expected-sha': sha })
-    assert.equal(resolved.status, 0, resolved.logs)
-    const config = JSON.parse(resolved.outputs.config)
-    assert.equal(document.jobs.publish.uses, 'xova-dev/actions/.github/workflows/publish.yml@v1')
-    const install = config.setup['install-command']
-    const env = { npm_config_cache: join(project.cwd, '.cache'), npm_config_audit: 'false', npm_config_fund: 'false', npm_config_userconfig: '/dev/null' }
-    // Exercise source installation offline; CI separately installs all locked dev tools.
-    const installed = runStep(install + ' --omit=dev', join(project.cwd, packageDirectory), env)
-    assert.equal(installed.status, 0, output(installed))
-    linkReleaseIt(join(project.cwd, packageDirectory))
-    const supplied = Object.fromEntries(Object.entries(config.npm).filter(([key]) => key in action('publish-npm').inputs))
-    supplied['working-directory'] = config.setup['working-directory']
-    supplied['release-tag'] = tag
-    const result = composite('publish-npm', project.cwd, supplied, {
-      ...env, GITHUB_SHA: sha, GITHUB_REF: 'refs/tags/' + tag, GITHUB_REPOSITORY: 'example/project',
-      ...stubNpmPublication(project),
-    })
-    assert.equal(result.status, 0, result.logs)
-    assert.equal(result.outputs['source-sha'], sha)
-    const { args: published } = JSON.parse(readFileSync(join(project.cwd, 'publication.json')))
-    assert.ok(published.includes('--provenance'))
-    assert.ok(published.includes('--ignore-scripts'))
-    const built = execFileSync('tar', ['-xOf', published[1], 'package/dist/index.mjs'], { encoding: 'utf8' })
-    assert.match(built, directory === 'npm-package' ? /answer = 42/ : /widget = 'ready'/)
-    const packed = JSON.parse(execFileSync('tar', ['-xOf', published[1], 'package/package.json'], { encoding: 'utf8' }))
-    assert.equal(packed.repository.url, 'git+https://github.com/example/project.git')
-    if (directory === 'subpackage') assert.equal(packed.repository.directory, 'packages/widget')
-    assert.equal(existsSync(join(project.cwd, 'mise.toml')), false)
-    assert.equal(existsSync(join(project.cwd, 'pnpm-lock.yaml')), false)
+test('monorepo checks its workspace, publishes the tested tarball and release notes, and deploys the verified site', async t => {
+  const project = fixture(t)
+  copyExample('monorepo', project.cwd)
+  const sha = project.commit('feat: independent workspace')
+  const tag = 'widget@1.2.0'
+  project.git('tag', tag)
+  const entry = exampleWorkflow('monorepo', 'publish')
+  const code = check(project)
+  assert.equal(code.status, 0, code.logs)
+  const resolved = composite('project-config', project.cwd, { task: 'publish', 'expected-sha': code.outputs['source-sha'] })
+  assert.equal(resolved.status, 0, resolved.logs)
+  const config = JSON.parse(resolved.outputs.config)
+  const inputs = Object.fromEntries(Object.entries(config.npm).filter(([key]) => key in action('publish-npm').inputs))
+  const result = composite('publish-npm', project.cwd, { ...inputs, 'working-directory': config.setup['working-directory'], 'release-tag': tag }, {
+    ...stubNpmPublication(project), GITHUB_SHA: sha, GITHUB_REF: 'refs/tags/' + tag, GITHUB_REPOSITORY: 'example/project',
   })
-}
+  assert.equal(result.status, 0, result.logs)
+  assert.equal(result.outputs['source-sha'], sha)
+  const publication = JSON.parse(readFileSync(join(project.cwd, 'publication.json')))
+  assert.equal(publication.digest, result.outputs['tarball-sha256'])
+  assert.ok(publication.args.includes('--provenance'))
+  const manifest = JSON.parse(execFileSync('tar', ['-xOf', publication.args[1], 'package/package.json'], { encoding: 'utf8' }))
+  assert.equal(manifest.name, '@example/widget')
+  assert.equal(manifest.repository.directory, 'packages/widget')
+  const { release } = await publishRelease(join(project.cwd, config.setup['working-directory']), sha, tag, config['github-release'])
+  assert.equal(release.tag_name, tag)
+  assert.equal(release.body, 'Export the widget with its bundled core implementation.')
+  let directory
+  const site = check(project, { task: entry.jobs.build_site.with.task, 'source-sha': sha }, (uses, fields) => {
+    if (uses.startsWith('actions/upload-artifact@')) directory = fields.path
+    return {}
+  })
+  assert.equal(site.status, 0, site.logs)
+  const deployed = composite('deploy-github-pages', project.cwd, { 'expected-sha': site.outputs['source-sha'], 'artifact-id': site.outputs['artifact-id'] }, {}, (uses, fields) => {
+    if (uses.startsWith('actions/download-artifact@')) {
+      assert.equal(fields['artifact-ids'], site.outputs['artifact-id'])
+      return { 'download-path': directory }
+    }
+    if (uses.startsWith('actions/upload-pages-artifact@')) assert.match(readFileSync(join(fields.path, 'index.html'), 'utf8'), /<h1>Documentation<\/h1>/)
+    return { page_url: 'https://example.invalid/' }
+  })
+  assert.equal(deployed.status, 0, deployed.logs)
+  assert.equal(deployed.outputs.url, 'https://example.invalid/')
+})
 
 test('a docs-only consumer builds and reaches Pages without package.json, npm publication or a GitHub Release', t => {
   const project = fixture(t)
   rmSync(join(project.cwd, 'package.json'))
-  cpSync(join(root, 'examples/docs-only'), project.cwd, { recursive: true })
+  cpSync(join(root, 'test/fixtures/docs-only'), project.cwd, { recursive: true })
   const sha = project.commit('docs: independent documentation')
-  const document = example('docs-only', 'docs.yml')
+  const document = scenario('docs-only', 'docs.yml')
   const resolved = composite('project-config', project.cwd, { task: 'artifact', 'expected-sha': sha })
   assert.equal(resolved.status, 0, resolved.logs)
   const docs = JSON.parse(resolved.outputs.config).artifact
@@ -188,8 +222,8 @@ test('a docs-only consumer builds and reaches Pages without package.json, npm pu
 test('two static Workers deploy their own verified sites with isolated Wrangler configurations', t => {
   assert.match(wranglerVersion, /^\d+\.\d+\.\d+$/)
   const project = fixture(t)
-  cpSync(join(root, 'examples/multi-site/.github'), join(project.cwd, '.github'), { recursive: true })
-  const document = example('multi-site', 'docs.yml')
+  cpSync(join(root, 'test/fixtures/multi-site/.github'), join(project.cwd, '.github'), { recursive: true })
+  const document = scenario('multi-site', 'docs.yml')
   const sites = document.jobs.deploy.strategy.matrix.site
   for (const site of sites)
     project.write('sites/' + site + '/wrangler.jsonc', { name: site, assets: { directory: './public' } })
@@ -247,8 +281,8 @@ test('Cloudflare Pages uploads the verified static example with its source SHA',
   const project = fixture(t)
   const runnerTemp = mkdtempSync(join(tmpdir(), 'xova-pages-runner-'))
   t.after(() => rmSync(runnerTemp, { recursive: true, force: true }))
-  cpSync(join(root, 'examples/docs-only/build.mjs'), join(project.cwd, 'build.mjs'))
-  const config = example('docs-only', '.github/xova-cloudflare-pages.json')
+  cpSync(join(root, 'test/fixtures/docs-only/build.mjs'), join(project.cwd, 'build.mjs'))
+  const config = scenario('docs-only', '.github/xova-cloudflare-pages.json')
   project.write('.github/xova.json', config)
   const sha = project.commit('docs: prepare Pages site')
   const selected = composite('project-config', project.cwd, { task: 'deploy', 'expected-sha': sha })
@@ -354,7 +388,7 @@ test('RSP consumer verification installs a packed package with a cold npm cache'
     "assert.equal(require('xova-rsp-install-fixture'), 'cold-cache-installed')",
     "writeFileSync('check-passed', String(allowNetwork))",
   ].join('\n'))
-  const config = parseProjectConfig(JSON.parse(readFileSync(join(root, 'examples/rsp/xova.json'), 'utf8')), 'publish')
+  const config = parseProjectConfig(JSON.parse(readFileSync(join(root, 'test/fixtures/cold-install/xova.json'), 'utf8')), 'publish')
   const command = config.npm['tarball-verify-command']
   const result = await new Promise((resolve, reject) => {
     const child = spawn('bash', ['-e', '-o', 'pipefail', '-c', command], {

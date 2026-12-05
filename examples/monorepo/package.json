@@ -1,0 +1,8 @@
+{
+  "name": "example-workspace",
+  "private": true,
+  "packageManager": "pnpm@12.26.0",
+  "scripts": {
+    "test": "pnpm --filter @example/widget test && pnpm --filter @example/docs test"
+  }
+}

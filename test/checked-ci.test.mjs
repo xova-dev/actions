@@ -8,7 +8,7 @@ import { parse } from 'yaml'
 import { checkedCI } from '../lib/checked-ci.mjs'
 import { check } from './check.mjs'
 import { composite } from './composite.mjs'
-import { action, actionStep, fixture, linkReleaseIt, output, root, runStep, stubNpmPublication, workflow } from './helpers.mjs'
+import { action, actionStep, exampleWorkflow, fixture, linkReleaseIt, output, root, runStep, stubNpmPublication, workflow } from './helpers.mjs'
 
 beforeEach(t => { t.mock.method(console, 'log', () => {}) })
 
@@ -258,26 +258,25 @@ function lookupOutput(status, outputs, outcome = 'success', source = sha) {
 }
 
 test('standard publication requires verification while custom matrices keep their own fallback', () => {
-  const example = directory => parse(readFileSync(join(root, 'examples', directory, 'publish.yml'), 'utf8')).jobs
-  const { verify, release } = example('rsp')
+  const { verify, publish } = exampleWorkflow('monorepo', 'publish').jobs
   assert.equal(verify.uses, 'xova-dev/actions/.github/workflows/check-ci.yml@v1')
   assert.deepEqual(verify.permissions, { contents: 'read', actions: 'read' })
   assert.deepEqual(verify.with, standard.inputs)
-  assert.equal(release.needs, 'verify')
-  assert.equal(release.with['expected-sha'], '${{ needs.verify.outputs.source-sha }}')
+  assert.equal(publish.needs, 'verify')
+  assert.equal(publish.with['expected-sha'], '${{ needs.verify.outputs.source-sha }}')
   for (const result of ['success', 'failure', 'cancelled', 'skipped'])
-    assert.equal(jobAllowed(release, { verify: jobResult(result) }), result === 'success')
+    assert.equal(jobAllowed(publish, { verify: jobResult(result) }), result === 'success')
 
-  const matrix = example('matrix')
+  const matrix = parse(readFileSync(join(root, 'test/fixtures/matrix/publish.yml'), 'utf8')).jobs
   assert.equal(matrix.ci.with?.['run-check-on-miss'], undefined)
   assert.equal(shared.on.workflow_call.inputs['run-check-on-miss'].default, false)
-  assert.equal(matrix.checks.uses, './.github/workflows/checks.yml')
+  assert.ok(matrix.checks.strategy.matrix.os.length > 1)
   for (const ci of [jobResult('success', sha), jobResult('success'), jobResult('failure'), jobResult('skipped'), jobResult('cancelled')]) {
     const reuse = ci.result === 'success' && ci.outputs['source-sha'] === sha
     const fallback = ci.result === 'success' && !reuse
     assert.equal(jobAllowed(matrix.checks, { ci }), fallback)
     for (const checks of [jobResult('skipped'), jobResult('success', sha), jobResult('success'), jobResult('failure', sha)]) {
-      assert.equal(jobAllowed(matrix.release, { ci, checks }), ci.result === 'success' &&
+      assert.equal(jobAllowed(matrix.publish, { ci, checks }), ci.result === 'success' &&
         ((reuse && checks.result === 'skipped') || (checks.result === 'success' && checks.outputs['source-sha'] === sha)))
     }
   }
@@ -376,10 +375,6 @@ test('a reused CI result feeds the candidate SHA to publication of the verified 
   const publisher = workflow('publish').jobs.npm.steps.find(step => step.id === 'publish')
   assert.equal(publisher.uses, '$/actions/publish-npm')
   assert.match(publisher.with['tarball-verify-command'], /npm.tarball-verify-command/)
-  for (const directory of ['rsp', 'matrix']) {
-    const config = JSON.parse(readFileSync(join(root, 'examples', directory, 'xova.json')))
-    assert.match(config.npm['tarball-verify-command'], /test:pack/)
-  }
   const configFile = '.github/package.json'
   const project = fixture(t)
   project.write(configFile, {

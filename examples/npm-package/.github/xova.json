@@ -1,9 +1,0 @@
-{
-  "schemaVersion": 1,
-  "setup": { "cache": { "npm": "package-lock.json" } },
-  "npm": {
-    "verify-command": "npm test && npm run build",
-    "tarball-verify-command": "node check-package.mjs",
-    "environment": "public-npm"
-  }
-}

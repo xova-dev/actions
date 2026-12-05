@@ -47,7 +47,7 @@ export const projectSchema = v.strictObject({
     cache: v.optional(cache),
     environment: v.optional(text, ''),
     'concurrency-group': v.optional(text, ''),
-    kind: v.optional(v.picklist(['static', 'bundle']), 'static'),
+    kind: v.optional(v.picklist(['static', 'bundle', 'release-assets']), 'static'),
     component: v.optional(command, 'app'),
     'wrangler-config': v.optional(command, 'wrangler.jsonc'),
     'worker-name': v.optional(command),
@@ -94,6 +94,8 @@ export function parseProjectConfig(input, task) {
     throw new Error('Invalid project setting: duplicate GitHub Release asset names.')
   if (task === 'deploy' && artifact.provider === 'none')
     throw new Error('Component delivery requires a deployment provider.')
+  if (task === 'deploy' && artifact.kind === 'release-assets')
+    throw new Error('Invalid project setting: artifact.kind release-assets cannot be deployed as a site or Worker.')
   if (task === 'deploy' && artifact.provider === 'cloudflare-pages')
     required(artifact, ['project-name'], 'artifact')
   if (task === 'deploy' && artifact.kind === 'bundle') {

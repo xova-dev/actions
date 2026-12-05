@@ -15,7 +15,7 @@
     "docs:build:worker": "pnpm --dir docs build --preset cloudflare-module",
     "docs:preview": "pnpm --dir docs preview",
     "lint": "node scripts/lint.mjs",
-    "test": "node --test test/*.test.mjs"
+    "test": "pnpm --dir examples/monorepo install --frozen-lockfile && node --test test/*.test.mjs"
   },
   "devDependencies": {
     "@release-it/conventional-changelog": "12.0.2",

@@ -1,0 +1,8 @@
+{
+  "name": "@example/docs",
+  "private": true,
+  "scripts": {
+    "test": "node --check build.mjs",
+    "build": "node build.mjs"
+  }
+}

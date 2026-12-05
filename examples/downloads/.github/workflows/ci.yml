@@ -1,0 +1,18 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '15 2 * * *'
+permissions:
+  contents: read
+jobs:
+  check:
+    uses: xova-dev/actions/.github/workflows/check.yml@v1
+  build:
+    needs: check
+    uses: xova-dev/actions/.github/workflows/check.yml@v1
+    with:
+      task: artifact
+      source-sha: ${{ needs.check.outputs.source-sha }}

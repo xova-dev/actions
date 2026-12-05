@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse } from 'yaml'
 
@@ -10,6 +10,12 @@ export const wranglerVersion = readFileSync(join(root, 'config/wrangler-version'
 export const workflow = name => parse(readFileSync(join(root, '.github/workflows', name + '.yml'), 'utf8'))
 export const action = name => parse(readFileSync(join(root, 'actions', name, 'action.yml'), 'utf8'))
 export const actionStep = (name, id) => action(name).runs.steps.find(item => item.id === id || item.name === id)
+export const exampleWorkflow = (example, name) => parse(readFileSync(join(root, 'examples', example, '.github/workflows', name + '.yml'), 'utf8'))
+export function copyExample(name, destination) {
+  cpSync(join(root, 'examples', name), destination, {
+    recursive: true, filter: path => !['node_modules', 'dist', '_site'].includes(basename(path)),
+  })
+}
 export function fixture(t, version = '0.1.0') {
   const cwd = mkdtempSync(join(tmpdir(), 'xova-actions-'))
   t.after(() => rmSync(cwd, { recursive: true, force: true }))

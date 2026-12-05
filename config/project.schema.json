@@ -254,7 +254,8 @@
         "kind": {
           "enum": [
             "static",
-            "bundle"
+            "bundle",
+            "release-assets"
           ],
           "type": "string",
           "default": "static"

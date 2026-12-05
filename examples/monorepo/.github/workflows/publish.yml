@@ -1,0 +1,40 @@
+name: Publish widget
+on:
+  push:
+    tags: ['widget@*']
+permissions:
+  contents: read
+jobs:
+  verify:
+    uses: xova-dev/actions/.github/workflows/check-ci.yml@v1
+    permissions:
+      contents: read
+      actions: read
+    with:
+      run-check-on-miss: true
+  publish:
+    needs: verify
+    uses: xova-dev/actions/.github/workflows/publish.yml@v1
+    permissions:
+      contents: write
+      id-token: write
+    with:
+      expected-sha: ${{ needs.verify.outputs.source-sha }}
+  build_site:
+    if: vars.DOCS_CHANNEL != 'main'
+    needs: verify
+    uses: xova-dev/actions/.github/workflows/check.yml@v1
+    with:
+      task: artifact
+      source-sha: ${{ needs.verify.outputs.source-sha }}
+  deploy:
+    needs: [build_site, publish]
+    uses: xova-dev/actions/.github/workflows/deploy.yml@v1
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    with:
+      source-sha: ${{ needs.build_site.outputs.source-sha }}
+      artifact-id: ${{ needs.build_site.outputs.artifact-id }}
+      release-tag: ${{ github.ref_name }}

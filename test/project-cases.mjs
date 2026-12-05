@@ -56,7 +56,7 @@ export function projectCases() {
     ['code.docs-only-paths', 'patterns'], ['npm.package-manager', ['npm', 'pnpm']],
     ...['verify-command', 'dist-tag', 'environment'].map(key => ['npm.' + key, 'command']),
     ...['tag-prefix', 'tarball-verify-command'].map(key => ['npm.' + key, 'text']),
-    ['artifact.kind', ['static', 'bundle']],
+    ['artifact.kind', ['static', 'bundle', 'release-assets']],
     ['artifact.provider', ['none', 'github-pages', 'cloudflare-workers', 'cloudflare-pages']], ['artifact.deployment-policy', ['always', 'latest-stable']],
     ...['check-command', 'build-command', 'output-directory'].map(key => ['artifact.' + key, 'docs-required']),
     ...['working-directory', 'install-command', 'component', 'wrangler-config', 'worker-name', 'project-name'].map(key => ['artifact.' + key, 'command']),
@@ -75,6 +75,7 @@ export function projectCases() {
       if (path === 'artifact.provider' && value === 'cloudflare-pages')
         input.artifact['project-name'] = 'handbook'
       add(path + ' = ' + JSON.stringify(value), input, task => {
+        if (path === 'artifact.kind' && value === 'release-assets') return task !== 'deploy'
         if (Array.isArray(rule)) return rule.includes(value) && !(path === 'artifact.provider' && value === 'none' && task === 'deploy')
         if (rule === 'version') return value === 1
         if (rule === 'metadata') return typeof value === 'string'

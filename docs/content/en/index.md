@@ -11,27 +11,21 @@ Xova Actions
 Check code, publish packages and deploy documentation on GitHub Actions with one project configuration.
 
 #links
-:::u-button{to="/en/guides/adoption" size="xl"}
-Adopt the workflows
+:::u-button{to="/en/guides/project-workflows" size="xl"}
+Explore the workflows
 :::
-:::u-button{to="/en/guides/project-workflows" color="neutral" variant="outline" size="xl"}
-Configuration reference
+:::u-button{to="/en/guides/adoption" color="neutral" variant="outline" size="xl"}
+Set up your first check
 :::
 ::
 
 ::u-container{class="pb-16"}
 :::card-group
-::card{title="Run CI" icon="i-lucide-git-pull-request" to="/en/examples/project"}
-Check code and build a documentation artifact from the same commit.
+::card{title="Downloadable artifacts" icon="i-lucide-git-pull-request" to="/en/examples/downloads#daily-ci"}
+Run checks and download the files built in this run.
 ::
-::card{title="Publish an npm package" icon="i-lucide-package" to="/en/examples/npm-package"}
-Test a candidate tarball and publish those same bytes to npm.
-::
-::card{title="Ship Release assets" icon="i-lucide-tag" to="/en/examples/release-assets"}
-Attach a verified ZIP and its checksum to a GitHub Release.
-::
-::card{title="Deploy documentation" icon="i-lucide-book-open" to="/en/examples/docs-only"}
-Build a standalone site and pass the artifact to the deployment workflow.
+::card{title="Monorepo package and site" icon="i-lucide-tag" to="/en/examples/monorepo"}
+Test the workspace, publish a package and deploy its documentation.
 ::
 :::
 

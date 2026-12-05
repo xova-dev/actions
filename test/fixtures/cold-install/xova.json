@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "npm": {
+    "verify-command": "pnpm build",
+    "tarball-verify-command": "RSP_INSTALL_ALLOW_NETWORK=1 pnpm test:pack"
+  }
+}

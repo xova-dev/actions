@@ -6,14 +6,12 @@ Xova Actions provides reusable GitHub Actions workflows for CI, npm publishing, 
 
 To get started, [add a read-only check to a pull request](https://actions.xovajs.com/en/guides/adoption).
 
-| Task | Examples |
-| --- | --- |
-| Publish to npm | [Single package](examples/npm-package/) · [Subdirectory package](examples/subpackage/) |
-| Ship a ZIP and checksum | [GitHub Release assets](examples/release-assets/) |
-| Deploy documentation | [Single site](examples/docs-only/) · [Multiple sites](examples/multi-site/) |
-| Run product checks before publication | [Cross-platform checks (Matrix)](examples/matrix/) · [Reuse full CI (RSP)](examples/rsp/) |
+| Example project | Daily CI | Tag publication |
+| --- | --- | --- |
+| [downloads](examples/downloads) | Check code and build a downloadable source ZIP and checksum, including on nightly runs. | Build the tagged assets and attach them to a GitHub Release. |
+| [monorepo](examples/monorepo) | Check the workspace, build the site and optionally deploy from main. | Verify and publish the widget tarball to npm, create a GitHub Release and optionally deploy the stable site. |
 
-See [project workflows](https://actions.xovajs.com/en/guides/project-workflows) for configuration and inputs. For release preparation and failed jobs, see the [release guide](https://actions.xovajs.com/en/guides/releasing) and the [xova-release Skill](skills/xova-release/SKILL.md).
+Use the [workflow diagram](https://actions.xovajs.com/en/guides/project-workflows) to choose your jobs. The [interface reference](https://actions.xovajs.com/en/guides/architecture) lists their inputs and permissions. For release preparation and failed jobs, see the [release guide](https://actions.xovajs.com/en/guides/releasing) and the [xova-release Skill](skills/xova-release/SKILL.md).
 
 ## Local development
 

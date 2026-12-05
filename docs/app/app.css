@@ -1,7 +1,7 @@
 img[src*="/diagrams/workflows-"] {
   display: block;
   margin-inline: auto;
-  width: min(100%, 32rem);
+  width: 100%;
   height: auto;
   color-scheme: light;
 }

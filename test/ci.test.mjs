@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { check } from './check.mjs'
 import { composite } from './composite.mjs'
-import { action, fixture, output, root, runStep, workflow } from './helpers.mjs'
+import { action, copyExample, fixture, output, root, runStep, workflow } from './helpers.mjs'
 
 const e = value => '$' + '{{ ' + value + ' }}'
 const uploadedId = '12345678901'
@@ -83,11 +83,8 @@ test('CI integration rejects nested publishers, elevated grants and production e
 
 function project(t) {
   const value = fixture(t)
-  value.write('pnpm-lock.yaml', "lockfileVersion: '9.0'\nsettings:\n  autoInstallPeers: true\n  excludeLinksFromLockfile: false\nimporters:\n  .: {}\n")
-  for (const directory of ['docs-only', 'project'])
-    cpSync(join(root, 'examples', directory), join(value.cwd, 'examples', directory), { recursive: true })
-  for (const file of ['source.mjs', 'check.test.mjs'])
-    value.write('examples/npm-package/' + file, readFileSync(join(root, 'examples/npm-package', file), 'utf8'))
+  value.write('.github/xova-ci.json', readFileSync(join(root, '.github/xova-ci.json'), 'utf8'))
+  copyExample('monorepo', join(value.cwd, 'examples/monorepo'))
   value.commit('test: configure workflow integration')
   return value
 }
@@ -128,13 +125,13 @@ function verify(cwd, { artifact, artifactId, ...env }) {
   return { status: result.status, logs: output(result), restored: true }
 }
 
-test('the shared code path runs the existing npm assertions and rejects a wrong exported value', t => {
+test('the shared code path runs the workspace tests and rejects a broken core dependency', t => {
   const value = project(t)
-  value.write('examples/npm-package/source.mjs', 'export const answer = 41\n')
+  value.write('examples/monorepo/packages/core/index.mjs', 'export const answer = 41\n')
   const sha = value.commit('test: break the example export')
   const failed = check(value, { ...workflow('ci').jobs.code.with, 'source-sha': sha })
   assert.notEqual(failed.status, 0, failed.logs)
-  assert.match(failed.logs, /the package exposes its answer/)
+  assert.match(failed.logs, /widget uses the core answer/)
   assert.match(failed.logs, /AssertionError/)
   assert.deepEqual(failed.outputs, {})
 })
@@ -167,7 +164,7 @@ test('the shared CI verifier accepts real workflow outputs and rejects missing/w
 test('the verifier also rejects unexpected HTML and hidden content with valid artifact digests', t => {
   for (const [before, after] of [['Documentation', 'Unexpected'], ['security@example.invalid', 'other@example.invalid']]) {
     const value = project(t)
-    const builder = 'examples/docs-only/build.mjs'
+    const builder = 'examples/monorepo/apps/docs/build.mjs'
     value.write(builder, readFileSync(join(value.cwd, builder), 'utf8').replaceAll(before, after))
     value.commit('test: produce unexpected documentation')
     const env = runPaths(value)

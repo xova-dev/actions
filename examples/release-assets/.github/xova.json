@@ -1,6 +1,0 @@
-{
-  "schemaVersion": 1,
-  "github-release": {
-    "assets": ["source.zip", "source.zip.sha256"]
-  }
-}

@@ -15,11 +15,7 @@ function configured(t, mutate = () => {}) {
   return project
 }
 
-test('release and standalone documentation use one config-driven build with explicit artifact settings', t => {
-  const call = workflow('publish').jobs['build-artifact']
-  assert.equal(call.uses, './.github/workflows/check.yml')
-  assert.equal(call.with.task, 'artifact')
-  for (const key of ['config-file', 'artifact-name', 'retention-days']) assert.match(call.with[key], new RegExp('inputs.' + key))
+test('config-driven builds expose the checked artifact with the selected upload settings', t => {
   const project = configured(t)
   const uploads = []
   const built = check(project, { task: 'artifact', 'artifact-name': 'docs-api', 'retention-days': 3 }, (uses, inputs) => {
@@ -119,7 +115,7 @@ test('independent source guards reject installation and command mutations before
 test('standard workflows expose only configuration and runtime selectors', () => {
   const contracts = {
     check: ['task', 'config-file', 'source-sha', 'require-reachable', 'detect-changes', 'artifact-name', 'retention-days'],
-    publish: ['config-file', 'release-tag', 'expected-sha', 'build-deploy-artifact', 'artifact-name', 'release-artifact-id', 'retention-days'],
+    publish: ['config-file', 'release-tag', 'expected-sha', 'release-artifact-id'],
     'check-ci': ['config-file', 'workflow-file', 'wait-seconds', 'run-check-on-miss'],
     'deploy': ['config-file', 'target', 'source-sha', 'release-tag', 'artifact-id', 'artifact-name'],
   }
@@ -135,7 +131,7 @@ test('standard workflows expose only configuration and runtime selectors', () =>
   assert.deepEqual(workflow('publish').jobs['github-release'].permissions, { contents: 'write' })
   assert.equal(publish.environment, '${{ fromJSON(needs.source.outputs.config).npm.environment }}')
   assert.equal(publish.concurrency['cancel-in-progress'], false)
-  for (const id of ['source', 'build-artifact']) assert.deepEqual(workflow('publish').jobs[id].permissions, { contents: 'read' })
+  assert.deepEqual(workflow('publish').jobs.source.permissions, { contents: 'read' })
 })
 
 test('code and docs use their selected install command, directory and cache', t => {

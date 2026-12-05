@@ -13,29 +13,11 @@ on:
       expected-sha:
         type: string
         default: ""
-      build-deploy-artifact:
-        description: Build and verify the configured deployment component before publication.
-        type: boolean
-        default: false
-      artifact-name:
-        type: string
-        default: ''
       release-artifact-id:
         description: Same-run artifact-pack ID for the configured GitHub Release assets.
         type: string
         default: ''
-      retention-days:
-        type: number
-        default: 7
     outputs:
-      deploy-artifact-id:
-        description: Same-run deployment artifact ID from the requested component build.
-        value: ${{ jobs.build-artifact.outputs.artifact-id }}
-      deployable:
-        description: A stable announcement, component artifact and provider allow the caller to start deployment. The target environment still evaluates release policy.
-        value: >-
-          ${{ jobs.github-release.outputs.prerelease == 'false' && jobs.build-artifact.outputs.artifact-id != '' &&
-          fromJSON(jobs.source.outputs.config).artifact.provider != 'none' && 'true' || 'false' }}
       source-sha:
         value: ${{ jobs.npm.outputs.source-sha || jobs.github-release.outputs.source-sha }}
         description: Verified and published source commit.
@@ -108,24 +90,10 @@ jobs:
           while IFS= read -r name; do
             [[ -f "$PAYLOAD/$name" ]] || { echo "::error::Missing release asset $name"; exit 1; }
           done < <(jq -r '.[]' <<< "$ASSETS")
-  build-artifact:
-    uses: ./.github/workflows/check.yml
-    permissions:
-      contents: read
-    with:
-      task: artifact
-      config-file: ${{ inputs.config-file }}
-      source-sha: ${{ needs.source.outputs.source-sha }}
-      artifact-name: ${{ inputs.artifact-name }}
-      retention-days: ${{ inputs.retention-days }}
-    needs: source
-    if: inputs.build-deploy-artifact
   npm:
     name: npm ${{ inputs.release-tag }} (${{ inputs.config-file }})
-    needs:
-      - source
-      - build-artifact
-    if: ${{ !cancelled() && needs.source.result == 'success' && fromJSON(needs.source.outputs.config).npm != null && ((!inputs.build-deploy-artifact && needs.build-artifact.result == 'skipped') || (inputs.build-deploy-artifact && needs.build-artifact.result == 'success')) }}
+    needs: source
+    if: fromJSON(needs.source.outputs.config).npm != null
     permissions:
       contents: read
       id-token: write
@@ -141,17 +109,6 @@ jobs:
       tarball-sha256: ${{ steps.publish.outputs.tarball-sha256 }}
       receipt-artifact-name: ${{ steps.publish.outputs.receipt-artifact-name }}
     steps:
-      - name: Check artifact ID and source SHA
-        if: inputs.build-deploy-artifact
-        env:
-          ARTIFACT_SHA: ${{ needs.build-artifact.outputs.source-sha }}
-          SOURCE_SHA: ${{ needs.source.outputs.source-sha }}
-          ARTIFACT_ID: ${{ needs.build-artifact.outputs.artifact-id }}
-        run: |
-          [[ "$ARTIFACT_SHA" == "$SOURCE_SHA" && "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]] || {
-            echo '::error::Expected a component artifact for the release candidate.'
-            exit 1
-          }
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.source.outputs.source-sha }}
@@ -177,10 +134,9 @@ jobs:
           dist-tag: ${{ fromJSON(needs.source.outputs.config).npm.dist-tag }}
   github-release:
     name: GitHub Release ${{ inputs.release-tag }}
-    needs: [source, build-artifact, npm]
+    needs: [source, npm]
     if: >-
       ${{ !cancelled() && needs.source.result == 'success' &&
-      ((!inputs.build-deploy-artifact && needs.build-artifact.result == 'skipped') || (inputs.build-deploy-artifact && needs.build-artifact.result == 'success')) &&
       ((fromJSON(needs.source.outputs.config).npm == null && needs.npm.result == 'skipped') || needs.npm.result == 'success') }}
     concurrency:
       group: github-release-${{ github.repository }}-${{ inputs.release-tag }}
@@ -190,7 +146,6 @@ jobs:
     permissions:
       contents: write
     outputs:
-      prerelease: ${{ steps.release.outputs.prerelease }}
       source-sha: ${{ steps.release.outputs.source-sha }}
     steps:
       - uses: actions/checkout@v7

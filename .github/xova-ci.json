@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "setup": {
+    "toolchain": "mise",
+    "install-command": "pnpm install --frozen-lockfile",
+    "working-directory": "examples/monorepo"
+  },
+  "code": {
+    "check-command": "pnpm test"
+  },
+  "artifact": {
+    "working-directory": "examples/monorepo/apps/docs",
+    "install-command": ":",
+    "check-command": "node --check build.mjs",
+    "build-command": "node build.mjs",
+    "output-directory": "_site"
+  }
+}

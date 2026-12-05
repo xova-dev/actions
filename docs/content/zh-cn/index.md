@@ -11,27 +11,21 @@ Xova Actions
 从一份项目配置开始，在 GitHub Actions 上检查代码、发布软件包和部署文档。
 
 #links
-:::u-button{to="/zh-cn/guides/adoption" size="xl"}
-接入工作流
+:::u-button{to="/zh-cn/guides/project-workflows" size="xl"}
+查看工作流架构
 :::
-:::u-button{to="/zh-cn/guides/project-workflows" color="neutral" variant="outline" size="xl"}
-查阅配置
+:::u-button{to="/zh-cn/guides/adoption" color="neutral" variant="outline" size="xl"}
+接入第一个检查
 :::
 ::
 
 ::u-container{class="pb-16"}
 :::card-group
-::card{title="运行 CI" icon="i-lucide-git-pull-request" to="/zh-cn/examples/project"}
-在同一提交上检查代码、构建文档并保存产物。
+::card{title="可下载产物" icon="i-lucide-git-pull-request" to="/zh-cn/examples/downloads#日常-ci"}
+运行检查，下载本次构建的文件。
 ::
-::card{title="发布 npm 包" icon="i-lucide-package" to="/zh-cn/examples/npm-package"}
-测试候选 tarball，再将同一文件发布到 npm。
-::
-::card{title="交付 Release 附件" icon="i-lucide-tag" to="/zh-cn/examples/release-assets"}
-将经过校验的 ZIP 和校验和附加到 GitHub Release。
-::
-::card{title="部署文档站" icon="i-lucide-book-open" to="/zh-cn/examples/docs-only"}
-构建独立站点，将产物交给部署工作流。
+::card{title="Monorepo 包与文档站" icon="i-lucide-tag" to="/zh-cn/examples/monorepo"}
+检查 workspace，发布子包并部署文档站。
 ::
 :::
 

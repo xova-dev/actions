@@ -1,14 +1,12 @@
 import { spawnSync } from 'node:child_process'
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { workflowFiles } from './workflow-files.mjs'
 
-const directories = ['.github/workflows', ...readdirSync('examples', { withFileTypes: true })
-  .filter(entry => entry.isDirectory()).map(entry => join('examples', entry.name))]
-const files = directories.flatMap(directory => readdirSync(directory)
-  .filter(name => /\.ya?ml$/.test(name)).map(name => join(directory, name)))
-const localExamples = directories.filter(directory => directory.startsWith('examples/')
-  && files.some(file => file.startsWith(directory + '/') && readFileSync(file, 'utf8').includes('./.github/workflows/')))
+const files = workflowFiles(process.cwd())
+const localExamples = [...new Set(files.filter(file => file.startsWith('examples/')
+  && readFileSync(file, 'utf8').includes('./.github/workflows/')).map(dirname))]
 
 function actionFiles(directory) {
   return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {

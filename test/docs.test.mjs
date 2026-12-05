@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { test } from 'node:test'
@@ -7,27 +7,28 @@ import { prepareExamples } from '../docs/prepare-examples.mjs'
 import { prepareWorkflowDiagrams } from '../docs/prepare-workflow-diagrams.mjs'
 import { root } from './helpers.mjs'
 
-test('regenerating examples removes deleted and renumbered pages in both locales', t => {
+test('both locales embed the shipped project configurations and workflows and retire previous examples', t => {
   const contentDir = mkdtempSync(join(tmpdir(), 'xova-example-pages-'))
   t.after(() => rmSync(contentDir, { recursive: true, force: true }))
-  const [project, matrix, rsp] = ['project', 'matrix', 'rsp'].map(slug => ({
-    slug,
-    en: { title: `English ${slug}`, description: '', setup: '' },
-    'zh-cn': { title: `中文 ${slug}`, description: '', setup: '' },
-  }))
-  function checkPages(catalog, names) {
-    prepareExamples({ catalog, contentDir })
-    for (const locale of ['zh-cn', 'en']) {
-      const directory = join(contentDir, locale, 'examples')
-      assert.deepEqual(readdirSync(directory).sort(), ['.navigation.yml', ...names])
-      for (const [index, name] of names.entries())
-        assert.ok(readFileSync(join(directory, name), 'utf8').includes(`title: ${catalog[index][locale].title}\n`))
+  for (const locale of ['zh-cn', 'en']) {
+    const directory = join(contentDir, locale, 'examples')
+    mkdirSync(directory, { recursive: true })
+    writeFileSync(join(directory, '1.project.md'), '')
+  }
+  prepareExamples({ contentDir })
+  for (const locale of ['zh-cn', 'en']) {
+    const directory = join(contentDir, locale, 'examples')
+    const pages = ['1.downloads.md', '2.monorepo.md']
+    assert.deepEqual(readdirSync(directory).sort(), ['.navigation.yml', ...pages])
+    for (const page of pages) {
+      const name = page.split('.')[1]
+      const content = readFileSync(join(directory, page), 'utf8')
+      for (const file of ['.github/xova.json', '.github/workflows/ci.yml', '.github/workflows/publish.yml']) {
+        const source = readFileSync(join(root, 'examples', name, file), 'utf8')
+        assert.ok(content.includes(`[${file}]\n${source}\`\`\``), `${locale}/${name}/${file}`)
+      }
     }
   }
-  checkPages([project, matrix, rsp], ['1.project.md', '2.matrix.md', '3.rsp.md'])
-  checkPages([matrix, rsp], ['1.matrix.md', '2.rsp.md'])
-  checkPages([rsp, matrix], ['1.rsp.md', '2.matrix.md'])
-  checkPages([], [])
 })
 
 test('bilingual guides and examples keep identical code blocks and navigable local links', () => {
