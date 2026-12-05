@@ -31,7 +31,8 @@ function render(zh) {
   const parts = []
   const title = zh ? 'Xova Actions 工作流架构' : 'Xova Actions workflow architecture'
   parts.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 928" role="img" aria-labelledby="title"><title id="title">${title}</title>`, `<style>
-    :root{color-scheme:light dark;--bg:#fff;--fg:#25253a;--surface:#f4f4ff;--border:#afafce;--line:#676789;--accent:#4f46bd}
+    :root{color-scheme:light dark}
+    @media(prefers-color-scheme:light){:root{--bg:#fff;--fg:#25253a;--surface:#f4f4ff;--border:#afafce;--line:#676789;--accent:#4f46bd}}
     @media(prefers-color-scheme:dark){:root{--bg:#17171c;--fg:#ededfa;--surface:#252539;--border:#666684;--line:#a5a5c7;--accent:#b7b1ff}}
     text{font-family:system-ui,sans-serif;fill:var(--fg);font-size:18px}.small{font-size:14px;fill:var(--line)}.heading{font-weight:650}.band{fill:var(--bg);stroke:var(--border);stroke-dasharray:6 5}.card{fill:var(--surface);stroke:var(--border);stroke-width:1.6}.delivery{stroke:var(--accent)}
   </style><rect width="1180" height="928" rx="16" fill="var(--bg)"/>`)
