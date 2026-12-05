@@ -9,10 +9,10 @@ permissions:
   contents: read
 jobs:
   check:
-    uses: xova-dev/actions/.github/workflows/check.yml@v1
+    uses: xova-dev/actions/.github/workflows/check.yml@XOVA_ACTIONS_SHA
   build:
     needs: check
-    uses: xova-dev/actions/.github/workflows/check.yml@v1
+    uses: xova-dev/actions/.github/workflows/check.yml@XOVA_ACTIONS_SHA
     with:
       task: artifact
       source-sha: ${{ needs.check.outputs.source-sha }}

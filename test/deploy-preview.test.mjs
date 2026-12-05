@@ -50,12 +50,12 @@ test('manual previews check reachability before executing commands for a selecte
 test('manual preview builds once and deploy consumes the selected same-run artifact', () => {
   const { build, preview: call } = manual.jobs
   assert.equal(build.if, 'vars.XOVA_DOCS_PREVIEW_WORKER != \'\'')
-  assert.equal(build.uses, 'xova-dev/actions/.github/workflows/check.yml@v1')
+  assert.equal(build.uses, 'xova-dev/actions/.github/workflows/check.yml@XOVA_ACTIONS_SHA')
   assert.equal(build.with.task, 'artifact')
   assert.equal(build.secrets, undefined)
   assert.equal(call.needs, 'build')
   assert.equal(call.secrets, undefined)
-  assert.equal(call.uses, 'xova-dev/actions/.github/workflows/deploy.yml@v1')
+  assert.equal(call.uses, 'xova-dev/actions/.github/workflows/deploy.yml@XOVA_ACTIONS_SHA')
   assert.deepEqual(call.with, { 'target': 'preview', 'source-sha': '${{ needs.build.outputs.source-sha }}', 'artifact-id': '${{ needs.build.outputs.artifact-id }}' })
   assert.equal(preview.needs, 'validate')
   assert.equal(preview.if, 'inputs.target == \'preview\'')

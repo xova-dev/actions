@@ -10,7 +10,7 @@ jobs:
         site:
           - handbook
           - api
-    uses: xova-dev/actions/.github/workflows/check.yml@v1
+    uses: xova-dev/actions/.github/workflows/check.yml@XOVA_ACTIONS_SHA
     with:
       config-file: ${{ format('.github/xova-{0}.json', matrix.site) }}
       artifact-name: ${{ format('docs-{0}', matrix.site) }}
@@ -22,7 +22,7 @@ jobs:
         site:
           - handbook
           - api
-    uses: xova-dev/actions/.github/workflows/deploy.yml@v1
+    uses: xova-dev/actions/.github/workflows/deploy.yml@XOVA_ACTIONS_SHA
     with:
       config-file: ${{ format('.github/xova-{0}.json', matrix.site) }}
       source-sha: ${{ github.sha }}

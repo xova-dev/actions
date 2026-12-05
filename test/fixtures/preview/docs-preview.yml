@@ -11,14 +11,14 @@ permissions:
 jobs:
   build:
     if: vars.XOVA_DOCS_PREVIEW_WORKER != ''
-    uses: xova-dev/actions/.github/workflows/check.yml@v1
+    uses: xova-dev/actions/.github/workflows/check.yml@XOVA_ACTIONS_SHA
     with:
       task: artifact
       source-sha: ${{ inputs.source-sha }}
       require-reachable: true
   preview:
     needs: build
-    uses: xova-dev/actions/.github/workflows/deploy.yml@v1
+    uses: xova-dev/actions/.github/workflows/deploy.yml@XOVA_ACTIONS_SHA
     with:
       target: preview
       source-sha: ${{ needs.build.outputs.source-sha }}

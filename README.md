@@ -6,7 +6,7 @@ Xova Actions provides reusable GitHub Actions workflows for CI, npm publishing, 
 
 Projects can call four workflows from [`.github/workflows/`](.github/workflows) with `jobs.<id>.uses`: `check.yml`, `check-ci.yml`, `publish.yml` and `deploy.yml`. Files prefixed with `internal-` run this repository’s own CI and documentation site.
 
-To get started, [add a read-only check to a pull request](https://actions.xovajs.com/en/guides/adoption).
+When copying an example, replace `XOVA_ACTIONS_SHA` with the full SHA of a commit that passed CI in `xova-dev/actions`. To get started, [add a read-only check to a pull request](https://actions.xovajs.com/en/guides/adoption).
 
 | Example project | Daily CI | Tag publication |
 | --- | --- | --- |

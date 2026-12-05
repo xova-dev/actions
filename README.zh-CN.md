@@ -6,7 +6,7 @@ Xova Actions 提供可复用的 GitHub Actions 工作流，用于运行 CI、发
 
 项目可以通过 `jobs.<id>.uses` 调用 [`.github/workflows/`](.github/workflows) 下的四个工作流：`check.yml`、`check-ci.yml`、`publish.yml` 和 `deploy.yml`。带 `internal-` 前缀的工作流只用于本仓库的 CI 和文档站。
 
-第一次使用，可以先[给 PR 加一个只读检查](https://actions.xovajs.com/zh-cn/guides/adoption)。
+复制示例时，将 `XOVA_ACTIONS_SHA` 替换为 `xova-dev/actions` 中已通过 CI 的完整提交 SHA。第一次使用，可以先[给 PR 加一个只读检查](https://actions.xovajs.com/zh-cn/guides/adoption)。
 
 | 示例项目 | 日常 CI | 标签发布 |
 | --- | --- | --- |

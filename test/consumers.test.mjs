@@ -58,7 +58,7 @@ test('standalone consumer hands the verified release files to the publisher by I
   assert.equal(entry.jobs.verify.with['run-check-on-miss'], true)
   assert.equal(entry.jobs.publish.needs, 'build')
   for (const job of [ci.jobs.build, entry.jobs.build]) {
-    assert.equal(job.uses, 'xova-dev/actions/.github/workflows/check.yml@v1')
+    assert.equal(job.uses, 'xova-dev/actions/.github/workflows/check.yml@XOVA_ACTIONS_SHA')
     assert.equal(job.with.task, 'artifact')
   }
   const checkedCode = check(project)
@@ -245,8 +245,8 @@ test('a docs-only consumer builds and reaches Pages without package.json, npm pu
   const docs = JSON.parse(resolved.outputs.config).artifact
   assert.equal(docs['deployment-policy'], 'always')
   assert.equal(docs.environment, 'documentation-live')
-  assert.equal(document.jobs.build.uses, 'xova-dev/actions/.github/workflows/check.yml@v1')
-  assert.equal(document.jobs.deploy.uses, 'xova-dev/actions/.github/workflows/deploy.yml@v1')
+  assert.equal(document.jobs.build.uses, 'xova-dev/actions/.github/workflows/check.yml@XOVA_ACTIONS_SHA')
+  assert.equal(document.jobs.deploy.uses, 'xova-dev/actions/.github/workflows/deploy.yml@XOVA_ACTIONS_SHA')
   let artifact
   const build = check(project, { task: 'artifact' }, (uses, inputs) => {
     if (!uses.startsWith('actions/upload-artifact@'))

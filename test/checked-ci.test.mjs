@@ -606,7 +606,7 @@ function lookupOutput(status, outputs, outcome = 'success', source = sha) {
 
 test('standard publication requires verification while custom matrices keep their own fallback', () => {
   const { verify, publish } = exampleWorkflow('monorepo', 'publish').jobs
-  assert.equal(verify.uses, 'xova-dev/actions/.github/workflows/check-ci.yml@v1')
+  assert.equal(verify.uses, 'xova-dev/actions/.github/workflows/check-ci.yml@XOVA_ACTIONS_SHA')
   assert.deepEqual(verify.permissions, { contents: 'read', actions: 'read' })
   assert.deepEqual(verify.with, standard.inputs)
   assert.equal(publish.needs, 'verify')
