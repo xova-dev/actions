@@ -24,8 +24,10 @@ locally; no local GitHub API credential is needed.
 **Verify CI.** Follow the project's actual trigger. Only complete, successful
 checks at the tagged SHA qualify for reuse; otherwise run the required checks.
 Consumer-owned docs-only checks, cache hits and parent CI are not full CI evidence.
-Use native failed-job reruns for transient check failures. When npm is configured,
-CI tests and publishes the same `TARBALL` first. GitHub Release publishes the tagged
+Use native failed-job reruns for transient check failures. For npm publication,
+CI verifies the tarball identity and digest and publishes that file. If
+`npm.tarball-verify-command` is set, CI also runs the project's tests on `TARBALL`.
+GitHub Release publishes the tagged
 changelog and selected files from the verified release artifact. Stable documentation
 deploys under project policy.
 Keep paid or external checks within their authorized scope.

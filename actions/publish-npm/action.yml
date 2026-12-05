@@ -8,7 +8,7 @@ inputs:
     description: All required package checks, generation and build commands.
     required: true
   package-manager:
-    description: npm or pnpm; use the project's native packer. Install it before invoking this action.
+    description: Use the project's native packer (pnpm or npm). Install it before invoking this action.
     default: npm
   tarball-verify-command:
     description: Optional checks consuming the already packed file through the absolute TARBALL environment variable.

@@ -1,0 +1,19 @@
+{
+  "name": "@xova/actions-docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "nuxt dev",
+    "build": "nuxt build",
+    "preview": "node .output/server/index.mjs"
+  },
+  "dependencies": {
+    "@nuxtjs/i18n": "10.6.0",
+    "agents": "0.20.1",
+    "docus": "5.15.1",
+    "nuxt": "4.7.1"
+  },
+  "devDependencies": {
+    "beautiful-mermaid": "1.1.3"
+  }
+}

@@ -14,7 +14,7 @@ inputs:
     description: Project directory in the checkout.
     default: '.'
   cache:
-    description: JSON mapping npm, pnpm and uv to checkout-relative lockfiles or globs, or auto to detect npm/pnpm in the install directory.
+    description: JSON mapping pnpm, npm and uv to checkout-relative lockfiles or globs, or auto to detect pnpm or npm in the install directory.
     default: '{}'
   cache-pnpm-verification:
     description: Reuse the pnpm lockfile verification log when this check caches pnpm.

@@ -1,3 +1,10 @@
 node_modules/
 *.tgz
 .DS_Store
+docs/.nuxt/
+docs/.output/
+docs/.wrangler/
+docs/.data/
+docs/content/*/examples/
+docs/public/diagrams/workflows-*.svg
+docs/public/project.schema.json

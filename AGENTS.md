@@ -13,9 +13,11 @@ deployment configuration. Organization defaults and workflow templates belong to
   CI publishes npm when configured, publishes the tagged changelog and verified
   Release assets, then deploys stable docs. Standalone GitHub Releases use the
   native tag and exact source without package metadata. Package tests
-  consume TARBALL; publish the same bytes using the selected npm/pnpm packer.
+  consume TARBALL; publish the same bytes using the selected pnpm/npm packer.
 - Use `mise exec -- pnpm install --frozen-lockfile` and `mise exec -- pnpm check`;
   check regenerates distribution files, then runs tests and lint.
+- Show pnpm first in documentation when readers can choose a package manager.
+  Match commands for a specific project or fixture to its lockfile.
 - Keep the semver bundle and its license in Git; mark only generated code as
   linguist-generated. CI uses `mise exec -- pnpm build:check` without rewriting
   files or automatically committing/pushing. Consumers do not install toolkit

@@ -1,0 +1,19 @@
+img[src*="/diagrams/workflows-"] {
+  display: block;
+  margin-inline: auto;
+  width: min(100%, 32rem);
+  height: auto;
+  color-scheme: light;
+}
+
+.dark img[src*="/diagrams/workflows-"] {
+  color-scheme: dark;
+}
+
+/* Generated examples link to their source files. Keep the adjacent issue action. */
+a[href*="/edit/"][href*="/docs/content/"][href*="/examples/"] {
+  &,
+  & + span {
+    display: none;
+  }
+}

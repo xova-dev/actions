@@ -1,2 +1,6 @@
+packages:
+  - docs
 allowBuilds:
+  core-js-pure: false
   esbuild: false
+  vue-demi: true
