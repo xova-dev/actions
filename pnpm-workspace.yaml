@@ -1,5 +1,10 @@
+minimumReleaseAgeExcludePrune: true
+trustPolicy: no-downgrade
+shellEmulator: true
+
 packages:
   - docs
+
 allowBuilds:
   core-js-pure: false
   esbuild: false

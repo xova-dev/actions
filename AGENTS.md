@@ -29,8 +29,9 @@ deployment configuration. Organization defaults and workflow templates belong to
   accept tracked project JSON and runtime selectors; custom jobs use composites.
   release and deployment remain separate permission graphs. Do not retain deprecated
   entries, input aliases or compatibility wrappers for this unreleased interface.
-- Use `mise exec -- pnpm lint`: actionlint 1.7.12 checks workflows/examples;
-  action-validator 0.9.0 checks action metadata recursively under actions/.
+- Use `mise exec -- pnpm lint`. `lint:actions` runs actionlint 1.7.12 on
+  workflows/examples and action-validator 0.9.0 on action metadata under actions/.
+  `lint:repo` runs Antfu ESLint on JS/TS, Markdown, YAML, JSON/JSONC, TOML and pnpm configuration.
 - Test observable preparation and workflow behavior with temporary Git fixtures;
   never publish packages or deploy sites as a local test.
 - Validate the final candidate commit. Release notes, migration documents and
