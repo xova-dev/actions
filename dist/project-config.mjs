@@ -433,6 +433,8 @@ var projectSchema = strictObject({
     "assets": optional(array(pipe(string(), regex(/^[A-Za-z0-9](?:[A-Za-z0-9._+-]*[A-Za-z0-9_-])?$/))))
   })),
   "artifact": optional(strictObject({
+    "deployment-branch": optional(command),
+    "build-paths": optional(array(command)),
     "provider": optional(picklist([
       "none",
       "github-pages",
@@ -463,6 +465,8 @@ function required(value, keys, name) {
 }
 function parseProjectConfig(input, task) {
   if (![
+    "ci",
+    "tag",
     "code",
     "artifact",
     "publish",
@@ -523,6 +527,28 @@ function parseProjectConfig(input, task) {
     artifact
   };
 }
+function workflowPlan(input, config, entry, ref, event) {
+  const tag = entry === "tag";
+  if (tag && !ref?.startsWith("refs/tags/"))
+    throw new Error("The tag workflow requires a native tag ref.");
+  const { artifact } = config;
+  const publish = tag && Boolean(input.npm || input["github-release"]);
+  const assets = publish && Boolean(config["github-release"].assets?.length);
+  if (assets && (artifact.kind !== "release-assets" || artifact.provider !== "none"))
+    throw new Error("The tag workflow requires artifact.kind release-assets and provider none for github-release.assets.");
+  const branch = artifact["deployment-branch"];
+  const site = artifact.provider !== "none";
+  const onBranch = Boolean(branch && ref === `refs/heads/${branch}` && !event?.startsWith("pull_request"));
+  const deploy = site && (tag ? publish && !branch : onBranch);
+  return {
+    code: Boolean(input.code),
+    build: Boolean(input.artifact) && (!tag || assets || deploy || !publish && !branch),
+    publish,
+    assets,
+    deploy
+  };
+}
 export {
-  parseProjectConfig
+  parseProjectConfig,
+  workflowPlan
 };

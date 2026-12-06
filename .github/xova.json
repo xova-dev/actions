@@ -1,0 +1,59 @@
+{
+  "$schema": "../config/project.schema.json",
+  "schemaVersion": 1,
+  "setup": {
+    "toolchain": "mise",
+    "install-command": "pnpm install --frozen-lockfile",
+    "cache": { "pnpm": "**/pnpm-lock.yaml" }
+  },
+  "code": {
+    "check-command": "pnpm build:check && pnpm test && pnpm lint"
+  },
+  "artifact": {
+    "cache": { "pnpm": "pnpm-lock.yaml" },
+    "build-paths": [
+      "docs/**",
+      "skills/**",
+      "examples/*/.github/**",
+      "config/project.schema.json",
+      "README.md",
+      "README.zh-CN.md",
+      "test/docs.test.mjs",
+      "test/helpers.mjs",
+      "mise.toml",
+      "package.json",
+      "pnpm-lock.yaml",
+      "pnpm-workspace.yaml",
+      ".github/workflows/internal-ci.yml",
+      ".github/workflows/check.yml",
+      "actions/read-deployment-history/**",
+      ".github/workflows/deploy.yml",
+      "actions/check-deployment-eligibility/**",
+      "lib/check-release-eligibility.mjs",
+      "lib/branch-deployment.mjs",
+      "actions/artifact-pack/**",
+      "actions/artifact-restore/**",
+      "actions/check-source/**",
+      "actions/deploy-cloudflare-worker/**",
+      "actions/project-config/**",
+      "actions/setup/**",
+      "config/wrangler-version",
+      "dist/jsonc.mjs",
+      "dist/project-config.mjs",
+      "lib/artifact.mjs",
+      "lib/cli.mjs",
+      "lib/git.mjs",
+      "lib/project.mjs"
+    ],
+    "provider": "cloudflare-workers",
+    "deployment-branch": "main",
+    "kind": "bundle",
+    "component": "actions-docs",
+    "worker-name": "xova-actions-docs",
+    "check-command": "node --test test/docs.test.mjs",
+    "build-command": "pnpm docs:build:worker",
+    "output-directory": "docs/.output",
+    "wrangler-config": "server/wrangler.json",
+    "deployment-policy": "always"
+  }
+}

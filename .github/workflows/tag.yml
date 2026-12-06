@@ -1,0 +1,101 @@
+name: Project tag
+on:
+  workflow_call:
+    inputs:
+      config-file:
+        type: string
+        default: .github/xova.json
+      workflow-file:
+        description: Caller CI workflow used to verify the tagged commit.
+        type: string
+        default: .github/workflows/ci.yml
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        required: false
+      CLOUDFLARE_ACCOUNT_ID:
+        required: false
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      tasks: ${{ steps.project.outputs.plan }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - id: project
+        uses: $/actions/project-config
+        with:
+          task: tag
+          config-file: ${{ inputs.config-file }}
+          expected-sha: ${{ github.sha }}
+  verify:
+    needs: plan
+    if: fromJSON(needs.plan.outputs.tasks).code
+    uses: ./.github/workflows/check-ci.yml
+    permissions:
+      contents: read
+      actions: read
+    with:
+      config-file: ${{ inputs.config-file }}
+      workflow-file: ${{ inputs.workflow-file }}
+      run-check-on-miss: true
+  assets:
+    needs: [plan, verify]
+    if: >-
+      ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.tasks).assets &&
+      (!fromJSON(needs.plan.outputs.tasks).code || (needs.verify.result == 'success' && needs.verify.outputs.source-sha == github.sha)) }}
+    uses: ./.github/workflows/check.yml
+    permissions:
+      contents: read
+    with:
+      task: artifact
+      config-file: ${{ inputs.config-file }}
+  publish:
+    needs: [plan, verify, assets]
+    if: >-
+      ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.tasks).publish &&
+      (!fromJSON(needs.plan.outputs.tasks).code || (needs.verify.result == 'success' && needs.verify.outputs.source-sha == github.sha)) &&
+      (!fromJSON(needs.plan.outputs.tasks).assets || (needs.assets.result == 'success' && needs.assets.outputs.artifact-status == 'built')) }}
+    uses: ./.github/workflows/publish.yml
+    permissions:
+      contents: write
+      id-token: write
+    with:
+      config-file: ${{ inputs.config-file }}
+      expected-sha: ${{ github.sha }}
+      release-artifact-id: ${{ needs.assets.outputs.artifact-id }}
+  build:
+    needs: [plan, verify]
+    if: >-
+      ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.tasks).build && !fromJSON(needs.plan.outputs.tasks).assets &&
+      (!fromJSON(needs.plan.outputs.tasks).code || (needs.verify.result == 'success' && needs.verify.outputs.source-sha == github.sha)) }}
+    uses: ./.github/workflows/check.yml
+    permissions:
+      contents: read
+    with:
+      task: artifact
+      config-file: ${{ inputs.config-file }}
+  deploy:
+    needs: [plan, publish, build]
+    if: >-
+      ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.tasks).deploy &&
+      needs.publish.result == 'success' && needs.publish.outputs.source-sha == github.sha &&
+      needs.build.result == 'success' && needs.build.outputs.artifact-status == 'built' }}
+    uses: ./.github/workflows/deploy.yml
+    with:
+      config-file: ${{ inputs.config-file }}
+      source-sha: ${{ needs.build.outputs.source-sha }}
+      artifact-id: ${{ needs.build.outputs.artifact-id }}
+      release-tag: ${{ github.ref_name }}
+    secrets:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

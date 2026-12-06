@@ -1,0 +1,72 @@
+name: Project CI
+on:
+  workflow_call:
+    inputs:
+      config-file:
+        type: string
+        default: .github/xova.json
+      detect-changes:
+        description: Use configured paths to select checks and artifact builds.
+        type: boolean
+        default: true
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        required: false
+      CLOUDFLARE_ACCOUNT_ID:
+        required: false
+concurrency:
+  group: xova-ci-${{ github.workflow }}-${{ inputs.config-file }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      tasks: ${{ steps.project.outputs.plan }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - id: project
+        uses: $/actions/project-config
+        with:
+          task: ci
+          config-file: ${{ inputs.config-file }}
+          expected-sha: ${{ github.sha }}
+  check:
+    needs: plan
+    if: fromJSON(needs.plan.outputs.tasks).code
+    uses: ./.github/workflows/check.yml
+    permissions:
+      contents: read
+    with:
+      config-file: ${{ inputs.config-file }}
+      detect-changes: ${{ inputs.detect-changes }}
+  build:
+    needs: [plan, check]
+    if: >-
+      ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.tasks).build &&
+      (!fromJSON(needs.plan.outputs.tasks).code || (needs.check.result == 'success' && needs.check.outputs.source-sha == github.sha)) }}
+    uses: ./.github/workflows/check.yml
+    with:
+      task: artifact
+      config-file: ${{ inputs.config-file }}
+      detect-changes: ${{ inputs.detect-changes }}
+  deploy:
+    needs: [plan, build]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.tasks).deploy && needs.build.result == 'success' && needs.build.outputs.artifact-status == 'built' }}
+    uses: ./.github/workflows/deploy.yml
+    with:
+      config-file: ${{ inputs.config-file }}
+      source-sha: ${{ needs.build.outputs.source-sha }}
+      artifact-id: ${{ needs.build.outputs.artifact-id }}
+    secrets:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

@@ -6,7 +6,7 @@ import { evaluateExpression } from './expressions.mjs'
 import { fixture, output, runStep, workflow } from './helpers.mjs'
 
 const e = value => `$` + `{{ ${value} }}`
-const eligible = 'inputs.release-tag == \'\' || steps.policy.outputs.eligible == \'true\''
+const eligible = 'steps.policy.outputs.eligible == \'true\''
 
 test('npm and GitHub Release use the verified source SHA', () => {
   const release = workflow('publish')
@@ -84,6 +84,13 @@ test('release asset selection explains mismatched configuration before publicati
 
 test('deployment requires a tracked valid provider and a tag for stable policy before selecting a platform', (t) => {
   const run = workflow('deploy').jobs.validate.steps.find(step => step.name === 'Validate deployment target').run
+  const branch = runStep(run, fixture(t).cwd, {
+    TARGET: 'production',
+    BRANCH: 'main',
+    POLICY: 'latest-stable',
+    GITHUB_EVENT_NAME: 'workflow_dispatch',
+  })
+  assert.equal(branch.status, 0, output(branch))
   for (const [provider, policy, tag, accepted] of [
     ['github-pages', 'always', '', true],
     [
@@ -145,17 +152,42 @@ test('each provider runs only its eligible adapter inside the environment and co
       : 'github-pages', 'production'), false)
     assert.equal(selected(provider, 'preview'), false)
     assert.ok(job.environment)
-    assert.equal(job.concurrency['cancel-in-progress'], false)
+    assert.equal(job.concurrency.queue, 'max')
     assert.match(job.concurrency.group, /artifact.concurrency-group/)
     const policy = job.steps.findIndex(step => step.id === 'policy')
     const adapter = job.steps.findIndex(step => step.uses === `$/actions/${name}`)
+    assert.equal(job.steps[adapter].name, `Deploy ${e('inputs.config-file')} to ${provider} at ${e('inputs.source-sha')}`)
     assert.ok(policy >= 0 && adapter > policy)
-    assert.equal(job.steps[policy].if, 'inputs.release-tag != \'\'')
-    assert.equal(job.steps[policy].with['latest-only'], e('fromJSON(needs.validate.outputs.config).artifact.deployment-policy == \'latest-stable\''))
-    const condition = id => `needs.validate.outputs.provider == '${id}' && (${eligible})`
+    assert.equal(job.steps[policy].uses, '$/actions/check-deployment-eligibility')
+    assert.equal(job.steps[policy].if, undefined)
+    assert.deepEqual(job.steps[policy].with, {
+      'policy': e('fromJSON(needs.validate.outputs.config).artifact.deployment-policy'),
+      'branch': e('needs.validate.outputs.branch'),
+      'release-tag': e('inputs.release-tag'),
+      'expected-sha': e('inputs.source-sha'),
+    })
+    const condition = id => `needs.validate.outputs.provider == '${id}' && ${eligible}`
     assert.equal(job.steps[adapter].if, jobId === 'pages'
       ? eligible
       : condition(provider))
+    for (const allowed of [true, false]) {
+      const runAdapter = evaluateExpression(job.steps[adapter].if, {
+        needs: {
+          validate: {
+            outputs: { provider, branch: 'main' },
+          },
+        },
+        inputs: { 'release-tag': '' },
+        steps: {
+          policy: {
+            outputs: {
+              eligible: String(allowed),
+            },
+          },
+        },
+      })
+      assert.equal(runAdapter, allowed)
+    }
     if (jobId === 'cloudflare')
       assert.equal(job.steps.find(step => step.uses?.startsWith('actions/checkout@')).if, `fromJSON(needs.validate.outputs.config).artifact.kind == 'static' && ${condition('cloudflare-workers')}`)
   }

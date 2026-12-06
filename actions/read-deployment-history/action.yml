@@ -1,0 +1,28 @@
+name: Read deployment history
+description: Find the confirmed source for a target using its Environment and Actions upload records.
+inputs:
+  config-file:
+    description: Config path used by the deployment step.
+    required: true
+  provider:
+    description: Deployment provider from the checked configuration.
+    required: true
+  environment:
+    description: Configured GitHub Environment, or the provider default.
+    default: ''
+outputs:
+  base-sha:
+    description: Confirmed source commit, or empty when a full build is required.
+    value: ${{ steps.history.outputs.base-sha }}
+runs:
+  using: composite
+  steps:
+    - id: history
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        XOVA_ACTION_PATH: ${{ github.action_path }}
+        CONFIG_FILE: ${{ inputs.config-file }}
+        PROVIDER: ${{ inputs.provider }}
+        DEPLOYMENT_ENVIRONMENT: ${{ inputs.environment }}
+      run: node "$XOVA_ACTION_PATH/../../lib/cli.mjs" read-deployment-history

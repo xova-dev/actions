@@ -9,7 +9,7 @@ import { checkedCI } from '../lib/checked-ci.mjs'
 import { check } from './check.mjs'
 import { composite } from './composite.mjs'
 import { evaluateExpression } from './expressions.mjs'
-import { action, actionStep, exampleWorkflow, fixture, linkReleaseIt, output, root, runStep, stubNpmPublication, workflow } from './helpers.mjs'
+import { action, actionStep, fixture, linkReleaseIt, output, root, runStep, stubNpmPublication, workflow } from './helpers.mjs'
 
 let log
 beforeEach((t) => {
@@ -605,12 +605,11 @@ function lookupOutput(status, outputs, outcome = 'success', source = sha) {
 }
 
 test('standard publication requires verification while custom matrices keep their own fallback', () => {
-  const { verify, publish } = exampleWorkflow('monorepo', 'publish').jobs
-  assert.equal(verify.uses, 'xova-dev/actions/.github/workflows/check-ci.yml@XOVA_ACTIONS_SHA')
+  const { verify, publish } = workflow('tag').jobs
+  assert.equal(verify.uses, './.github/workflows/check-ci.yml')
   assert.deepEqual(verify.permissions, { contents: 'read', actions: 'read' })
-  assert.deepEqual(verify.with, standard.inputs)
-  assert.equal(publish.needs, 'verify')
-  assert.equal(publish.with['expected-sha'], '${{ needs.verify.outputs.source-sha }}')
+  assert.equal(verify.with['run-check-on-miss'], true)
+  assert.equal(publish.with['expected-sha'], '${{ github.sha }}')
   for (const result of [
     'success',
     'failure',
@@ -618,7 +617,14 @@ test('standard publication requires verification while custom matrices keep thei
     'skipped',
   ]) {
     assert.equal(jobAllowed(publish, {
-      verify: jobResult(result),
+      plan: {
+        result: 'success',
+        outputs: {
+          tasks: JSON.stringify({ code: true, publish: true }),
+        },
+      },
+      verify: jobResult(result, sha),
+      assets: jobResult('skipped'),
     }), result === 'success')
   }
 

@@ -15,6 +15,9 @@ inputs:
     default: .
   artifact-id:
     description: Same-run artifact-pack ID containing the release-assets payload.
+  component:
+    description: Expected component of the release-assets payload.
+    default: app
   assets:
     description: JSON array of filenames to publish from the payload root.
     default: '[]'
@@ -33,6 +36,7 @@ runs:
       uses: $/actions/artifact-restore
       with:
         artifact-id: ${{ inputs.artifact-id }}
+        component: ${{ inputs.component }}
         expected-sha: ${{ inputs.expected-sha }}
         kind: release-assets
     - id: release

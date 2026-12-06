@@ -49,23 +49,17 @@ test('standalone consumer hands the verified release files to the publisher by I
   const project = fixture(t)
   project.git('rm', 'package.json')
   copyExample('downloads', project.cwd)
+  const input = JSON.parse(readFileSync(join(project.cwd, '.github/xova.json'), 'utf8'))
+  input.artifact.component = 'downloads'
+  project.write('.github/xova.json', input)
   const sha = project.commit('release: source downloads')
   project.git('tag', 'v1.0.0')
-  const entry = exampleWorkflow('downloads', 'publish')
-  const ci = exampleWorkflow('downloads', 'ci')
-  assert.equal(ci.jobs.build.needs, 'check')
-  assert.equal(entry.jobs.build.needs, 'verify')
+  const entry = workflow('tag')
   assert.equal(entry.jobs.verify.with['run-check-on-miss'], true)
-  assert.equal(entry.jobs.publish.needs, 'build')
-  for (const job of [ci.jobs.build, entry.jobs.build]) {
-    assert.equal(job.uses, 'xova-dev/actions/.github/workflows/check.yml@XOVA_ACTIONS_SHA')
-    assert.equal(job.with.task, 'artifact')
-  }
   const checkedCode = check(project)
   assert.equal(checkedCode.status, 0, checkedCode.logs)
-  const buildInputs = resolveFields(entry.jobs.build.with, {
-    needs: { verify: checkedCode },
-  })
+  const inputs = { 'config-file': '.github/xova.json' }
+  const buildInputs = resolveFields(entry.jobs.assets.with, { inputs })
   const uploaded = new Map()
   const packed = check(project, buildInputs, (uses, fields) => {
     if (uses.startsWith('actions/upload-artifact@')) {
@@ -79,12 +73,22 @@ test('standalone consumer hands the verified release files to the publisher by I
   const buildOutputs = Object.fromEntries(Object.entries(workflow('check').on.workflow_call.outputs).map(([name, output]) => [
     name,
     evaluateExpression(output.value, {
-      jobs: { check: packed },
+      jobs: {
+        check: packed,
+        target: {
+          outputs: { skipped: '' },
+        },
+        select: {
+          outputs: { skipped: '' },
+        },
+      },
     }),
   ]))
   const publishInputs = resolveFields(entry.jobs.publish.with, {
+    inputs,
+    github: { sha },
     needs: {
-      build: { outputs: buildOutputs },
+      assets: { outputs: buildOutputs },
     },
   })
   const config = composite('project-config', project.cwd, { 'task': 'publish', 'expected-sha': publishInputs['expected-sha'] })
@@ -102,22 +106,108 @@ test('standalone consumer hands the verified release files to the publisher by I
   const restore = actionStep('publish-github-release', 'restore')
   const releaseContext = { inputs: releaseInputs }
   assert.ok(evaluateExpression(restore.if, releaseContext), 'Expected restore to run for the uploaded release artifact')
-  const restored = composite(restore.uses.slice('$/actions/'.length), project.cwd, resolveFields(restore.with, releaseContext), {}, (uses, fields) => {
+  function download(uses, fields) {
     assert.ok(uses.startsWith('actions/download-artifact@'))
     const directory = uploaded.get(fields['artifact-ids'])
     assert.ok(directory, `Unknown uploaded artifact ID: ${fields['artifact-ids']}`)
     cpSync(directory, fields.path, { recursive: true })
     return { 'download-path': fields.path }
-  })
+  }
+  const restored = composite(restore.uses.slice('$/actions/'.length), project.cwd, resolveFields(restore.with, releaseContext), {}, download)
   assert.equal(restored.status, 0, restored.logs)
   const state = await publishRelease(project.cwd, sha, tag, releaseInputs, restored)
   assert.deepEqual(state.assets.map(({ name, digest }) => [name, digest]), settings['github-release'].assets.map(file =>
     [file, `sha256:${createHash('sha256').update(readFileSync(join(project.cwd, 'dist', file))).digest('hex')}`]))
+
+  // With npm enabled, the same files are also restored before any registry write.
+  const preflight = workflow('publish').jobs.source.steps.find(step => step.id === 'assets')
+  const npmConfig = parseProjectConfig({
+    ...input,
+    npm: { 'verify-command': 'npm test' },
+  }, 'publish')
+  const context = {
+    inputs: publishInputs,
+    steps: {
+      config: {
+        outputs: {
+          'config': JSON.stringify(npmConfig),
+          'source-sha': sha,
+        },
+      },
+    },
+  }
+  assert.ok(evaluateExpression(preflight.if, context))
+  const verified = composite(preflight.uses.slice('$/actions/'.length), project.cwd, resolveFields(preflight.with, context), {}, download)
+  assert.equal(verified.status, 0, verified.logs)
+})
+
+test('Downloads CI supersedes only earlier runs of the same PR', () => {
+  const { concurrency } = workflow('ci')
+  const policy = (event, ref, id, number) => resolveFields(concurrency, {
+    github: {
+      workflow: 'CI',
+      event_name: event,
+      event: { number },
+      ref,
+      run_id: id,
+    },
+    inputs: { 'config-file': '.github/xova.json' },
+  })
+  const pr = policy('pull_request', 'refs/pull/1/merge', 1, 1)
+  assert.equal(pr['cancel-in-progress'], 'true')
+  assert.deepEqual(pr, policy('pull_request', 'refs/pull/1/merge', 2, 1))
+  assert.notEqual(pr.group, policy('pull_request', 'refs/pull/2/merge', 3, 2).group)
+  for (const event of ['push', 'schedule']) {
+    const first = policy(event, 'refs/heads/main', 4)
+    assert.equal(first['cancel-in-progress'], 'false')
+    assert.notEqual(first.group, policy(event, 'refs/heads/main', 5).group)
+  }
+})
+
+test('download-only CI needs contents read and only the history lookup inherits optional grants in the check workflow', () => {
+  const downloads = exampleWorkflow('downloads', 'ci')
+  const pages = exampleWorkflow('monorepo', 'ci')
+  const ci = workflow('ci')
+  const read = { contents: 'read' }
+  assert.deepEqual(downloads.permissions, read)
+  assert.deepEqual(Object.keys(downloads.jobs), ['ci'])
+  // GitHub validates every nested permission request, even for skipped jobs.
+  function validate(job, inherited) {
+    const grant = job.permissions ?? inherited
+    for (const [scope, access] of Object.entries(grant))
+      assert.ok(inherited[scope] === 'write' || inherited[scope] === access, `Unavailable permission ${scope}: ${access}`)
+    const nested = job.uses?.match(/\.github\/workflows\/([\w-]+)\.yml/)
+    if (nested) {
+      const definition = workflow(nested[1])
+      for (const child of Object.values(definition.jobs))
+        validate(child, definition.permissions ?? grant)
+    }
+  }
+  validate(downloads.jobs.ci, downloads.permissions)
+  assert.equal(pages.jobs.ci.permissions.pages, 'write')
+  assert.deepEqual(Object.keys(pages.jobs), ['ci'])
+  assert.equal(pages.jobs.ci.permissions.actions, 'read')
+  assert.equal(pages.jobs.ci.permissions.deployments, 'read')
+  assert.equal(ci.jobs.build.permissions, undefined)
+  const { jobs } = workflow('check')
+  for (const job of [jobs.target, jobs.select, jobs.check]) assert.deepEqual(job.permissions, read)
+  assert.equal(jobs.history.permissions, undefined)
+  assert.deepEqual(jobs.history.steps.map(step => step.uses), ['actions/setup-node@v7', '$/actions/read-deployment-history'])
+  assert.ok(jobs.history.steps.every(step => !step.run && !step.env))
+})
+
+test('production uploads queue independently of tag publication', () => {
+  assert.equal(workflow('ci').jobs.deploy.concurrency, undefined)
+  for (const id of ['pages', 'cloudflare'])
+    assert.equal(workflow('deploy').jobs[id].concurrency.queue, 'max')
+  assert.equal(workflow('tag').concurrency, undefined)
+  for (const id of ['npm', 'github-release'])
+    assert.equal(workflow('publish').jobs[id].concurrency['cancel-in-progress'], false)
 })
 
 test('monorepo separates tag publication and the two Pages deployment channels', () => {
   const ci = exampleWorkflow('monorepo', 'ci')
-  const release = exampleWorkflow('monorepo', 'publish')
+  const release = exampleWorkflow('monorepo', 'tag')
   assert.deepEqual(release.on, {
     push: {
       tags: ['widget@*'],
@@ -129,20 +219,16 @@ test('monorepo separates tag publication and the two Pages deployment channels',
       branches: ['main'],
     },
   })
-  assert.equal(ci.jobs.build_site.needs, 'check')
-  assert.equal(ci.jobs.deploy.if, 'github.event_name == \'push\' && vars.DOCS_CHANNEL == \'main\'')
-  assert.equal(ci.jobs.deploy.needs, 'build_site')
-  assert.equal(release.jobs.build_site.if, 'vars.DOCS_CHANNEL != \'main\'')
-  assert.equal(release.jobs.build_site.needs, 'verify')
-  assert.deepEqual(release.jobs.deploy.needs, ['build_site', 'publish'])
-  assert.deepEqual(release.jobs.publish.permissions, { 'contents': 'write', 'id-token': 'write' })
-  for (const entry of [ci, release]) {
-    assert.deepEqual(entry.jobs.deploy.permissions, { 'contents': 'read', 'pages': 'write', 'id-token': 'write' })
-    assert.equal(entry.jobs.deploy.with['artifact-id'], '${{ needs.build_site.outputs.artifact-id }}')
-    assert.equal(entry.jobs.deploy.with['source-sha'], '${{ needs.build_site.outputs.source-sha }}')
+  for (const name of ['ci', 'tag']) {
+    for (const example of ['monorepo', 'downloads']) {
+      assert.equal(exampleWorkflow(example, name).jobs[name].uses, `xova-dev/actions/.github/workflows/${name}.yml@XOVA_ACTIONS_SHA`)
+    }
+    const { deploy } = workflow(name).jobs
+    assert.equal(deploy.with['artifact-id'], '${{ needs.build.outputs.artifact-id }}')
+    assert.equal(deploy.with['source-sha'], '${{ needs.build.outputs.source-sha }}')
   }
-  assert.equal(release.jobs.deploy.with['release-tag'], '${{ github.ref_name }}')
-  assert.equal(ci.jobs.deploy.with['release-tag'], undefined)
+  assert.equal(workflow('tag').jobs.deploy.with['release-tag'], '${{ github.ref_name }}')
+  assert.equal(workflow('ci').jobs.deploy.with['release-tag'], undefined)
   const tagDefault = workflow('publish').on.workflow_call.inputs['release-tag'].default
   const selectTag = github => evaluateExpression(tagDefault, { github })
   assert.equal(selectTag({ ref_type: 'tag', ref_name: 'widget@1.2.0' }), 'widget@1.2.0')
@@ -183,7 +269,7 @@ test('monorepo checks its workspace, publishes the tested tarball and release no
   const sha = project.commit('feat: independent workspace')
   const tag = 'widget@1.2.0'
   project.git('tag', tag)
-  const entry = exampleWorkflow('monorepo', 'publish')
+  const entry = workflow('ci')
   const code = check(project)
   assert.equal(code.status, 0, code.logs)
   const resolved = composite('project-config', project.cwd, { 'task': 'publish', 'expected-sha': code.outputs['source-sha'] })
@@ -215,7 +301,7 @@ test('monorepo checks its workspace, publishes the tested tarball and release no
   assert.equal(release.tag_name, tag)
   assert.equal(release.body, 'Export the widget with its bundled core implementation.')
   let directory
-  const site = check(project, { 'task': entry.jobs.build_site.with.task, 'source-sha': sha }, (uses, fields) => {
+  const site = check(project, { 'task': entry.jobs.build.with.task, 'source-sha': sha }, (uses, fields) => {
     if (uses.startsWith('actions/upload-artifact@'))
       directory = fields.path
     return {}
@@ -290,7 +376,13 @@ test('two static Workers deploy their own verified sites with isolated Wrangler 
   const project = fixture(t)
   cpSync(join(root, 'test/fixtures/multi-site/.github'), join(project.cwd, '.github'), { recursive: true })
   const document = scenario('multi-site', 'docs.yml')
-  const sites = document.jobs.deploy.strategy.matrix.site
+  const sites = ['handbook', 'api']
+  for (const site of sites) {
+    const job = document.jobs[`deploy_${site}`]
+    assert.equal(job.needs, `build_${site}`)
+    assert.equal(job.with['config-file'], document.jobs[job.needs].with['config-file'])
+    assert.equal(job.with['artifact-id'], `$` + `{{ needs.${job.needs}.outputs.artifact-id }}`)
+  }
   for (const site of sites) {
     project.write(`sites/${site}/wrangler.jsonc`, {
       name: site,

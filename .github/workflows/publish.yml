@@ -79,6 +79,7 @@ jobs:
         uses: $/actions/artifact-restore
         with:
           artifact-id: ${{ inputs.release-artifact-id }}
+          component: ${{ fromJSON(steps.config.outputs.config).artifact.component }}
           expected-sha: ${{ steps.config.outputs.source-sha }}
           kind: release-assets
       - name: Verify selected files before npm publication
@@ -162,6 +163,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         with:
           artifact-id: ${{ inputs.release-artifact-id }}
+          component: ${{ fromJSON(needs.source.outputs.config).artifact.component }}
           assets: ${{ toJSON(fromJSON(needs.source.outputs.config).github-release.assets) }}
           release-tag: ${{ inputs.release-tag }}
           expected-sha: ${{ needs.source.outputs.source-sha }}

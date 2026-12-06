@@ -23,7 +23,7 @@ test('both locales embed the shipped project configurations and workflows and re
     for (const page of pages) {
       const name = page.split('.')[1]
       const content = readFileSync(join(directory, page), 'utf8')
-      for (const file of ['.github/xova.json', '.github/workflows/ci.yml', '.github/workflows/publish.yml']) {
+      for (const file of ['.github/xova.json', '.github/workflows/ci.yml', '.github/workflows/tag.yml']) {
         const source = readFileSync(join(root, 'examples', name, file), 'utf8')
         assert.ok(content.includes(`[${file}]\n${source}\`\`\``), `${locale}/${name}/${file}`)
       }

@@ -1,0 +1,30 @@
+name: Check production deployment eligibility
+description: Evaluate the configured release or branch rule under the target lock.
+inputs:
+  policy:
+    description: latest-stable or always.
+    required: true
+  release-tag:
+    description: Published GitHub Release tag for tagged deployments.
+  branch:
+    description: Production branch name.
+  expected-sha:
+    description: Approved source SHA.
+    required: true
+outputs:
+  eligible:
+    description: Whether the candidate may update production.
+    value: ${{ steps.policy.outputs.eligible }}
+runs:
+  using: composite
+  steps:
+    - id: policy
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        XOVA_ACTION_PATH: ${{ github.action_path }}
+        BRANCH: ${{ inputs.branch }}
+        DEPLOYMENT_POLICY: ${{ inputs.policy }}
+        RELEASE_TAG: ${{ inputs.release-tag }}
+        EXPECTED_SHA: ${{ inputs.expected-sha }}
+      run: node "$XOVA_ACTION_PATH/../../lib/cli.mjs" check-deployment-eligibility

@@ -15,7 +15,7 @@ const schema = {
 }
 const sources = [
   ['semver', 'export { parse, validRange } from \'semver\''],
-  ['project-config', 'export { parseProjectConfig } from \'./config/project.mjs\''],
+  ['project-config', 'export { parseProjectConfig, workflowPlan } from \'./config/project.mjs\''],
   ['jsonc', 'export { parse } from \'jsonc-parser/lib/esm/main.js\''],
 ]
 const results = await Promise.all(sources.map(([name, contents]) => build({

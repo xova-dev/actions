@@ -19,11 +19,13 @@
   },
   "artifact": {
     "provider": "github-pages",
+    "deployment-branch": "main",
+    "build-paths": ["apps/docs/**", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "mise.toml", ".github/workflows/ci.yml"],
     "working-directory": "apps/docs",
     "check-command": "pnpm test",
     "build-command": "pnpm build",
     "output-directory": "_site",
-    "deployment-policy": "always",
+    "deployment-policy": "latest-stable",
     "environment": "github-pages",
     "concurrency-group": "github-pages"
   }

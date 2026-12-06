@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { check } from './check.mjs'
 import { composite } from './composite.mjs'
+import { evaluateExpression, interpolate } from './expressions.mjs'
 import { action, copyExample, fixture, output, root, runStep, workflow } from './helpers.mjs'
 
 const e = value => `$` + `{{ ${value} }}`
@@ -11,7 +12,8 @@ const uploadedId = '12345678901'
 
 function assertReadOnlyBoundary(ci, shared, definition, setup = action('setup')) {
   assert.deepEqual(ci.permissions, { contents: 'read' })
-  assert.deepEqual(shared.permissions, { contents: 'read' })
+  assert.deepEqual(shared.jobs.check.permissions, { contents: 'read' })
+  assert.ok(shared.jobs.select.steps.every(step => step.uses && !step.run && step.uses !== '$/actions/setup'))
   assert.equal(ci.env, undefined)
   assert.equal(shared.env, undefined)
   const allowed = new Set([
@@ -29,6 +31,7 @@ function assertReadOnlyBoundary(ci, shared, definition, setup = action('setup'))
     'artifact-restore': action('artifact-restore'),
     setup,
     'project-config': action('project-config'),
+    'read-deployment-history': action('read-deployment-history'),
     'check-source': action('check-source'),
   }
   function inspect(steps) {
@@ -46,11 +49,12 @@ function assertReadOnlyBoundary(ci, shared, definition, setup = action('setup'))
       }
     }
   }
-  for (const kind of ['code', 'docs']) {
+  for (const kind of ['check', 'code', 'docs']) {
     assert.equal(ci.jobs[kind].uses, './.github/workflows/check.yml')
     assert.equal(ci.jobs[kind].needs, undefined)
   }
   for (const job of [
+    ci.jobs.check,
     ci.jobs.code,
     ci.jobs.docs,
     ci.jobs.verify,
@@ -68,8 +72,8 @@ function assertReadOnlyBoundary(ci, shared, definition, setup = action('setup'))
 
 test('CI runs code/docs checks in parallel and verifies both outputs and the downloaded artifact', () => {
   const ci = workflow('internal-ci')
-  assert.deepEqual(Object.keys(ci.jobs), ['check', 'code', 'docs', 'verify'])
-  assert.equal(ci.jobs.check.needs, undefined)
+  assert.equal(ci.jobs.check.with, undefined)
+  assert.equal(ci.jobs.code.with['config-file'], '.github/xova-ci.json')
   assert.equal(ci.jobs.code.with['config-file'], ci.jobs.docs.with['config-file'])
   const config = JSON.parse(readFileSync(join(root, ci.jobs.code.with['config-file']), 'utf8'))
   assert.equal(config.setup.toolchain, 'mise')
@@ -81,7 +85,10 @@ test('CI runs code/docs checks in parallel and verifies both outputs and the dow
   assert.deepEqual(verify.needs, ['code', 'docs'])
   assert.equal(verify.if, undefined, 'Failed or skipped producers must not reach verification')
   const restore = verify.steps.find(step => step.id === 'restore')
-  assert.equal(restore.uses, './actions/artifact-restore')
+  assert.equal(verify.steps.some(step => step.uses?.startsWith('actions/checkout@')), false)
+  const setupNode = verify.steps.slice(0, verify.steps.indexOf(restore)).find(step => step.uses?.startsWith('actions/setup-node@'))
+  assert.equal(setupNode?.with['node-version'], '24')
+  assert.equal(restore.uses, '$/actions/artifact-restore')
   assert.deepEqual(restore.with, {
     'expected-sha': e('github.sha'),
     'artifact-id': e('needs.docs.outputs.artifact-id'),
@@ -113,6 +120,63 @@ test('CI integration rejects nested publishers, elevated grants and production e
     }
     mutate(graph)
     assert.throws(() => assertReadOnlyBoundary(graph.ci, graph.shared, graph.definition, graph.setup))
+  }
+})
+
+test('PR and main push use standard CI after verification; manual runs use independent toolkit checks', () => {
+  const ci = workflow('internal-ci')
+  const { toolkit, check: manual } = ci.jobs
+  assert.deepEqual(ci.on.push, {
+    branches: ['main'],
+  })
+  assert.equal(toolkit.uses, './.github/workflows/ci.yml')
+  assert.equal(toolkit.needs, 'verify')
+  assert.equal(toolkit.with, undefined)
+  assert.equal(manual.uses, './.github/workflows/check.yml')
+  assert.equal(manual.needs, undefined)
+  assert.deepEqual(toolkit.permissions, { contents: 'read', actions: 'read', deployments: 'read' })
+  assert.deepEqual(toolkit.secrets, {
+    CLOUDFLARE_ACCOUNT_ID: e('secrets.CLOUDFLARE_ACCOUNT_ID'),
+    CLOUDFLARE_API_TOKEN: e('secrets.CLOUDFLARE_API_TOKEN'),
+  })
+  for (const event of ['push', 'pull_request', 'workflow_dispatch']) {
+    const context = {
+      github: { event_name: event },
+    }
+    assert.equal(evaluateExpression(manual.if, context), event === 'workflow_dispatch')
+    assert.equal(evaluateExpression(toolkit.if, context), event !== 'workflow_dispatch')
+  }
+  const path = workflow('ci').on.workflow_call.inputs['config-file'].default
+  const config = JSON.parse(readFileSync(join(root, path), 'utf8'))
+  assert.equal(config.code['check-command'], 'pnpm build:check && pnpm test && pnpm lint')
+  assert.equal(config.artifact['build-command'], 'pnpm docs:build:worker')
+  assert.equal(config.artifact['deployment-branch'], 'main')
+})
+
+test('a new CI run supersedes only an earlier run on the same pull request', () => {
+  const { concurrency } = workflow('internal-ci')
+  function policy(event, ref, runId, number) {
+    const context = {
+      github: {
+        event_name: event,
+        event: { number },
+        ref,
+        run_id: runId,
+      },
+    }
+    return {
+      group: interpolate(concurrency.group, context),
+      cancel: evaluateExpression(concurrency['cancel-in-progress'], context),
+    }
+  }
+  const pr = policy('pull_request', 'refs/pull/7/merge', 10, 7)
+  assert.equal(pr.cancel, true)
+  assert.deepEqual(policy('pull_request', 'refs/pull/7/merge', 11, 7), pr)
+  assert.notEqual(policy('pull_request', 'refs/pull/8/merge', 12, 8).group, pr.group)
+  for (const event of ['push', 'workflow_dispatch']) {
+    const first = policy(event, 'refs/heads/main', 20)
+    assert.equal(first.cancel, false)
+    assert.notEqual(policy(event, 'refs/heads/main', 21).group, first.group)
   }
 })
 

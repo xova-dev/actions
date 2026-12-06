@@ -165,6 +165,17 @@
     "artifact": {
       "type": "object",
       "properties": {
+        "deployment-branch": {
+          "type": "string",
+          "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+        },
+        "build-paths": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+          }
+        },
         "provider": {
           "enum": [
             "none",

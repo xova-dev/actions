@@ -23,15 +23,22 @@ function policy(t) {
   ].join('\n')}`)
   chmodSync(join(project.cwd, 'bin/gh.cjs'), 0o755)
   symlinkSync('gh.cjs', join(project.cwd, 'bin/gh'))
-  const run = (overrides = {}, inputs = {}) => {
+  const run = (overrides = {}, inputs = {}, action = 'check-release-eligibility', env = {}) => {
     project.write('responses.json', {
       [selected]: { tag_name: tag, prerelease: false, draft: false },
       [latest]: { tag_name: tag, prerelease: false, draft: false },
       [commit]: { sha },
+      'repos/fixture/project/git/ref/heads/main': {
+        object: { sha },
+      },
       ...overrides,
     })
     project.write('calls', '')
-    return composite('check-release-eligibility', project.cwd, { 'release-tag': tag, 'expected-sha': sha, ...inputs }, {
+    return composite(action, project.cwd, { 'release-tag': tag, 'expected-sha': sha, ...inputs }, {
+      GITHUB_SHA: sha,
+      GITHUB_EVENT_NAME: 'push',
+      GITHUB_REF: 'refs/heads/main',
+      ...env,
       PATH: `${join(project.cwd, 'bin')}:${process.env.PATH}`,
       API_CALLS: join(project.cwd, 'calls'),
       API_RESPONSES: join(project.cwd, 'responses.json'),
@@ -45,6 +52,45 @@ function policy(t) {
     calls: () => readFileSync(join(project.cwd, 'calls'), 'utf8').trim().split('\n'),
   }
 }
+
+test('production eligibility selects the release, branch head or untagged always rule', (t) => {
+  const api = policy(t)
+  const check = (inputs, overrides, env) => api.run(overrides, {
+    'branch': 'main',
+    'release-tag': '',
+    'policy': 'latest-stable',
+    ...inputs,
+  }, 'check-deployment-eligibility', env)
+  assert.equal(check({ 'release-tag': 'widget@0.2.0' }).outputs.eligible, 'true')
+  assert.deepEqual(api.calls(), [api.selected, api.latest, api.commit])
+  assert.equal(check({ 'release-tag': 'widget@0.2.0', 'policy': 'always' }).outputs.eligible, 'true')
+  assert.deepEqual(api.calls(), [api.selected, api.commit])
+  const head = 'repos/fixture/project/git/ref/heads/main'
+  for (const event of ['push', 'workflow_dispatch', 'schedule']) {
+    assert.equal(check({}, {}, { GITHUB_EVENT_NAME: event }).outputs.eligible, 'true')
+    assert.deepEqual(api.calls(), [head])
+  }
+  assert.equal(check({}, {
+    [head]: {
+      object: {
+        sha: 'f'.repeat(40),
+      },
+    },
+  }).outputs.eligible, 'false')
+  assert.deepEqual(api.calls(), [head])
+  for (const env of [
+    { GITHUB_REF: 'refs/heads/topic' },
+    {
+      GITHUB_SHA: 'f'.repeat(40),
+    },
+  ]) {
+    const result = check({}, {}, env)
+    assert.notEqual(result.status, 0)
+    assert.match(result.logs, /native event SHA on the configured branch/)
+  }
+  assert.equal(check({ branch: '', policy: 'always' }).outputs.eligible, 'true')
+  assert.notEqual(check({ branch: '' }).status, 0)
+})
 
 test('a first prerelease or draft skips stable docs without querying a missing latest release', (t) => {
   const api = policy(t)

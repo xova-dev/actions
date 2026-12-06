@@ -162,7 +162,13 @@ test('independent source guards reject installation and command mutations before
 })
 
 test('standard workflows expose only configuration and runtime selectors', () => {
+  const ci = workflow('ci')
+  assert.equal(ci.on.workflow_call.inputs['detect-changes'].default, true)
+  for (const job of [ci.jobs.check, ci.jobs.build])
+    assert.equal(job.with['detect-changes'], '${{ inputs.detect-changes }}')
   const contracts = {
+    'ci': ['config-file', 'detect-changes'],
+    'tag': ['config-file', 'workflow-file'],
     'check': [
       'task',
       'config-file',
@@ -199,6 +205,7 @@ test('standard workflows expose only configuration and runtime selectors', () =>
     assert.equal(inputs['config-file'].default, '.github/xova.json')
   }
   for (const retired of [
+    'deployment-base.yml',
     'release.yml',
     'ci-lookup.yml',
     'docs-deploy.yml',

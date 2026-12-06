@@ -126,6 +126,7 @@ export function projectCases() {
     ['code.check-command', 'command'],
     ['code.docs-only-command', 'text'],
     ['code.docs-only-paths', 'patterns'],
+    ['artifact.build-paths', 'patterns'],
     [
       'npm.package-manager',
       ['npm', 'pnpm'],
@@ -157,6 +158,7 @@ export function projectCases() {
       'wrangler-config',
       'worker-name',
       'project-name',
+      'deployment-branch',
     ].map(key => [`artifact.${key}`, 'command']),
     ...['environment', 'concurrency-group'].map(key => [`artifact.${key}`, 'text']),
   ]

@@ -1,6 +1,8 @@
 {
   "schemaVersion": 1,
   "artifact": {
+    "deployment-branch": "main",
+    "build-paths": ["sites/api/**", "package.json", "package-lock.json"],
     "provider": "cloudflare-workers",
     "check-command": "npm run docs:check --workspace=api",
     "build-command": "npm run docs:build --workspace=api",

@@ -1,0 +1,11 @@
+name: Publish widget
+on:
+  push:
+    tags: ['widget@*']
+permissions:
+  contents: write
+  actions: read
+  id-token: write
+jobs:
+  tag:
+    uses: xova-dev/actions/.github/workflows/tag.yml@XOVA_ACTIONS_SHA

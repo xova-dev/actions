@@ -381,7 +381,7 @@ test('all consumer and same-commit recipe calls satisfy actual action/workflow c
   }
   const files = workflowFiles(root)
   for (const example of ['downloads', 'monorepo']) {
-    for (const name of ['ci', 'publish'])
+    for (const name of ['ci', 'tag'])
       assert.ok(files.includes(`examples/${example}/.github/workflows/${name}.yml`), `Missing ${example}/${name} workflow`)
   }
   for (const relative of files) {

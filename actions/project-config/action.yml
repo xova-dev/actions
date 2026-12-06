@@ -11,15 +11,21 @@ inputs:
     description: Require the commit to be reachable from an origin branch or tag in a full checkout.
     default: 'false'
   task:
-    description: code, artifact, publish or deploy.
+    description: ci or tag to plan an entry, or code, artifact, publish or deploy to resolve a task.
     required: true
   detect-changes:
-    description: Allow docs-only optimization for ordinary code checks.
+    description: Evaluate code.docs-only-paths or artifact.build-paths for ordinary CI.
     default: 'false'
   base-sha:
-    description: Optional native event base SHA; missing bases run full checks.
+    description: Comparison commit for change detection. Without a usable base, run the full check or build.
     default: ''
 outputs:
+  history-provider:
+    description: Provider whose deployment history supplies the comparison base for this artifact.
+    value: ${{ steps.config.outputs.history-provider }}
+  plan:
+    description: Enabled tasks for the CI or tag entry at the native ref.
+    value: ${{ steps.config.outputs.plan }}
   config:
     description: Validated configuration with explicit defaults.
     value: ${{ steps.config.outputs.config }}
@@ -32,6 +38,9 @@ outputs:
   full-code-check-required:
     description: Whether complete code checks are required.
     value: ${{ steps.config.outputs.full-code-check-required }}
+  artifact-build-required:
+    description: Whether the selected artifact needs building. Empty for other tasks.
+    value: ${{ steps.config.outputs.artifact-build-required }}
 runs:
   using: composite
   steps:

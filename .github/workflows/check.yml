@@ -18,7 +18,7 @@ on:
         type: boolean
         default: false
       detect-changes:
-        description: Enable the configured docs-only optimization for ordinary CI.
+        description: Use configured paths when a code check or component build has a comparison base.
         type: boolean
         default: false
       artifact-name:
@@ -30,6 +30,9 @@ on:
         type: number
         default: 7
     outputs:
+      artifact-status:
+        description: built or skipped for a successful artifact check. Empty for code checks.
+        value: ${{ jobs.check.outputs.artifact-status || jobs.target.outputs.skipped || jobs.select.outputs.skipped }}
       artifact-id:
         description: Uploaded artifact ID after a successful component build.
         value: ${{ jobs.check.outputs.artifact-id }}
@@ -39,13 +42,91 @@ on:
       full-code-check-required:
         description: Whether the code task required full checks. Empty for an artifact task.
         value: ${{ jobs.check.outputs.full-code-check-required }}
-permissions:
-  contents: read
 jobs:
+  target:
+    permissions:
+      contents: read
+    if: inputs.task == 'artifact' && inputs.detect-changes && (github.event_name == 'pull_request' || github.ref_type == 'branch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      provider: ${{ steps.config.outputs.history-provider }}
+      skipped: ${{ steps.changes.outputs.artifact-build-required == 'false' && 'skipped' || '' }}
+      environment: ${{ fromJSON(steps.config.outputs.config).artifact.environment }}
+    steps:
+      - &checkout-source
+          uses: actions/checkout@v7
+          with:
+            ref: ${{ inputs.source-sha || github.sha }}
+            fetch-depth: 0
+            persist-credentials: false
+      - &setup-node
+          uses: actions/setup-node@v7
+          with:
+            node-version: '24'
+            package-manager-cache: false
+      - id: config
+        uses: $/actions/project-config
+        with:
+          task: artifact
+          config-file: ${{ inputs.config-file }}
+          expected-sha: ${{ inputs.source-sha || github.sha }}
+          require-reachable: ${{ inputs.require-reachable }}
+      - id: changes
+        if: steps.config.outputs.history-provider == ''
+        uses: $/actions/project-config
+        with:
+          task: artifact
+          config-file: ${{ inputs.config-file }}
+          expected-sha: ${{ inputs.source-sha || github.sha }}
+          detect-changes: 'true'
+          base-sha: ${{ github.event.pull_request.base.sha || github.event.before }}
+  history:
+    needs: target
+    if: needs.target.outputs.provider != ''
+    # Inherit optional history grants here. This job never checks out the project.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      base-sha: ${{ steps.history.outputs.base-sha }}
+    steps:
+      - *setup-node
+      - id: history
+        uses: $/actions/read-deployment-history
+        with:
+          config-file: ${{ inputs.config-file }}
+          provider: ${{ needs.target.outputs.provider }}
+          environment: ${{ needs.target.outputs.environment }}
+  select:
+    needs: history
+    if: needs.history.outputs.base-sha != ''
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      skipped: ${{ steps.config.outputs.artifact-build-required == 'false' && 'skipped' || '' }}
+    steps:
+      - *checkout-source
+      - *setup-node
+      - id: config
+        uses: $/actions/project-config
+        with:
+          task: artifact
+          config-file: ${{ inputs.config-file }}
+          expected-sha: ${{ inputs.source-sha || github.sha }}
+          require-reachable: ${{ inputs.require-reachable }}
+          detect-changes: 'true'
+          base-sha: ${{ needs.history.outputs.base-sha }}
   check:
+    needs: [target, history, select]
+    if: ${{ !failure() && !cancelled() && needs.target.outputs.skipped != 'skipped' && needs.select.outputs.skipped != 'skipped' }}
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
+      artifact-status: ${{ inputs.task == 'artifact' && steps.checked.outputs.source-sha != '' && steps.artifact.outputs.artifact-id && 'built' || '' }}
       artifact-id: ${{ steps.checked.outputs.source-sha != '' && steps.artifact.outputs.artifact-id || '' }}
       source-sha: ${{ steps.checked.outputs.source-sha }}
       full-code-check-required: ${{ inputs.task == 'code' && steps.checked.outputs.source-sha != '' && steps.config.outputs.full-code-check-required || '' }}
@@ -54,15 +135,8 @@ jobs:
         env:
           TASK: ${{ inputs.task }}
         run: case "$TASK" in code|artifact) ;; *) exit 1 ;; esac
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.source-sha || github.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-          package-manager-cache: false
+      - *checkout-source
+      - *setup-node
       - id: config
         uses: $/actions/project-config
         with:
@@ -70,7 +144,7 @@ jobs:
           expected-sha: ${{ inputs.source-sha || github.sha }}
           require-reachable: ${{ inputs.require-reachable }}
           task: ${{ inputs.task }}
-          detect-changes: ${{ inputs.detect-changes }}
+          detect-changes: ${{ inputs.task == 'code' && inputs.detect-changes }}
           base-sha: ${{ github.event.pull_request.base.sha || github.event.before }}
       - uses: $/actions/setup
         with:

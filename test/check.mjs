@@ -12,9 +12,16 @@ export function check(project, supplied = {}, hosted = () => ({}), context = {})
     ...Object.fromEntries(Object.entries(definition.on.workflow_call.inputs).map(([key, value]) => [key, value.default])),
     ...supplied,
   }
-  const steps = {}
+  // Reusable workflow calls pass typed boolean inputs.
+  for (const [key, field] of Object.entries(definition.on.workflow_call.inputs)) {
+    if (field.type === 'boolean' && typeof inputs[key] === 'string')
+      inputs[key] = inputs[key] === 'true'
+  }
   const github = {
     sha,
+    ref_type: context.ref?.startsWith('refs/tags/')
+      ? 'tag'
+      : 'branch',
     ...context,
     event: {
       before: '',
@@ -24,15 +31,57 @@ export function check(project, supplied = {}, hosted = () => ({}), context = {})
       ...context.event,
     },
   }
-  const scope = { inputs, steps, github }
+  const needs = {}
+  const scope = {
+    inputs,
+    github,
+    needs,
+    failure: () => false,
+    cancelled: () => false,
+  }
   const environment = {
     GITHUB_SHA: sha,
     GITHUB_EVENT_NAME: github.event_name,
     GITHUB_REF: github.ref,
     FIXTURE_CHECK_RUN_ID: context.check_run_id,
   }
+  for (const id of ['target', 'history', 'select']) {
+    const job = definition.jobs[id]
+    const ready = !job.needs || needs[job.needs].result === 'success'
+    if (ready && evaluateExpression(job.if, scope)) {
+      const result = runJob(job, project, scope, environment, hosted)
+      if (result.status !== 0)
+        return result
+      needs[id] = { result: 'success', outputs: result.outputs }
+    }
+    else {
+      needs[id] = {
+        result: 'skipped',
+        outputs: Object.fromEntries(Object.keys(job.outputs).map(key => [key, ''])),
+      }
+    }
+  }
+  if (!evaluateExpression(definition.jobs.check.if, scope)) {
+    const jobs = {
+      ...needs,
+      check: {
+        outputs: Object.fromEntries(Object.keys(definition.jobs.check.outputs).map(key => [key, ''])),
+      },
+    }
+    const outputs = Object.fromEntries(Object.entries(definition.on.workflow_call.outputs).map(([key, item]) => [
+      key,
+      evaluateExpression(item.value, { jobs }),
+    ]))
+    return { status: 0, outputs, steps: [] }
+  }
+  return runJob(definition.jobs.check, project, scope, environment, hosted)
+}
+
+function runJob(job, project, context, environment, hosted) {
+  const steps = {}
+  const scope = { ...context, steps }
   const executedSteps = []
-  for (const step of definition.jobs.check.steps) {
+  for (const step of job.steps) {
     if (step.if && !evaluateExpression(step.if, scope)) {
       if (step.id)
         steps[step.id] = { outputs: {} }
@@ -59,7 +108,7 @@ export function check(project, supplied = {}, hosted = () => ({}), context = {})
     }
     if (result.status !== 0) {
       // Earlier steps can still supply job outputs when a later step fails.
-      for (const { id } of definition.jobs.check.steps) {
+      for (const { id } of job.steps) {
         if (id && !steps[id]) {
           steps[id] = {
             outputs: new Proxy({}, {
@@ -68,7 +117,7 @@ export function check(project, supplied = {}, hosted = () => ({}), context = {})
           }
         }
       }
-      const outputs = Object.entries(resolveFields(definition.jobs.check.outputs, scope)).filter(([, value]) => value !== '')
+      const outputs = Object.entries(resolveFields(job.outputs, scope)).filter(([, value]) => value !== '')
       return {
         ...result,
         outputs: Object.fromEntries(outputs),
@@ -85,7 +134,7 @@ export function check(project, supplied = {}, hosted = () => ({}), context = {})
   }
   return {
     status: 0,
-    outputs: resolveFields(definition.jobs.check.outputs, scope),
+    outputs: resolveFields(job.outputs, scope),
     steps: executedSteps,
   }
 }

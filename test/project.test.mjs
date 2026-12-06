@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { cpSync, existsSync, readFileSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -153,6 +154,75 @@ test('missing bases, empty diffs and manual runs conservatively retain complete 
   }
   const invalid = project.read('typo')
   assert.notEqual(invalid.status, 0)
+})
+
+test('artifact selection matches changed site inputs across push and PR diffs', (t) => {
+  const config = JSON.parse(readFileSync(join(root, '.github/xova.json'), 'utf8'))
+  const project = configured(t, config)
+  project.write('.git/info/exclude', '/runner/\n')
+  const select = (base, event = 'push') => project.read('artifact', {
+    'detect-changes': 'true',
+    'base-sha': base,
+  }, {
+    GITHUB_EVENT_NAME: event,
+    GITHUB_REF: event === 'pull_request'
+      ? 'refs/pull/1/merge'
+      : 'refs/heads/topic',
+  }).outputs['artifact-build-required']
+  assert.equal(select(project.sha), 'false')
+  for (const base of [
+    '',
+    'invalid',
+    '0'.repeat(40),
+    'f'.repeat(40),
+  ])
+    assert.equal(select(base), 'true')
+  const unrelatedRoot = project.git('commit-tree', 'HEAD^{tree}', '-m', 'Independent root')
+  assert.equal(select(unrelatedRoot, 'pull_request'), 'true')
+  assert.equal(select('', 'workflow_dispatch'), 'true')
+  project.write('.github/workflows/ci.yml', 'name: Project CI')
+  project.commit('ci: update standard entry')
+  assert.equal(select(project.sha, 'pull_request'), 'false')
+  project.write('lib/npm.mjs', '// change')
+  const code = project.commit('fix: unrelated package logic')
+  assert.equal(select(project.sha), 'false')
+  project.write('examples/monorepo/.github/workflows/tag.yml', 'name: example')
+  const docs = project.commit('docs: update embedded example')
+  assert.equal(select(project.sha), 'true')
+  project.git('mv', 'examples/monorepo/.github/workflows/tag.yml', 'sample.yml')
+  project.commit('docs: remove embedded example')
+  assert.equal(select(docs), 'true')
+  project.git('checkout', '-qb', 'feature', code)
+  project.write('test/package.test.mjs', '// unrelated test')
+  project.commit('test: package')
+  assert.equal(select(docs, 'pull_request'), 'false')
+  project.write('.github/xova.json', {
+    ...config,
+    setup: { 'install-command': ':' },
+  })
+  project.commit('ci: update site configuration')
+  assert.equal(select(docs, 'pull_request'), 'true')
+})
+
+test('artifact selection builds when matching deleted paths exceed a megabyte', (t) => {
+  const config = settings()
+  config.artifact['build-paths'] = ['docs/**']
+  const project = configured(t, config)
+  // Give the baseline a large docs tree without creating thousands of working files.
+  const blob = project.git('rev-parse', 'HEAD:source.js')
+  const entries = Array.from({ length: 11000 }, (_, i) => `100644 blob ${blob}\t${'a'.repeat(100)}-${i}.md\n`)
+  const docs = execFileSync('git', ['mktree'], {
+    cwd: project.cwd,
+    input: entries.join(''),
+    encoding: 'utf8',
+  }).trim()
+  project.git('read-tree', '--prefix=docs/', docs)
+  const baseline = project.git('commit-tree', project.git('write-tree'), '-m', 'Previous site')
+  project.git('read-tree', 'HEAD')
+
+  const result = project.read('artifact', { 'detect-changes': 'true', 'base-sha': baseline }, { GITHUB_EVENT_NAME: 'push' })
+  assert.equal(result.status, 0, result.logs)
+  assert.equal(result.outputs['artifact-build-required'], 'true')
 })
 
 test('configuration uses the action default and rejects empty or missing file selections', (t) => {

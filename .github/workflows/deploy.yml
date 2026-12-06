@@ -47,6 +47,7 @@ jobs:
     outputs:
       config: ${{ steps.config.outputs.config }}
       provider: ${{ fromJSON(steps.config.outputs.config).artifact.provider }}
+      branch: ${{ fromJSON(steps.config.outputs.config).artifact.deployment-branch }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -69,12 +70,14 @@ jobs:
           TARGET: ${{ inputs.target }}
           PREVIEW_WORKER: ${{ vars.XOVA_DOCS_PREVIEW_WORKER }}
           RELEASE_TAG: ${{ inputs.release-tag }}
+          BRANCH: ${{ fromJSON(steps.config.outputs.config).artifact.deployment-branch }}
           POLICY: ${{ fromJSON(steps.config.outputs.config).artifact.deployment-policy }}
           PROVIDER: ${{ fromJSON(steps.config.outputs.config).artifact.provider }}
           KIND: ${{ fromJSON(steps.config.outputs.config).artifact.kind }}
         run: |
           case "$TARGET" in
-            production) [[ "$POLICY" != latest-stable || -n "$RELEASE_TAG" ]] ;;
+            production)
+              [[ -n "$BRANCH" || -n "$RELEASE_TAG" || "$POLICY" != latest-stable ]] ;;
             preview)
               if ! [[ "$PREVIEW_WORKER" =~ [^[:space:]] ]]; then
                 echo '::error::Set the repository variable XOVA_DOCS_PREVIEW_WORKER to the dedicated preview Worker name.'
@@ -93,30 +96,33 @@ jobs:
       url: ${{ steps.deployment.outputs.url }}
     concurrency:
       group: ${{ fromJSON(needs.validate.outputs.config).artifact.concurrency-group || format('pages-{0}', github.repository) }}
-      cancel-in-progress: false
+      queue: max
     steps:
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
           package-manager-cache: false
       - id: policy
-        if: inputs.release-tag != ''
-        uses: $/actions/check-release-eligibility
+        uses: $/actions/check-deployment-eligibility
         with:
-          latest-only: ${{ fromJSON(needs.validate.outputs.config).artifact.deployment-policy == 'latest-stable' }}
+          policy: ${{ fromJSON(needs.validate.outputs.config).artifact.deployment-policy }}
           release-tag: ${{ inputs.release-tag }}
+          branch: ${{ needs.validate.outputs.branch }}
           expected-sha: ${{ inputs.source-sha }}
       - id: deployment
+        name: Deploy ${{ inputs.config-file }} to github-pages at ${{ inputs.source-sha }}
         uses: $/actions/deploy-github-pages
         with:
           component: ${{ fromJSON(needs.validate.outputs.config).artifact.component }}
           expected-sha: ${{ inputs.source-sha }}
           artifact-id: ${{ inputs.artifact-id }}
           artifact-name: ${{ inputs.artifact-name }}
-        if: inputs.release-tag == '' || steps.policy.outputs.eligible == 'true'
+        if: steps.policy.outputs.eligible == 'true'
     needs: validate
     if: inputs.target == 'production' && needs.validate.outputs.provider == 'github-pages'
   cloudflare:
+    permissions:
+      contents: read
     outputs:
       url: ${{ steps.worker.outputs.url || steps.pages.outputs.url }}
     runs-on: ubuntu-latest
@@ -126,25 +132,26 @@ jobs:
       url: ${{ steps.worker.outputs.url || steps.pages.outputs.url }}
     concurrency:
       group: ${{ fromJSON(needs.validate.outputs.config).artifact.concurrency-group || format('cloudflare-{0}-{1}', github.repository, fromJSON(needs.validate.outputs.config).artifact.component) }}
-      cancel-in-progress: false
+      queue: max
     steps:
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
           package-manager-cache: false
       - id: policy
-        if: inputs.release-tag != ''
-        uses: $/actions/check-release-eligibility
+        uses: $/actions/check-deployment-eligibility
         with:
-          latest-only: ${{ fromJSON(needs.validate.outputs.config).artifact.deployment-policy == 'latest-stable' }}
+          policy: ${{ fromJSON(needs.validate.outputs.config).artifact.deployment-policy }}
           release-tag: ${{ inputs.release-tag }}
+          branch: ${{ needs.validate.outputs.branch }}
           expected-sha: ${{ inputs.source-sha }}
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.source-sha }}
           persist-credentials: false
-        if: fromJSON(needs.validate.outputs.config).artifact.kind == 'static' && needs.validate.outputs.provider == 'cloudflare-workers' && (inputs.release-tag == '' || steps.policy.outputs.eligible == 'true')
+        if: fromJSON(needs.validate.outputs.config).artifact.kind == 'static' && needs.validate.outputs.provider == 'cloudflare-workers' && steps.policy.outputs.eligible == 'true'
       - id: worker
+        name: Deploy ${{ inputs.config-file }} to cloudflare-workers at ${{ inputs.source-sha }}
         uses: $/actions/deploy-cloudflare-worker
         with:
           component: ${{ fromJSON(needs.validate.outputs.config).artifact.component }}
@@ -157,10 +164,11 @@ jobs:
           wrangler-config: ${{ fromJSON(needs.validate.outputs.config).artifact.wrangler-config }}
           api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        if: needs.validate.outputs.provider == 'cloudflare-workers' && (inputs.release-tag == '' || steps.policy.outputs.eligible == 'true')
+        if: needs.validate.outputs.provider == 'cloudflare-workers' && steps.policy.outputs.eligible == 'true'
       - id: pages
+        name: Deploy ${{ inputs.config-file }} to cloudflare-pages at ${{ inputs.source-sha }}
         uses: $/actions/deploy-cloudflare-pages
-        if: needs.validate.outputs.provider == 'cloudflare-pages' && (inputs.release-tag == '' || steps.policy.outputs.eligible == 'true')
+        if: needs.validate.outputs.provider == 'cloudflare-pages' && steps.policy.outputs.eligible == 'true'
         with:
           component: ${{ fromJSON(needs.validate.outputs.config).artifact.component }}
           expected-sha: ${{ inputs.source-sha }}
@@ -171,8 +179,6 @@ jobs:
           account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     needs: validate
     if: inputs.target == 'production' && (needs.validate.outputs.provider == 'cloudflare-workers' || needs.validate.outputs.provider == 'cloudflare-pages')
-    permissions:
-      contents: read
   preview:
     needs: validate
     if: inputs.target == 'preview'

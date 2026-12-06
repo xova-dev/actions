@@ -42,6 +42,8 @@ export const projectSchema = v.strictObject({
     'assets': v.optional(v.array(v.pipe(v.string(), v.regex(/^[A-Za-z0-9](?:[A-Za-z0-9._+-]*[A-Za-z0-9_-])?$/)))),
   })),
   'artifact': v.optional(v.strictObject({
+    'deployment-branch': v.optional(command),
+    'build-paths': v.optional(v.array(command)),
     'provider': v.optional(v.picklist([
       'none',
       'github-pages',
@@ -74,6 +76,8 @@ function required(value, keys, name) {
 
 export function parseProjectConfig(input, task) {
   if (![
+    'ci',
+    'tag',
     'code',
     'artifact',
     'publish',
@@ -136,5 +140,30 @@ export function parseProjectConfig(input, task) {
     'npm': npm || null,
     'github-release': githubRelease,
     artifact,
+  }
+}
+
+// Section presence is significant here: the parser also supplies defaults for absent sections.
+export function workflowPlan(input, config, entry, ref, event) {
+  const tag = entry === 'tag'
+  if (tag && !ref?.startsWith('refs/tags/'))
+    throw new Error('The tag workflow requires a native tag ref.')
+  const { artifact } = config
+  const publish = tag && Boolean(input.npm || input['github-release'])
+  const assets = publish && Boolean(config['github-release'].assets?.length)
+  if (assets && (artifact.kind !== 'release-assets' || artifact.provider !== 'none'))
+    throw new Error('The tag workflow requires artifact.kind release-assets and provider none for github-release.assets.')
+  const branch = artifact['deployment-branch']
+  const site = artifact.provider !== 'none'
+  const onBranch = Boolean(branch && ref === `refs/heads/${branch}` && !event?.startsWith('pull_request'))
+  const deploy = site && (tag
+    ? publish && !branch
+    : onBranch)
+  return {
+    code: Boolean(input.code),
+    build: Boolean(input.artifact) && (!tag || assets || deploy || (!publish && !branch)),
+    publish,
+    assets,
+    deploy,
   }
 }

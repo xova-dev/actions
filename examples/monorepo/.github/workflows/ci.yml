@@ -5,23 +5,15 @@ on:
     branches: [main]
 permissions:
   contents: read
+concurrency:
+  group: monorepo-ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  check:
-    uses: xova-dev/actions/.github/workflows/check.yml@XOVA_ACTIONS_SHA
-  build_site:
-    needs: check
-    uses: xova-dev/actions/.github/workflows/check.yml@XOVA_ACTIONS_SHA
-    with:
-      task: artifact
-      source-sha: ${{ needs.check.outputs.source-sha }}
-  deploy:
-    if: github.event_name == 'push' && vars.DOCS_CHANNEL == 'main'
-    needs: build_site
-    uses: xova-dev/actions/.github/workflows/deploy.yml@XOVA_ACTIONS_SHA
+  ci:
     permissions:
       contents: read
+      actions: read
+      deployments: read
       pages: write
       id-token: write
-    with:
-      source-sha: ${{ needs.build_site.outputs.source-sha }}
-      artifact-id: ${{ needs.build_site.outputs.artifact-id }}
+    uses: xova-dev/actions/.github/workflows/ci.yml@XOVA_ACTIONS_SHA

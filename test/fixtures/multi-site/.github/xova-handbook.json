@@ -1,6 +1,8 @@
 {
   "schemaVersion": 1,
   "artifact": {
+    "deployment-branch": "main",
+    "build-paths": ["sites/handbook/**", "package.json", "package-lock.json"],
     "provider": "cloudflare-workers",
     "check-command": "npm run docs:check --workspace=handbook",
     "build-command": "npm run docs:build --workspace=handbook",

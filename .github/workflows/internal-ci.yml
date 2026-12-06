@@ -7,27 +7,13 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: toolkit-ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   check:
     name: Toolkit checks
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: ./actions/setup
-        with:
-          toolchain: mise
-          install-command: pnpm install --frozen-lockfile
-          cache: '{"pnpm":"**/pnpm-lock.yaml"}'
-      - name: Check bundled runtime dependencies
-        run: pnpm build:check
-      - run: pnpm test
-      - name: Lint workflows, action metadata and consumer examples
-        run: pnpm lint
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/check.yml
   code:
     name: Code workflow
     uses: ./.github/workflows/check.yml
@@ -45,16 +31,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
           package-manager-cache: false
       - id: restore
-        uses: ./actions/artifact-restore
+        uses: $/actions/artifact-restore
         with:
           expected-sha: ${{ github.sha }}
           artifact-id: ${{ needs.docs.outputs.artifact-id }}
@@ -70,3 +52,15 @@ jobs:
           test "$FULL_CODE_CHECK_REQUIRED" = true
           grep -Fq '<h1>Documentation</h1>' "$PAYLOAD_DIRECTORY/index.html"
           printf '%s\n' 'Contact: mailto:security@example.invalid' | cmp - "$PAYLOAD_DIRECTORY/.well-known/security.txt"
+  toolkit:
+    name: Toolkit CI
+    needs: verify
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      actions: read
+      deployments: read
+    uses: ./.github/workflows/ci.yml
+    secrets:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
