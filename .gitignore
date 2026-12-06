@@ -5,6 +5,7 @@ docs/.nuxt/
 docs/.output/
 docs/.wrangler/
 docs/.data/
+docs/content/*/3.examples/
 docs/content/*/examples/
 docs/public/diagrams/workflows-*.svg
 docs/public/project.schema.json

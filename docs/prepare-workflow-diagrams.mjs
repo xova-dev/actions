@@ -1,273 +1,114 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 
-// Each row uses the same five columns. Node IDs also identify connection ports.
-const rows = [
-  [
-    '触发',
-    'Triggers',
-    '事件入口',
-    'Events',
-    [
-      [
-        'pr',
-        1,
-        '拉取请求',
-        'Pull request',
-        'pull_request',
-      ],
-      [
-        'push',
-        1,
-        '分支推送',
-        'Branch push',
-        'push',
-      ],
-      [
-        'tag',
-        1,
-        '版本标签',
-        'Version tag',
-        'push · tags',
-      ],
-      [
-        'schedule',
-        1,
-        '定时',
-        'Scheduled',
-        'schedule',
-      ],
-      [
-        'manual',
-        1,
-        '手动',
-        'Manual',
-        'workflow_dispatch',
-      ],
-    ],
-  ],
-  [
-    '检查',
-    'Checks',
-    '复用或执行',
-    'Reuse or run',
-    [
-      [
-        'reuse',
-        2,
-        '复用完整 CI',
-        'Reuse full CI',
-        'check-ci.yml',
-      ],
-      [
-        'code',
-        3,
-        '执行项目检查',
-        'Run project checks',
-        'check.yml · code',
-      ],
-    ],
-  ],
-  [
-    '构建',
-    'Build',
-    '可选',
-    'Optional',
-    [
-      [
-        'files',
-        2,
-        '构建项目文件',
-        'Build project files',
-        'kind: release-assets',
-      ],
-      [
-        'site',
-        3,
-        '构建网站或 Worker',
-        'Build a site or Worker',
-        'kind: static / bundle',
-      ],
-    ],
-  ],
-  [
-    '产物',
-    'Artifacts',
-    '可下载测试',
-    'Download and test',
-    [
-      [
-        'download',
-        2,
-        '项目文件',
-        'Project files',
-        'APK · ZIP',
-      ],
-      [
-        'payload',
-        3,
-        '网站或 Worker 产物',
-        'Site or Worker artifact',
-        'static / bundle',
-      ],
-    ],
-  ],
-  [
-    '交付',
-    'Delivery',
-    '可选 · 独立调用',
-    'Optional',
-    [
-      [
-        'publish',
-        2,
-        '发布版本',
-        'Publish a version',
-        'publish.yml',
-      ],
-      [
-        'deploy',
-        3,
-        '部署环境',
-        'Deploy to an environment',
-        'deploy.yml',
-      ],
-    ],
-  ],
-  [
-    '目标',
-    'Targets',
-    '按交付动作展开',
-    'Delivery targets',
-    [
-      [
-        'npm',
-        1,
-        'npm',
-        'npm',
-        '可选',
-        'Optional',
-      ],
-      [
-        'release',
-        1,
-        'GitHub Release',
-        'GitHub Release',
-        '启用时须等 npm 成功',
-        'If used, npm must pass',
-      ],
-      [
-        'pages',
-        1,
-        'GitHub Pages',
-        'GitHub Pages',
-      ],
-      [
-        'cfpages',
-        1,
-        'Cloudflare Pages',
-        'Cloudflare Pages',
-      ],
-      [
-        'worker',
-        1,
-        'Cloudflare Workers',
-        'Cloudflare Workers',
-      ],
-    ],
-  ],
-]
+function diagram(title, description, height) {
+  // Keep both palettes in media queries so IPX cannot inline one over the other.
+  const parts = [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 ${height}" role="img" aria-labelledby="title desc"><title id="title">${title}</title><desc id="desc">${description}</desc>
+<style>
+svg{color-scheme:light dark}
+@media(prefers-color-scheme:light){svg{--ink:#1f2937;--muted:#475569;--paper:#fff;--edge:#708094;--ci:#136951;--ci-bg:#e9f6ef;--tag:#63439b;--tag-bg:#f3eefa}}
+@media(prefers-color-scheme:dark){svg{--ink:#edf2f8;--muted:#bac6d7;--paper:#1c2430;--edge:#94a6bb;--ci:#99dfbe;--ci-bg:#203b32;--tag:#d5bafa;--tag-bg:#342b45}}
+text{font:600 19px system-ui,sans-serif;fill:var(--ink);text-anchor:middle}.detail,.note{font-size:15px;font-weight:400;fill:var(--muted)}.entry{font:650 23px ui-monospace,monospace}.file{font:14px ui-monospace,monospace;fill:var(--muted)}.left{text-anchor:start}.category{font-size:14px;fill:var(--muted)}.section{font-size:22px}.ci{--accent:var(--ci);--tint:var(--ci-bg)}.tag{--accent:var(--tag);--tint:var(--tag-bg)}rect{fill:var(--paper);stroke:var(--edge)}.tinted{fill:var(--tint);stroke:var(--accent)}.accent{fill:var(--accent)}.wire{fill:none;stroke:var(--edge);stroke-width:2;marker-end:url(#arrow)}
+</style><defs><marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto"><path d="m0 0 8 4-8 4z" fill="var(--edge)"/></marker></defs>`]
 
-function render(zh) {
-  const nodes = new Map()
-  const parts = []
-  const title = zh ? 'Xova Actions 工作流架构' : 'Xova Actions workflow architecture'
-  parts.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 928" role="img" aria-labelledby="title"><title id="title">${title}</title>`, `<style>
-    :root{color-scheme:light dark}
-    @media(prefers-color-scheme:light){:root{--bg:#fff;--fg:#25253a;--surface:#f4f4ff;--border:#afafce;--line:#676789;--accent:#4f46bd}}
-    @media(prefers-color-scheme:dark){:root{--bg:#17171c;--fg:#ededfa;--surface:#252539;--border:#666684;--line:#a5a5c7;--accent:#b7b1ff}}
-    text{font-family:system-ui,sans-serif;fill:var(--fg);font-size:18px}.small{font-size:14px;fill:var(--line)}.heading{font-weight:650}.band{fill:var(--bg);stroke:var(--border);stroke-dasharray:6 5}.card{fill:var(--surface);stroke:var(--border);stroke-width:1.6}.delivery{stroke:var(--accent)}
-  </style><rect width="1180" height="928" rx="16" fill="var(--bg)"/>`)
-  function text(x, y, label, cls = '', anchor = 'start') {
-    parts.push(`<text x="${x}" y="${y}" class="${cls}" text-anchor="${anchor}">${label}</text>`)
+  function box(x, y, width, label, detail, { tinted = false, entry = false, file = '', category = '' } = {}) {
+    const center = x + width / 2
+    const inset = category ? 24 : 0
+    const height = (file ? 86 : 66) + inset
+    parts.push(`<rect x="${x}" y="${y}" width="${width}" height="${height}" rx="9" class="${tinted ? 'tinted' : ''}"/>`)
+    if (category)
+      parts.push(`<text x="${x + 14}" y="${y + 21}" class="left category">${category}</text>`)
+    parts.push(`<text x="${center}" y="${y + inset + 28}" class="${entry ? 'entry ' : ''}${tinted ? 'accent' : ''}">${label}</text>`)
+    if (file)
+      parts.push(`<text x="${center}" y="${y + inset + 49}" class="file">${file}</text>`)
+    parts.push(`<text x="${center}" y="${y + height - 14}" class="detail">${detail}</text>`)
   }
-  text(30, 43, title, 'heading')
-  for (const [index, [cn, en, cnSub, enSub, cards]] of rows.entries()) {
-    const y = 66 + index * 148
-    parts.push(`<rect class="band" x="30" y="${y}" width="1120" height="92" rx="10"/>`)
-    text(50, y + 40, zh ? cn : en, 'heading')
-    text(50, y + 64, zh ? cnSub : enSub, 'small')
-    let x = 216
-    for (const [id, span, cnName, enName, cnDetail, enDetail = cnDetail] of cards) {
-      const detail = zh ? cnDetail : enDetail
-      const width = span * 184 - 12
-      const cx = x + width / 2
-      nodes.set(id, {
-        x: cx,
-        left: x,
-        top: y + 12,
-        bottom: y + 80,
-      })
-      parts.push(`<rect class="card${index >= 4
-        ? ' delivery'
-        : ''}" x="${x}" y="${y + 12}" width="${width}" height="68" rx="7"/>`)
-      text(cx, y + (detail ? 41 : 53), zh ? cnName : enName, 'heading', 'middle')
-      if (detail)
-        text(cx, y + 63, detail, 'small', 'middle')
-      x += span * 184
-    }
+  function wire(path) {
+    parts.push(`<path class="wire" d="${path}"/>`)
   }
-  function line(d, color, dashed = false) {
-    parts.push(`<path d="${d}" fill="none" stroke="var(--${color})" stroke-width="2.5" stroke-linejoin="round"${dashed ? ' stroke-dasharray="7 6"' : ''}/>`)
+  return { parts, box, wire }
+}
+
+function renderStandard(zh) {
+  const t = (en, cn) => zh ? cn : en
+  const title = t('CI and tag workflows', 'CI 与标签工作流')
+  const description = t(
+    'CI can end after checks, provide downloads, or deploy from a branch. Tags can build downloads or publish releases with optional assets. Release-driven deployment requires the tagged site build and a published stable Release. By default, only the latest stable Release is uploaded.',
+    'CI 可以在检查后结束、提供产物下载，或从分支部署。标签可以只构建供下载的产物，也可以发布版本并附带文件。随版本部署需要本次构建的站点和已发布的稳定版，默认只上传最新稳定版。',
+  )
+  const { parts, box, wire } = diagram(title, description, 666)
+  parts.push(`<text x="480" y="23" class="note">${t('Both entries select tasks from .github/xova.json', '两个入口均按 .github/xova.json 选择任务')}</text><g class="ci">`)
+  box(10, 42, 414, 'ci.yml', t('PR · branch push · schedule · manual', 'PR · 分支推送 · 定时 · 手动'), { tinted: true, entry: true })
+  wire('M217 108v28')
+  box(10, 138, 414, t('Run configured checks', '按配置运行代码检查'), t('Checks-only projects finish here', '只做检查的项目在此结束'), { tinted: true, file: 'check.yml' })
+  wire('M217 224v38')
+  box(10, 264, 414, t('Build artifacts as needed', '按需构建产物'), t('Project files · static site · Worker bundle', '项目文件 · 静态站点 · Worker 包'), { file: 'check.yml' })
+  wire('M217 350v18H103v20')
+  wire('M217 368h104v20')
+  box(10, 390, 186, t('Download', '下载产物'), t('Actions artifacts', 'Actions 运行页'), { tinted: true })
+  box(218, 390, 206, t('Deploy from branch', '分支部署'), t('Configured branch only', '仅限指定的部署分支'), { file: 'deploy.yml' })
+  wire('M321 476v118')
+
+  parts.push('</g><g class="tag">')
+  box(456, 42, 494, 'tag.yml', t('Tag push', '推送版本标签'), { tinted: true, entry: true })
+  wire('M703 108v28')
+  box(456, 138, 494, t('Verify the tagged commit', '验证标签对应的提交'), t('When code checks are configured, reuse or run full CI', '配置了代码检查时，复用完整 CI，未命中则补跑'), { file: 'check-ci.yml' })
+  wire('M703 224v18H579v20')
+  wire('M703 242h131v20')
+  box(456, 264, 246, t('Publish a version', '发布版本'), t('Build assets only if listed', '配置了 Release 附件才先构建'), { file: 'publish.yml' })
+  box(718, 264, 232, t('Build the artifact', '构建产物'), t('Downloads or a release site', '可下载文件或随版本交付的站点'), { file: 'check.yml' })
+  wire('M579 350v24')
+  box(456, 376, 246, 'GitHub Release', t('Optional npm publication', '可同时发布 npm 包'), { tinted: true })
+  wire('M861 350v24')
+  box(772, 376, 178, t('Download', '下载产物'), t('Build-only tag run', '仅构建的标签运行'), { tinted: true })
+  wire('M745 350v126')
+  wire('M579 442v34')
+  box(507, 478, 399, t('Deploy stable site', '稳定版部署'), t('Default: upload only the latest stable Release', '默认只上传最新稳定版对应的站点'), { file: 'deploy.yml' })
+  wire('M706 564v30')
+  parts.push('</g>')
+  box(206, 596, 744, t('Site or Worker deployment target', '站点或 Worker 的部署目标'), 'GitHub Pages · Cloudflare Pages · Cloudflare Workers')
+  parts.push('</svg>')
+  return parts.join('\n')
+}
+
+function renderComposition(zh) {
+  const t = (en, cn) => zh ? cn : en
+  const title = t('Ways to use Xova Actions', '如何接入 Xova Actions')
+  const description = t(
+    'Call a standard workflow, assemble jobs from reusable workflows, or use composite actions in your own steps. Toolkit CI combines all three on pull requests and pushes to main.',
+    '消费项目可调用标准入口、用基础工作流编排 job，或在自定义步骤中调用公共 action。Toolkit CI 在 PR 和 main 推送时组合使用这三种方式。',
+  )
+  const { parts, box, wire } = diagram(title, description, 596)
+  parts.push(`<text x="10" y="31" class="left section">${t('Where does your project need control?', '项目需要定制哪一层？')}</text>`)
+  function option(x, label, syntax, scope, ...interfaces) {
+    const center = x + 151
+    parts.push(`<rect x="${x}" y="52" width="302" height="176" rx="9"/><text x="${center}" y="85">${label}</text><text x="${center}" y="112" class="file">${syntax}</text><text x="${center}" y="145" class="detail">${scope}</text>`)
+    for (const [index, item] of interfaces.entries())
+      parts.push(`<text x="${center}" y="${184 + 22 * index}" class="file">${item}</text>`)
   }
-  function arrow(x, y, color, right = false) {
-    const points = right
-      ? `${x},${y} ${x - 9},${y - 5} ${x - 9},${y + 5}`
-      : `${x},${y} ${x - 5},${y - 9} ${x + 5},${y - 9}`
-    parts.push(`<polygon points="${points}" fill="var(--${color})"/>`)
-  }
-  // Fan in above the centre stem and fan out below it. A single pair stays vertical.
-  function connect(sources, targets, color = 'line') {
-    const from = sources.map(id => nodes.get(id))
-    const to = targets.map(id => nodes.get(id))
-    const upper = from[0].bottom + 24
-    const lower = to[0].top - 24
-    const center = (to[0].x + to.at(-1).x) / 2
-    for (const n of from) line(`M${n.x} ${n.bottom}V${upper}`, color)
-    line(`M${from[0].x} ${upper}H${from.at(-1).x} M${center} ${upper}V${lower} M${to[0].x} ${lower}H${to.at(-1).x}`, color)
-    for (const n of to) {
-      line(`M${n.x} ${lower}V${n.top}`, color)
-      arrow(n.x, n.top, color)
-    }
-  }
-  connect([
-    'pr',
-    'push',
-    'tag',
-    'schedule',
-    'manual',
-  ], ['reuse', 'code'])
-  connect(['reuse', 'code'], ['files', 'site'])
-  connect(['files'], ['download'])
-  connect(['site'], ['payload'])
-  connect(['download'], ['publish'], 'accent')
-  connect(['payload'], ['deploy'], 'accent')
-  connect(['publish'], ['npm', 'release'], 'accent')
-  connect(['deploy'], ['pages', 'cfpages', 'worker'], 'accent')
-  text(nodes.get('download').x + 12, nodes.get('publish').top - 32, zh ? '版本附件' : 'Release assets', 'small')
-  text(nodes.get('payload').x + 12, nodes.get('deploy').top - 32, zh ? '部署产物' : 'Deployment artifact', 'small')
-  const check = nodes.get('reuse')
-  const publish = nodes.get('publish')
-  const y = check.bottom + 24
-  const port = publish.top + 34
-  line(`M${check.x} ${y}H190V${port}H${publish.left}`, 'accent', true)
-  arrow(publish.left, port, 'accent', true)
-  text(200, y + 18, zh ? '标签 · 无预构建附件' : 'Tag · no prebuilt assets', 'small')
-  return `${parts.join('\n')}\n</svg>\n`
+  const standard = t('Standard workflow', '标准入口')
+  const reusable = t('Reusable workflow', '基础工作流')
+  const custom = t('Custom steps', '自定义步骤')
+  option(10, standard, 'jobs.&lt;id&gt;.uses', t('Choose events, permissions and config', '配置事件、权限和 xova.json'), 'ci.yml · tag.yml')
+  option(329, reusable, 'jobs.&lt;id&gt;.uses', t('Choose job dependencies and permissions', '安排矩阵、job 依赖和授权'), 'check.yml · check-ci.yml', 'publish.yml · deploy.yml')
+  option(648, custom, 'steps[*].uses', t('Choose the runner and step order', '选择 runner，安排步骤顺序'), 'setup · artifact-pack', 'artifact-restore')
+
+  parts.push(`<text x="10" y="288" class="left section">${t('How Toolkit CI combines them', 'Toolkit CI 如何组合这三层')}</text><text x="10" y="316" class="left note">${t('On pull requests and pushes to main, the example checks gate the standard CI run.', 'PR 和 main 推送先验证示例配置及其产物，再对项目本身运行标准 CI。')}</text>`)
+  box(10, 350, 248, t('Check example code', '检查示例代码'), 'source-sha', { category: reusable, file: 'check.yml · code' })
+  box(10, 474, 248, t('Build example docs', '构建示例文档'), 'source-sha · artifact-id', { category: reusable, file: 'check.yml · artifact' })
+  wire('M258 405h50v46h46')
+  wire('M258 529h50v-46h46')
+  box(356, 412, 300, t('Verify the build', '验证示例产物'), t('Check both SHAs and restored files', '核对两份 SHA 和还原后的文件'), { category: custom, file: 'verify · artifact-restore' })
+  wire('M656 467h65')
+  box(723, 412, 227, t('Run project CI', '运行项目 CI'), '.github/xova.json', { category: standard, file: 'ci.yml' })
+  parts.push('</svg>')
+  return parts.join('\n')
 }
 
 export function prepareWorkflowDiagrams() {
   const directory = new URL('./public/diagrams/', import.meta.url)
   mkdirSync(directory, { recursive: true })
-  for (const locale of ['zh-cn', 'en'])
-    writeFileSync(new URL(`workflows-${locale}.svg`, directory), render(locale === 'zh-cn'))
+  for (const locale of ['zh-cn', 'en']) {
+    writeFileSync(new URL(`workflows-${locale}.svg`, directory), renderStandard(locale === 'zh-cn'))
+    writeFileSync(new URL(`workflows-composition-${locale}.svg`, directory), renderComposition(locale === 'zh-cn'))
+  }
 }

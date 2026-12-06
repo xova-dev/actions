@@ -6,7 +6,7 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const files = ['.github/xova.json', '.github/workflows/ci.yml', '.github/workflows/tag.yml']
 const downloads = {
   'zh-cn': {
-    section: '配置样例',
+    section: '完整示例',
     title: '从 CI 下载到标签发布',
     intro: '同一个项目用两份工作流交付源码 ZIP 和校验和。提交样例中的 `CHANGELOG.md`，保留 `.github/` 的目录结构，将 `XOVA_ACTIONS_SHA` 替换为 `xova-dev/actions` 中已通过 CI 的完整提交 SHA。',
     headings: ['项目配置', '日常 CI', '标签发布'],
@@ -14,7 +14,7 @@ const downloads = {
     links: '可选交付见[发布 npm 包](/zh-cn/guides/releasing)和[独立或随稳定版部署](/zh-cn/guides/deployment)。',
   },
   'en': {
-    section: 'Examples',
+    section: 'Complete examples',
     title: 'From CI downloads to tagged releases',
     intro: 'Two workflows share a project configuration for a source ZIP and checksum. Commit the example’s `CHANGELOG.md`, keep the `.github/` directory structure and replace `XOVA_ACTIONS_SHA` with the full SHA of a commit that passed CI in `xova-dev/actions`.',
     headings: ['Project configuration', 'Daily CI', 'Tag publication'],
@@ -44,7 +44,15 @@ export function prepareExamples({ contentDir = join(root, 'docs/content') } = {}
   const projects = { downloads, monorepo }
   const paths = []
   for (const locale of ['en', 'zh-cn']) {
-    const output = join(contentDir, locale, 'examples')
+    const output = join(contentDir, locale, '3.examples')
+    // Remove generated copies from the previous navigation order on existing checkouts.
+    for (const name of [
+      '.navigation.yml',
+      '1.project.md',
+      '1.downloads.md',
+      '2.monorepo.md',
+    ])
+      rmSync(join(contentDir, locale, 'examples', name), { force: true })
     mkdirSync(output, { recursive: true })
     writeFileSync(join(output, '.navigation.yml'), `title: ${downloads[locale].section}\n`)
     const pages = new Set()

@@ -3,6 +3,7 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { prepareExamples } from './prepare-examples.mjs'
 import { prepareWorkflowDiagrams } from './prepare-workflow-diagrams.mjs'
+import { redirects } from './redirects.mjs'
 
 const siteUrl = process.env.NUXT_SITE_URL || 'https://actions.xovajs.com'
 const schemaPath = fileURLToPath(new URL('../config/project.schema.json', import.meta.url))
@@ -25,6 +26,7 @@ export default defineNuxtConfig({
     ],
   },
   routeRules: {
+    ...redirects,
     '/': { redirect: '/zh-cn' },
   },
   docus: {

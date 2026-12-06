@@ -11,7 +11,7 @@ img[src*="/diagrams/workflows-"] {
 }
 
 /* Generated examples link to their source files. Keep the adjacent issue action. */
-a[href*="/edit/"][href*="/docs/content/"][href*="/examples/"] {
+a[href*="/edit/"][href*="/docs/content/"][href*="/3.examples/"] {
   &,
   & + span {
     display: none;

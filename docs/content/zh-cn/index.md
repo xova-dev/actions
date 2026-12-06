@@ -11,11 +11,11 @@ Xova Actions
 从一份项目配置开始，在 GitHub Actions 上检查代码、发布软件包和部署文档。
 
 #links
-:::u-button{to="/zh-cn/guides/project-workflows" size="xl"}
-查看工作流架构
+:::u-button{to="/zh-cn/start/adoption" size="xl"}
+在 PR 上运行第一个检查
 :::
-:::u-button{to="/zh-cn/guides/adoption" color="neutral" variant="outline" size="xl"}
-接入第一个检查
+:::u-button{to="/zh-cn/start/project-workflows" color="neutral" variant="outline" size="xl"}
+了解 CI 与标签工作流
 :::
 ::
 
@@ -26,6 +26,12 @@ Xova Actions
 ::
 ::card{title="Monorepo 包与文档站" icon="i-lucide-tag" to="/zh-cn/examples/monorepo"}
 检查 workspace，发布子包并部署文档站。
+::
+::card{title="xova.json 配置参考" icon="i-lucide-settings" to="/zh-cn/reference/project-config"}
+选择检查、构建和交付任务，查找字段与默认值。
+::
+::card{title="工作流接口" icon="i-lucide-workflow" to="/zh-cn/reference/workflows"}
+查阅调用参数、产物输出和各阶段所需权限。
 ::
 :::
 
