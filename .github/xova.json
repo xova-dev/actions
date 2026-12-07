@@ -8,9 +8,9 @@
   },
   "checks": {
     "full": "pnpm build:check && pnpm typecheck && pnpm test && pnpm lint",
-    "docs": "pnpm exec eslint --max-warnings=0 README.md README.zh-CN.md"
+    "docs": "pnpm exec eslint --max-warnings=0 README.md README.zh-CN.md 'docs/content/**/*.md'"
   },
-  "docs": { "paths": ["README.md", "README.zh-CN.md", "docs/public/**"] },
+  "docs": { "paths": ["README.md", "README.zh-CN.md", "docs/content/**/*.md", "docs/public/**"] },
   "artifact": {
     "cache": { "pnpm": "pnpm-lock.yaml" },
     "build-paths": [

@@ -66,6 +66,7 @@ jobs:
         with:
           ctx: ${{ needs.plan.outputs.ctx }}
   history:
+    name: Compare deployed source
     needs: plan
     if: fromJSON(needs.plan.outputs.ctx).previous.deployment.status == 'pending'
     runs-on: ubuntu-latest

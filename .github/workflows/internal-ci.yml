@@ -11,12 +11,12 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   code:
-    name: Code workflow
+    name: Example code
     uses: ./.github/workflows/check.yml
     with:
       config-file: .github/xova-ci.json
   docs:
-    name: Docs workflow
+    name: Example docs
     uses: ./.github/workflows/artifact.yml
     with:
       config-file: .github/xova-ci.json
