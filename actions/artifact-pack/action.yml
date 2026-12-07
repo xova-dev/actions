@@ -36,16 +36,16 @@ runs:
   steps:
     - name: Pack verified output
       id: bundle
-      shell: bash
-      working-directory: ${{ inputs.working-directory }}
+      uses: $/actions/cli
+      with:
+        command: artifact-pack
+        working-directory: ${{ inputs.working-directory }}
       env:
-        XOVA_ACTION_PATH: ${{ github.action_path }}
         EXPECTED_SHA: ${{ inputs.expected-sha }}
         OUTPUT_DIRECTORY: ${{ inputs.output-directory }}
         WRANGLER_CONFIG: ${{ inputs.wrangler-config }}
         ARTIFACT_KIND: ${{ inputs.kind }}
         COMPONENT: ${{ inputs.component }}
-      run: node "$XOVA_ACTION_PATH/../../lib/cli.mjs" artifact-pack
     - id: upload
       uses: actions/upload-artifact@v7
       with:

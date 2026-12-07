@@ -11,10 +11,9 @@ jobs:
       contents: read
       actions: read
       deployments: read
-    uses: xova-dev/actions/.github/workflows/check.yml@XOVA_ACTIONS_SHA
+    uses: xova-dev/actions/.github/workflows/artifact.yml@XOVA_ACTIONS_SHA
     with:
       config-file: .github/xova-handbook.json
-      task: artifact
       detect-changes: true
   deploy_handbook:
     needs: build_handbook
@@ -34,10 +33,9 @@ jobs:
       contents: read
       actions: read
       deployments: read
-    uses: xova-dev/actions/.github/workflows/check.yml@XOVA_ACTIONS_SHA
+    uses: xova-dev/actions/.github/workflows/artifact.yml@XOVA_ACTIONS_SHA
     with:
       config-file: .github/xova-api.json
-      task: artifact
       detect-changes: true
   deploy_api:
     needs: build_api

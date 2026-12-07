@@ -52,10 +52,11 @@ runs:
         wrangler-config: ${{ inputs.wrangler-config }}
     - id: prepare
       name: Prepare verified Worker deployment
-      shell: bash
-      working-directory: ${{ inputs.kind == 'static' && inputs.working-directory || '.' }}
+      uses: $/actions/cli
+      with:
+        command: worker-prepare
+        working-directory: ${{ inputs.kind == 'static' && inputs.working-directory || '.' }}
       env:
-        XOVA_ACTION_PATH: ${{ github.action_path }}
         PAYLOAD_DIRECTORY: ${{ steps.restore.outputs.payload-directory }}
         EXPECTED_SHA: ${{ steps.restore.outputs.source-sha }}
         ARTIFACT_KIND: ${{ inputs.kind }}
@@ -64,10 +65,6 @@ runs:
         WORKER_ACCOUNT: ${{ inputs.account-id }}
         DEPLOY_TARGET: ${{ inputs.target }}
         PREVIEW_WORKER: ${{ inputs.preview-worker }}
-      run: |
-        node "$XOVA_ACTION_PATH/../../lib/cli.mjs" worker-prepare
-        wrangler_version=$(cat "$XOVA_ACTION_PATH/../../config/wrangler-version")
-        echo "wrangler-version=$wrangler_version" >> "$GITHUB_OUTPUT"
     - id: wrangler
       if: inputs.kind == 'static'
       name: Deploy static Worker
@@ -99,9 +96,9 @@ runs:
     - id: site
       name: Resolve the preview site URL
       if: inputs.target == 'preview'
-      shell: bash
+      uses: $/actions/cli
+      with:
+        command: worker-preview-url
       env:
-        XOVA_ACTION_PATH: ${{ github.action_path }}
         DEPLOYMENT_URL: ${{ steps.wrangler.outputs.preview-deployment-url || '' }}
         ASSETS_BASE_PATH: ${{ steps.prepare.outputs.assets-base-path }}
-      run: node "$XOVA_ACTION_PATH/../../lib/cli.mjs" worker-preview-url

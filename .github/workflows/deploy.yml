@@ -54,12 +54,8 @@ jobs:
           ref: ${{ inputs.source-sha }}
           fetch-depth: ${{ inputs.target == 'preview' && '0' || '1' }}
           persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-          package-manager-cache: false
       - id: config
-        uses: $/actions/project-config
+        uses: $/actions/prepare
         with:
           config-file: ${{ inputs.config-file }}
           expected-sha: ${{ inputs.source-sha }}
@@ -102,13 +98,17 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - id: policy
-        uses: $/actions/check-deployment-eligibility
-        with:
-          policy: ${{ fromJSON(needs.validate.outputs.config).artifact.deployment-policy }}
-          release-tag: ${{ inputs.release-tag }}
-          branch: ${{ needs.validate.outputs.branch }}
-          expected-sha: ${{ inputs.source-sha }}
+      - &deployment-policy
+          id: policy
+          uses: $/actions/cli
+          with:
+            command: check-deployment-eligibility
+          env:
+            GH_TOKEN: ${{ github.token }}
+            DEPLOYMENT_POLICY: ${{ fromJSON(needs.validate.outputs.config).artifact.deployment-policy }}
+            RELEASE_TAG: ${{ inputs.release-tag }}
+            BRANCH: ${{ needs.validate.outputs.branch }}
+            EXPECTED_SHA: ${{ inputs.source-sha }}
       - id: deployment
         name: Deploy ${{ inputs.config-file }} to github-pages at ${{ inputs.source-sha }}
         uses: $/actions/deploy-github-pages
@@ -118,6 +118,19 @@ jobs:
           artifact-id: ${{ inputs.artifact-id }}
           artifact-name: ${{ inputs.artifact-name }}
         if: steps.policy.outputs.eligible == 'true'
+      - &deployment-summary
+          name: Report deployment result
+          if: always()
+          env:
+            STATUS: ${{ job.status }}
+            ELIGIBLE: ${{ steps.policy.outputs.eligible }}
+            SOURCE_SHA: ${{ inputs.source-sha }}
+          run: |
+            result="$STATUS"
+            if [[ "$STATUS" == success ]]; then
+              if [[ "$ELIGIBLE" == true ]]; then result=deployed; else result='skipped by deployment policy'; fi
+            fi
+            printf 'Deployment of `%s` — %s\n' "$SOURCE_SHA" "$result" >> "$GITHUB_STEP_SUMMARY"
     needs: validate
     if: inputs.target == 'production' && needs.validate.outputs.provider == 'github-pages'
   cloudflare:
@@ -138,13 +151,7 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - id: policy
-        uses: $/actions/check-deployment-eligibility
-        with:
-          policy: ${{ fromJSON(needs.validate.outputs.config).artifact.deployment-policy }}
-          release-tag: ${{ inputs.release-tag }}
-          branch: ${{ needs.validate.outputs.branch }}
-          expected-sha: ${{ inputs.source-sha }}
+      - *deployment-policy
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.source-sha }}
@@ -177,6 +184,7 @@ jobs:
           project-name: ${{ fromJSON(needs.validate.outputs.config).artifact.project-name }}
           api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - *deployment-summary
     needs: validate
     if: inputs.target == 'production' && (needs.validate.outputs.provider == 'cloudflare-workers' || needs.validate.outputs.provider == 'cloudflare-pages')
   preview:

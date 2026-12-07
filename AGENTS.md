@@ -22,10 +22,11 @@ deployment configuration. Organization defaults and workflow templates belong to
   linguist-generated. CI uses `mise exec -- pnpm build:check` without rewriting
   files or automatically committing/pushing. Consumers do not install toolkit
   dependencies. Keep final-candidate and same-tarball checks around native tools.
-- Keep project configuration/defaults/task rules in config/project.mjs with Valibot;
+- Keep project configuration/defaults/task rules in config/project.ts with Valibot;
   generate input JSON Schema and bundle its parser alongside semver. Preserve both
-  licenses and reject unsupported JSON Schema conversion. check.yml is the
-  read-only code/docs entry and the sole reusable docs builder. Standard workflows
+  licenses and reject unsupported JSON Schema conversion. check.yml and artifact.yml run standalone checks and builds.
+  CI shares their check and artifact-build actions. Only prepare creates ctx;
+  stages return their own outputs. verify.yml owns full CI evidence and fallback. Standard workflows
   accept tracked project JSON and runtime selectors; custom jobs use composites.
   release and deployment remain separate permission graphs. Do not retain deprecated
   entries, input aliases or compatibility wrappers for this unreleased interface.

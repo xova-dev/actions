@@ -2,10 +2,6 @@ name: Check project source
 on:
   workflow_call:
     inputs:
-      task:
-        description: code or artifact; neither path publishes or deploys.
-        type: string
-        default: code
       config-file:
         type: string
         default: .github/xova.json
@@ -21,173 +17,39 @@ on:
         description: Use configured paths when a code check or component build has a comparison base.
         type: boolean
         default: false
-      artifact-name:
-        description: Optional component-specific artifact name for matrix callers.
-        type: string
-        default: ''
-      retention-days:
-        description: Retention in days for task=artifact.
-        type: number
-        default: 7
     outputs:
-      artifact-status:
-        description: built or skipped for a successful artifact check. Empty for code checks.
-        value: ${{ jobs.check.outputs.artifact-status || jobs.target.outputs.skipped || jobs.select.outputs.skipped }}
-      artifact-id:
-        description: Uploaded artifact ID after a successful component build.
-        value: ${{ jobs.check.outputs.artifact-id }}
       source-sha:
-        description: Exact source after checks and final source validation.
+        description: Verified source commit.
         value: ${{ jobs.check.outputs.source-sha }}
-      full-code-check-required:
-        description: Whether the code task required full checks. Empty for an artifact task.
-        value: ${{ jobs.check.outputs.full-code-check-required }}
+      check-mode:
+        description: Completed check mode (full or docs).
+        value: ${{ jobs.check.outputs.check-mode }}
 jobs:
-  target:
-    permissions:
-      contents: read
-    if: inputs.task == 'artifact' && inputs.detect-changes && (github.event_name == 'pull_request' || github.ref_type == 'branch')
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      provider: ${{ steps.config.outputs.history-provider }}
-      skipped: ${{ steps.changes.outputs.artifact-build-required == 'false' && 'skipped' || '' }}
-      environment: ${{ fromJSON(steps.config.outputs.config).artifact.environment }}
-    steps:
-      - &checkout-source
-          uses: actions/checkout@v7
-          with:
-            ref: ${{ inputs.source-sha || github.sha }}
-            fetch-depth: 0
-            persist-credentials: false
-      - &setup-node
-          uses: actions/setup-node@v7
-          with:
-            node-version: '24'
-            package-manager-cache: false
-      - id: config
-        uses: $/actions/project-config
-        with:
-          task: artifact
-          config-file: ${{ inputs.config-file }}
-          expected-sha: ${{ inputs.source-sha || github.sha }}
-          require-reachable: ${{ inputs.require-reachable }}
-      - id: changes
-        if: steps.config.outputs.history-provider == ''
-        uses: $/actions/project-config
-        with:
-          task: artifact
-          config-file: ${{ inputs.config-file }}
-          expected-sha: ${{ inputs.source-sha || github.sha }}
-          detect-changes: 'true'
-          base-sha: ${{ github.event.pull_request.base.sha || github.event.before }}
-  history:
-    needs: target
-    if: needs.target.outputs.provider != ''
-    # Inherit optional history grants here. This job never checks out the project.
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      base-sha: ${{ steps.history.outputs.base-sha }}
-    steps:
-      - *setup-node
-      - id: history
-        uses: $/actions/read-deployment-history
-        with:
-          config-file: ${{ inputs.config-file }}
-          provider: ${{ needs.target.outputs.provider }}
-          environment: ${{ needs.target.outputs.environment }}
-  select:
-    needs: history
-    if: needs.history.outputs.base-sha != ''
-    permissions:
-      contents: read
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      skipped: ${{ steps.config.outputs.artifact-build-required == 'false' && 'skipped' || '' }}
-    steps:
-      - *checkout-source
-      - *setup-node
-      - id: config
-        uses: $/actions/project-config
-        with:
-          task: artifact
-          config-file: ${{ inputs.config-file }}
-          expected-sha: ${{ inputs.source-sha || github.sha }}
-          require-reachable: ${{ inputs.require-reachable }}
-          detect-changes: 'true'
-          base-sha: ${{ needs.history.outputs.base-sha }}
   check:
-    needs: [target, history, select]
-    if: ${{ !failure() && !cancelled() && needs.target.outputs.skipped != 'skipped' && needs.select.outputs.skipped != 'skipped' }}
-    permissions:
-      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
     outputs:
-      artifact-status: ${{ inputs.task == 'artifact' && steps.checked.outputs.source-sha != '' && steps.artifact.outputs.artifact-id && 'built' || '' }}
-      artifact-id: ${{ steps.checked.outputs.source-sha != '' && steps.artifact.outputs.artifact-id || '' }}
-      source-sha: ${{ steps.checked.outputs.source-sha }}
-      full-code-check-required: ${{ inputs.task == 'code' && steps.checked.outputs.source-sha != '' && steps.config.outputs.full-code-check-required || '' }}
+      source-sha: ${{ steps.executed.outputs.source-sha }}
+      check-mode: ${{ steps.executed.outputs.check-mode }}
     steps:
-      - name: Validate check selection
-        env:
-          TASK: ${{ inputs.task }}
-        run: case "$TASK" in code|artifact) ;; *) exit 1 ;; esac
-      - *checkout-source
-      - *setup-node
-      - id: config
-        uses: $/actions/project-config
+      - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.source-sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: prepare
+        uses: $/actions/prepare
+        with:
+          task: code
+          expected-sha: ${{ inputs.source-sha || github.sha }}
           config-file: ${{ inputs.config-file }}
-          expected-sha: ${{ inputs.source-sha || github.sha }}
           require-reachable: ${{ inputs.require-reachable }}
-          task: ${{ inputs.task }}
-          detect-changes: ${{ inputs.task == 'code' && inputs.detect-changes }}
+          detect-changes: ${{ inputs.detect-changes }}
           base-sha: ${{ github.event.pull_request.base.sha || github.event.before }}
-      - uses: $/actions/setup
+      - id: executed
+        name: ${{ fromJSON(steps.prepare.outputs.ctx).plan.check.mode == 'full' && format('Full code checks ({0}) at {1}', fromJSON(steps.prepare.outputs.ctx).source.file, fromJSON(steps.prepare.outputs.ctx).source.sha) || 'Check source' }}
+        uses: $/actions/check
         with:
-          toolchain: ${{ fromJSON(steps.config.outputs.setup).toolchain }}
-          node-version: ${{ fromJSON(steps.config.outputs.setup).node-version }}
-          install-command: ${{ fromJSON(steps.config.outputs.setup).install-command }}
-          working-directory: ${{ fromJSON(steps.config.outputs.setup).working-directory }}
-          cache: ${{ fromJSON(steps.config.outputs.setup).cache && toJSON(fromJSON(steps.config.outputs.setup).cache) || 'auto' }}
-          cache-pnpm-verification: 'true'
-      - name: Validate source before project commands
-        uses: $/actions/check-source
-        with:
-          expected-sha: ${{ inputs.source-sha || github.sha }}
-      - name: Check source
-        if: inputs.task == 'code'
-        working-directory: ${{ fromJSON(steps.config.outputs.config).setup.working-directory }}
-        env:
-          COMMAND: ${{ steps.config.outputs.full-code-check-required == 'true' && fromJSON(steps.config.outputs.config).code.check-command || fromJSON(steps.config.outputs.config).code.docs-only-command }}
-        run: bash -e -o pipefail -c "$COMMAND"
-      - name: Check and build component
-        if: inputs.task == 'artifact'
-        working-directory: ${{ fromJSON(steps.config.outputs.config).artifact.working-directory }}
-        env:
-          CHECK_COMMAND: ${{ fromJSON(steps.config.outputs.config).artifact.check-command }}
-          BUILD_COMMAND: ${{ fromJSON(steps.config.outputs.config).artifact.build-command }}
-        run: |
-          bash -e -o pipefail -c "$CHECK_COMMAND"
-          bash -e -o pipefail -c "$BUILD_COMMAND"
-      - id: artifact
-        name: Pack component output
-        if: inputs.task == 'artifact'
-        uses: $/actions/artifact-pack
-        with:
-          expected-sha: ${{ inputs.source-sha || github.sha }}
-          working-directory: ${{ fromJSON(steps.config.outputs.config).artifact.working-directory }}
-          output-directory: ${{ fromJSON(steps.config.outputs.config).artifact.output-directory }}
-          kind: ${{ fromJSON(steps.config.outputs.config).artifact.kind }}
-          wrangler-config: ${{ fromJSON(steps.config.outputs.config).artifact.wrangler-config }}
-          component: ${{ fromJSON(steps.config.outputs.config).artifact.component }}
-          artifact-name: ${{ inputs.artifact-name }}
-          retention-days: ${{ inputs.retention-days }}
-      - name: ${{ inputs.task == 'code' && steps.config.outputs.full-code-check-required == 'true' && format('Full code checks ({0}) at {1}', inputs.config-file, inputs.source-sha || github.sha) || 'Confirm checked source' }}
-        id: checked
-        uses: $/actions/check-source
-        with:
-          expected-sha: ${{ inputs.source-sha || github.sha }}
+          ctx: ${{ steps.prepare.outputs.ctx }}

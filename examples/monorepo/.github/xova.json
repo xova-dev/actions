@@ -8,8 +8,8 @@
       "pnpm": "pnpm-lock.yaml"
     }
   },
-  "code": {
-    "check-command": "pnpm -w test"
+  "checks": {
+    "full": "pnpm -w test"
   },
   "npm": {
     "tag-prefix": "widget@",

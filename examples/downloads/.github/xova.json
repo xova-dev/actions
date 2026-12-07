@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "setup": { "install-command": ":" },
-  "code": { "check-command": "git show --check --oneline HEAD" },
+  "checks": { "full": "git show --check --oneline HEAD" },
   "artifact": {
     "kind": "release-assets",
     "check-command": "git ls-files --error-unmatch CHANGELOG.md",

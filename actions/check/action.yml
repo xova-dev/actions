@@ -1,0 +1,51 @@
+name: Check project code
+description: Run the planned project checks and confirm the exact source.
+inputs:
+  ctx:
+    description: Project context from prepare for the checked out commit.
+    required: true
+outputs:
+  source-sha:
+    description: Verified source commit.
+    value: ${{ steps.checked.outputs.source-sha }}
+  check-mode:
+    description: Completed check mode (full or docs).
+    value: ${{ steps.checked.outputs.source-sha && steps.selection.outputs.mode || '' }}
+runs:
+  using: composite
+  steps:
+    - id: selection
+      name: Validate planned check
+      shell: bash
+      env:
+        PLAN: ${{ inputs.ctx }}
+      run: |
+        mode=$(jq -er '.plan.check.mode | select(. == "full" or . == "docs")' <<< "$PLAN")
+        jq -er --arg mode "$mode" '.config.checks[$mode] | strings | select(test("\\S"))' <<< "$PLAN" > /dev/null
+        printf 'mode=%s\n' "$mode" >> "$GITHUB_OUTPUT"
+    - uses: $/actions/setup
+      with:
+        toolchain: ${{ fromJSON(inputs.ctx).setup.code.toolchain }}
+        node-version: ${{ fromJSON(inputs.ctx).setup.code.node-version }}
+        install-command: ${{ fromJSON(inputs.ctx).setup.code.install-command }}
+        working-directory: ${{ fromJSON(inputs.ctx).setup.code.working-directory }}
+        cache: ${{ fromJSON(inputs.ctx).setup.code.cache && toJSON(fromJSON(inputs.ctx).setup.code.cache) || 'auto' }}
+        cache-pnpm-verification: 'true'
+    - name: Validate source before project commands
+      uses: $/actions/cli
+      with:
+        command: source
+      env:
+        EXPECTED_SHA: ${{ fromJSON(inputs.ctx).source.sha }}
+    - name: Check source
+      working-directory: ${{ fromJSON(inputs.ctx).config.setup.working-directory }}
+      env:
+        COMMAND: ${{ fromJSON(inputs.ctx).config.checks[steps.selection.outputs.mode] }}
+      shell: bash
+      run: bash -e -o pipefail -c "$COMMAND"
+    - id: checked
+      uses: $/actions/cli
+      with:
+        command: source
+      env:
+        EXPECTED_SHA: ${{ fromJSON(inputs.ctx).source.sha }}

@@ -1,0 +1,31 @@
+name: Prepare project
+description: Load the tracked project at the exact source and select checks and artifact builds.
+inputs:
+  task:
+    description: CI, tag or standalone task selector.
+    required: true
+  config-file:
+    description: Tracked project configuration.
+    default: .github/xova.json
+  expected-sha:
+    description: Exact source commit.
+    required: true
+  require-reachable:
+    description: Require the commit to belong to a repository branch or tag.
+    default: 'false'
+  detect-changes:
+    description: Use configured paths and event or deployment history to select work.
+    default: 'false'
+  base-sha:
+    description: Event comparison base for changed paths.
+    default: ''
+outputs:
+  ctx:
+    description: Validated source, previous state, configuration and execution plan.
+  config:
+    description: Revalidated configuration for a publish or deploy boundary.
+  source-sha:
+    description: Exact commit verified at a publish or deploy boundary.
+runs:
+  using: node24
+  main: ../../dist/prepare.mjs

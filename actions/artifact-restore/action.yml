@@ -28,12 +28,12 @@ runs:
   using: composite
   steps:
     - id: directory
-      shell: bash
+      uses: $/actions/cli
+      with:
+        command: artifact-download-directory
       env:
-        XOVA_ACTION_PATH: ${{ github.action_path }}
         ARTIFACT_ID: ${{ inputs.artifact-id }}
         ARTIFACT_NAME: ${{ inputs.artifact-name }}
-      run: node "$XOVA_ACTION_PATH/../../lib/cli.mjs" artifact-download-directory
     - id: download
       uses: actions/download-artifact@v8
       with:
@@ -41,12 +41,12 @@ runs:
         name: ${{ inputs.artifact-name }}
         path: ${{ steps.directory.outputs.path }}
     - id: verify
-      shell: bash
+      uses: $/actions/cli
+      with:
+        command: artifact-validate
       env:
-        XOVA_ACTION_PATH: ${{ github.action_path }}
         ARTIFACT_DIRECTORY: ${{ steps.download.outputs.download-path }}
         EXPECTED_SHA: ${{ inputs.expected-sha }}
         COMPONENT: ${{ inputs.component }}
         ARTIFACT_KIND: ${{ inputs.kind }}
         WRANGLER_CONFIG: ${{ inputs.wrangler-config }}
-      run: node "$XOVA_ACTION_PATH/../../lib/cli.mjs" artifact-validate

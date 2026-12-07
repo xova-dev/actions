@@ -13,14 +13,14 @@ export default antfu({
   files: ['docs/content/{en,zh-cn}/index.md'],
   rules: { 'markdown/no-missing-atx-heading-space': 'off' },
 }, {
-  files: ['lib/**/*.mjs', 'actions/**/*.mjs', 'scripts/**/*.mjs'],
+  files: ['src/**/*.ts', 'actions/**/*.mjs', 'scripts/**/*.ts'],
   rules: { 'no-console': 'off' },
 }, {
   // Actions and their integration tests load the checked-in runtime bundles.
-  files: ['lib/**/*.mjs', 'test/**/*.mjs'],
+  files: ['test/**/*.ts'],
   rules: { 'antfu/no-import-dist': 'off' },
 }, {
   // These tests assert literal GitHub Actions expressions or pass release-it a tag template.
-  files: ['test/{check,checked-ci,consumers,deploy-preview,release-it-preset}.test.mjs'],
+  files: ['test/{check,release-gates,consumers,deploy-preview,release-it-preset}.test.ts'],
   rules: { 'no-template-curly-in-string': 'off' },
 })

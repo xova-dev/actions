@@ -1,0 +1,12 @@
+name: Run Xova CLI
+description: Execute a toolkit command with the runner's Node 24 runtime.
+inputs:
+  command:
+    description: Xova CLI command selected by the calling action.
+    required: true
+  working-directory:
+    description: Checkout directory for the command.
+    default: .
+runs:
+  using: node24
+  main: ../../dist/cli.mjs

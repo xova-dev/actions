@@ -39,9 +39,9 @@ function renderStandard(zh) {
   parts.push(`<text x="480" y="23" class="note">${t('Both entries select tasks from .github/xova.json', '两个入口均按 .github/xova.json 选择任务')}</text><g class="ci">`)
   box(10, 42, 414, 'ci.yml', t('PR · branch push · schedule · manual', 'PR · 分支推送 · 定时 · 手动'), { tinted: true, entry: true })
   wire('M217 108v28')
-  box(10, 138, 414, t('Run configured checks', '按配置运行代码检查'), t('Checks-only projects finish here', '只做检查的项目在此结束'), { tinted: true, file: 'check.yml' })
+  box(10, 138, 414, t('Run configured checks', '按配置运行代码检查'), t('Checks-only projects finish here', '只做检查的项目在此结束'), { tinted: true, file: 'actions/check' })
   wire('M217 224v38')
-  box(10, 264, 414, t('Build artifacts as needed', '按需构建产物'), t('Project files · static site · Worker bundle', '项目文件 · 静态站点 · Worker 包'), { file: 'check.yml' })
+  box(10, 264, 414, t('Build artifacts as needed', '按需构建产物'), t('Project files · static site · Worker bundle', '项目文件 · 静态站点 · Worker 包'), { file: 'actions/artifact-build' })
   wire('M217 350v18H103v20')
   wire('M217 368h104v20')
   box(10, 390, 186, t('Download', '下载产物'), t('Actions artifacts', 'Actions 运行页'), { tinted: true })
@@ -51,11 +51,11 @@ function renderStandard(zh) {
   parts.push('</g><g class="tag">')
   box(456, 42, 494, 'tag.yml', t('Tag push', '推送版本标签'), { tinted: true, entry: true })
   wire('M703 108v28')
-  box(456, 138, 494, t('Verify the tagged commit', '验证标签对应的提交'), t('When code checks are configured, reuse or run full CI', '配置了代码检查时，复用完整 CI，未命中则补跑'), { file: 'check-ci.yml' })
+  box(456, 138, 494, t('Verify the tagged commit', '验证标签对应的提交'), t('When code checks are configured, reuse or run full CI', '配置了代码检查时，复用完整 CI，未命中则补跑'), { file: 'verify.yml' })
   wire('M703 224v18H579v20')
   wire('M703 242h131v20')
   box(456, 264, 246, t('Publish a version', '发布版本'), t('Build assets only if listed', '配置了 Release 附件才先构建'), { file: 'publish.yml' })
-  box(718, 264, 232, t('Build the artifact', '构建产物'), t('Downloads or a release site', '可下载文件或随版本交付的站点'), { file: 'check.yml' })
+  box(718, 264, 232, t('Build the artifact', '构建产物'), t('Downloads or a release site', '可下载文件或随版本交付的站点'), { file: 'actions/artifact-build' })
   wire('M579 350v24')
   box(456, 376, 246, 'GitHub Release', t('Optional npm publication', '可同时发布 npm 包'), { tinted: true })
   wire('M861 350v24')
@@ -74,32 +74,62 @@ function renderComposition(zh) {
   const t = (en, cn) => zh ? cn : en
   const title = t('Ways to use Xova Actions', '如何接入 Xova Actions')
   const description = t(
-    'Call a standard workflow, assemble jobs from reusable workflows, or use composite actions in your own steps. Toolkit CI combines all three on pull requests and pushes to main.',
-    '消费项目可调用标准入口、用基础工作流编排 job，或在自定义步骤中调用公共 action。Toolkit CI 在 PR 和 main 推送时组合使用这三种方式。',
+    'Use ci.yml and tag.yml for standard pipelines. Compose reusable workflows to control job dependencies and permissions. For a custom runner or extra steps, pass the ctx output from prepare to check or artifact-build.',
+    '常规项目使用 ci.yml 和 tag.yml。需要编排 job 依赖与权限时，组合基础工作流。需要自选 runner 或插入步骤时，将 prepare 输出的 ctx 传给 check 或 artifact-build。',
   )
-  const { parts, box, wire } = diagram(title, description, 596)
-  parts.push(`<text x="10" y="31" class="left section">${t('Where does your project need control?', '项目需要定制哪一层？')}</text>`)
-  function option(x, label, syntax, scope, ...interfaces) {
-    const center = x + 151
-    parts.push(`<rect x="${x}" y="52" width="302" height="176" rx="9"/><text x="${center}" y="85">${label}</text><text x="${center}" y="112" class="file">${syntax}</text><text x="${center}" y="145" class="detail">${scope}</text>`)
-    for (const [index, item] of interfaces.entries())
-      parts.push(`<text x="${center}" y="${184 + 22 * index}" class="file">${item}</text>`)
+  const { parts } = diagram(title, description, 474)
+  parts.push(`<text x="16" y="34" class="left section">${t('Which integration fits your project?', '你的项目适合哪种接入方式？')}</text>`)
+  function option(y, label, scope, syntax, lines) {
+    parts.push(`<g transform="translate(12 ${y})">
+<rect width="936" height="128" rx="10"/>
+<path d="M310 16v96" stroke="var(--edge)" opacity=".45"/>
+<text x="20" y="35" class="left section">${label}</text>
+<text x="20" y="65" class="left detail">${scope}</text>
+<text x="20" y="100" class="left file">${syntax}</text>`)
+    for (const [index, [entry, use]] of lines.entries()) {
+      const baseline = 72 + (index - (lines.length - 1) / 2) * 34
+      parts.push(`<text x="334" y="${baseline}" class="left"><tspan font-family="ui-monospace,monospace" font-size="16" fill="var(--ci)">${entry}</tspan><tspan dx="14" class="detail">${use}</tspan></text>`)
+    }
+    parts.push('</g>')
   }
-  const standard = t('Standard workflow', '标准入口')
-  const reusable = t('Reusable workflow', '基础工作流')
-  const custom = t('Custom steps', '自定义步骤')
-  option(10, standard, 'jobs.&lt;id&gt;.uses', t('Choose events, permissions and config', '配置事件、权限和 xova.json'), 'ci.yml · tag.yml')
-  option(329, reusable, 'jobs.&lt;id&gt;.uses', t('Choose job dependencies and permissions', '安排矩阵、job 依赖和授权'), 'check.yml · check-ci.yml', 'publish.yml · deploy.yml')
-  option(648, custom, 'steps[*].uses', t('Choose the runner and step order', '选择 runner，安排步骤顺序'), 'setup · artifact-pack', 'artifact-restore')
-
-  parts.push(`<text x="10" y="288" class="left section">${t('How Toolkit CI combines them', 'Toolkit CI 如何组合这三层')}</text><text x="10" y="316" class="left note">${t('On pull requests and pushes to main, the example checks gate the standard CI run.', 'PR 和 main 推送先验证示例配置及其产物，再对项目本身运行标准 CI。')}</text>`)
-  box(10, 350, 248, t('Check example code', '检查示例代码'), 'source-sha', { category: reusable, file: 'check.yml · code' })
-  box(10, 474, 248, t('Build example docs', '构建示例文档'), 'source-sha · artifact-id', { category: reusable, file: 'check.yml · artifact' })
-  wire('M258 405h50v46h46')
-  wire('M258 529h50v-46h46')
-  box(356, 412, 300, t('Verify the build', '验证示例产物'), t('Check both SHAs and restored files', '核对两份 SHA 和还原后的文件'), { category: custom, file: 'verify · artifact-restore' })
-  wire('M656 467h65')
-  box(723, 412, 227, t('Run project CI', '运行项目 CI'), '.github/xova.json', { category: standard, file: 'ci.yml' })
+  option(54, t('Standard workflows', '标准入口'), t('Use the checks and builds in xova.json', '用 xova.json 声明检查和构建命令'), 'jobs.&lt;id&gt;.uses', [
+    [
+      'ci.yml',
+      t('On a PR or push, check the project and build selected artifacts.', 'PR 或推送时运行项目检查，按需构建产物。'),
+    ],
+    [
+      'tag.yml',
+      t('On a tag, verify the commit and deliver the configured release.', '推送标签时验证提交，按配置发布版本或交付产物。'),
+    ],
+  ])
+  option(194, t('Reusable workflows', '基础工作流'), t('Set job dependencies and permissions', '自定义发布顺序、矩阵和各 job 的权限'), 'jobs.&lt;id&gt;.uses', [
+    [
+      'check.yml · artifact.yml',
+      t('Run checks or build a downloadable artifact.', '分别运行项目检查、构建可下载的产物。'),
+    ],
+    [
+      'verify.yml',
+      t('Reuse full CI for the tagged SHA or run a full check.', '为标签提交复用完整 CI，未命中时补跑全量检查。'),
+    ],
+    [
+      'publish.yml · deploy.yml',
+      t('Publish a release or deploy the verified artifact.', '发布版本，或将已验证的产物部署到目标环境。'),
+    ],
+  ])
+  option(334, t('Custom steps', '自定义步骤'), t('Choose a runner or insert a step', '需要指定 runner，或在构建前插入步骤'), 'steps[*].uses', [
+    [
+      'prepare',
+      t('Check out the target SHA first, then read the ctx output.', '先检出目标 SHA，再运行 prepare 取得 ctx。'),
+    ],
+    [
+      'check',
+      t('Pass ctx to run the planned full or docs-only check.', '传入 ctx，执行计划选定的全量或文档检查。'),
+    ],
+    [
+      'artifact-build',
+      t('Pass ctx to build and return the source SHA and artifact ID.', '传入 ctx，按需构建；成功后返回源码 SHA 和产物 ID。'),
+    ],
+  ])
   parts.push('</svg>')
   return parts.join('\n')
 }

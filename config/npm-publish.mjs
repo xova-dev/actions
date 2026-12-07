@@ -17,5 +17,5 @@ export default {
       '--ignore-scripts',
     ],
   },
-  plugins: { [fileURLToPath(new URL('../lib/npm-release.mjs', import.meta.url))]: {} },
+  plugins: { [fileURLToPath(new URL('../dist/npm-release.mjs', import.meta.url))]: {} },
 }

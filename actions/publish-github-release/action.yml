@@ -40,13 +40,13 @@ runs:
         expected-sha: ${{ inputs.expected-sha }}
         kind: release-assets
     - id: release
-      shell: bash
-      working-directory: ${{ inputs.working-directory }}
+      uses: $/actions/cli
+      with:
+        command: github-release
+        working-directory: ${{ inputs.working-directory }}
       env:
-        XOVA_ACTION_PATH: ${{ github.action_path }}
         EXPECTED_SHA: ${{ inputs.expected-sha }}
         RELEASE_ASSETS: ${{ inputs.assets }}
         PAYLOAD_DIRECTORY: ${{ steps.restore.outputs.payload-directory }}
         RELEASE_TAG: ${{ inputs.release-tag }}
         TAG_PREFIX: ${{ inputs.tag-prefix }}
-      run: node "$XOVA_ACTION_PATH/../../lib/cli.mjs" github-release

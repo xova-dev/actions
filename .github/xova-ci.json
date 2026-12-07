@@ -5,8 +5,8 @@
     "install-command": "pnpm install --frozen-lockfile",
     "working-directory": "examples/monorepo"
   },
-  "code": {
-    "check-command": "pnpm test"
+  "checks": {
+    "full": "pnpm test"
   },
   "artifact": {
     "working-directory": "examples/monorepo/apps/docs",

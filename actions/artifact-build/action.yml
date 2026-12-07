@@ -1,0 +1,92 @@
+name: Build project artifact
+description: Check, build, and upload the planned component at the exact source.
+inputs:
+  ctx:
+    description: Project context from prepare for the checked out commit.
+    required: true
+  artifact-name:
+    description: Optional upload name.
+    default: ''
+  retention-days:
+    description: Retention for the uploaded artifact.
+    default: '7'
+outputs:
+  source-sha:
+    description: Verified source commit.
+    value: ${{ steps.result.outputs.source-sha }}
+  artifact-id:
+    description: ID of the uploaded artifact.
+    value: ${{ steps.result.outputs.artifact-id }}
+runs:
+  using: composite
+  steps:
+    - id: plan
+      name: Read the artifact build decision
+      shell: bash
+      env:
+        CTX: ${{ inputs.ctx }}
+      run: |
+        if ! required=$(jq -er '.plan.artifact.required | booleans | tostring' <<< "$CTX"); then
+          echo '::error::artifact-build requires a prepared artifact plan with a boolean required field.'
+          exit 1
+        fi
+        echo "required=$required" >> "$GITHUB_OUTPUT"
+    - uses: $/actions/setup
+      if: steps.plan.outputs.required == 'true'
+      with:
+        toolchain: ${{ fromJSON(inputs.ctx).setup.artifact.toolchain }}
+        node-version: ${{ fromJSON(inputs.ctx).setup.artifact.node-version }}
+        install-command: ${{ fromJSON(inputs.ctx).setup.artifact.install-command }}
+        working-directory: ${{ fromJSON(inputs.ctx).setup.artifact.working-directory }}
+        cache: ${{ fromJSON(inputs.ctx).setup.artifact.cache && toJSON(fromJSON(inputs.ctx).setup.artifact.cache) || 'auto' }}
+        cache-pnpm-verification: 'true'
+    - name: Validate source before project commands
+      if: steps.plan.outputs.required == 'true'
+      uses: $/actions/cli
+      with:
+        command: source
+      env:
+        EXPECTED_SHA: ${{ fromJSON(inputs.ctx).source.sha }}
+    - name: Check and build component
+      if: steps.plan.outputs.required == 'true'
+      working-directory: ${{ fromJSON(inputs.ctx).config.artifact.working-directory }}
+      env:
+        CHECK_COMMAND: ${{ fromJSON(inputs.ctx).config.artifact.check-command }}
+        BUILD_COMMAND: ${{ fromJSON(inputs.ctx).config.artifact.build-command }}
+      shell: bash
+      run: |
+        bash -e -o pipefail -c "$CHECK_COMMAND"
+        bash -e -o pipefail -c "$BUILD_COMMAND"
+    - id: artifact
+      if: steps.plan.outputs.required == 'true'
+      name: Pack component output
+      uses: $/actions/artifact-pack
+      with:
+        expected-sha: ${{ fromJSON(inputs.ctx).source.sha }}
+        working-directory: ${{ fromJSON(inputs.ctx).config.artifact.working-directory }}
+        output-directory: ${{ fromJSON(inputs.ctx).config.artifact.output-directory }}
+        kind: ${{ fromJSON(inputs.ctx).config.artifact.kind }}
+        wrangler-config: ${{ fromJSON(inputs.ctx).config.artifact.wrangler-config }}
+        component: ${{ fromJSON(inputs.ctx).config.artifact.component }}
+        artifact-name: ${{ inputs.artifact-name }}
+        retention-days: ${{ inputs.retention-days }}
+    - id: checked
+      if: steps.plan.outputs.required == 'true'
+      uses: $/actions/cli
+      with:
+        command: source
+      env:
+        EXPECTED_SHA: ${{ fromJSON(inputs.ctx).source.sha }}
+    - id: result
+      name: Return verified artifact
+      if: steps.plan.outputs.required == 'true'
+      shell: bash
+      env:
+        SOURCE_SHA: ${{ steps.checked.outputs.source-sha }}
+        ARTIFACT_ID: ${{ steps.artifact.outputs.artifact-id }}
+      run: |
+        if [[ ! "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]; then
+          echo '::error::Artifact upload did not return a positive numeric ID.'
+          exit 1
+        fi
+        printf 'source-sha=%s\nartifact-id=%s\n' "$SOURCE_SHA" "$ARTIFACT_ID" >> "$GITHUB_OUTPUT"

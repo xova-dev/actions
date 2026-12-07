@@ -26,7 +26,7 @@
 | [downloads](examples/downloads) | 检查代码，构建可下载的源码 ZIP 和校验和，支持每夜运行。 | 从版本标签构建附件并创建 GitHub Release。 |
 | [monorepo](examples/monorepo) | 检查共享包和文档站，构建网站产物，可选从 main 部署。 | 验证并发布 widget 的 npm 包、创建 GitHub Release，可选随稳定版部署网站。 |
 
-自定义流水线可以直接组合 `check.yml`、`check-ci.yml`、`publish.yml` 和 `deploy.yml` 四个[基础工作流](.github/workflows)。字段与默认值见[项目配置](https://actions.xovajs.com/zh-cn/reference/project-config)，调用参数与权限见[工作流接口](https://actions.xovajs.com/zh-cn/reference/workflows)。准备发版或恢复失败任务时，见[发布指南](https://actions.xovajs.com/zh-cn/guides/releasing)和 [xova-release Skill](skills/xova-release/SKILL.md)。
+自定义流水线可以直接组合 `check.yml`、`artifact.yml`、`verify.yml`、`publish.yml` 和 `deploy.yml` 五个[基础工作流](.github/workflows)。字段与默认值见[项目配置](https://actions.xovajs.com/zh-cn/reference/project-config)，调用参数与权限见[工作流接口](https://actions.xovajs.com/zh-cn/reference/workflows)。准备发版或恢复失败任务时，见[发布指南](https://actions.xovajs.com/zh-cn/guides/releasing)和 [xova-release Skill](skills/xova-release/SKILL.md)。
 
 ## 本地开发
 

@@ -49,17 +49,20 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - id: config
-        uses: $/actions/project-config
+        uses: $/actions/prepare
         with:
           config-file: ${{ inputs.config-file }}
           expected-sha: ${{ inputs.expected-sha || github.sha }}
           task: publish
-      - uses: $/actions/check-release-notes
+      - name: Check tagged release notes
+        uses: $/actions/cli
         with:
-          release-tag: ${{ inputs.release-tag }}
-          expected-sha: ${{ steps.config.outputs.source-sha }}
+          command: check-release-notes
           working-directory: ${{ fromJSON(steps.config.outputs.config).setup.working-directory }}
-          tag-prefix: ${{ fromJSON(steps.config.outputs.config).github-release.tag-prefix }}
+        env:
+          RELEASE_TAG: ${{ inputs.release-tag }}
+          EXPECTED_SHA: ${{ steps.config.outputs.source-sha }}
+          TAG_PREFIX: ${{ fromJSON(steps.config.outputs.config).github-release.tag-prefix }}
       - name: Check release artifact selector
         env:
           ASSETS: ${{ toJSON(fromJSON(steps.config.outputs.config).github-release.assets) }}

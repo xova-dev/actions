@@ -19,49 +19,106 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   plan:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
     permissions:
       contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
-      tasks: ${{ steps.project.outputs.plan }}
+      ctx: ${{ steps.prepare.outputs.ctx }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: prepare
+        uses: $/actions/prepare
+        env:
+          XOVA_DEFER_DEPLOYMENT_HISTORY: 'true'
+        with:
+          task: ci
+          expected-sha: ${{ github.sha }}
+          config-file: ${{ inputs.config-file }}
+          detect-changes: ${{ inputs.detect-changes }}
+          base-sha: ${{ github.event.pull_request.base.sha || github.event.before }}
+  check:
+    needs: plan
+    if: ${{ !cancelled() && (needs.plan.result != 'success' || fromJSON(needs.plan.outputs.ctx).plan.check != null) }}
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      source-sha: ${{ steps.executed.outputs.source-sha }}
+      check-mode: ${{ steps.executed.outputs.check-mode }}
+    steps:
+      - name: Require a successful plan
+        if: needs.plan.result != 'success'
+        run: exit 1
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - id: executed
+        name: ${{ fromJSON(needs.plan.outputs.ctx).plan.check.mode == 'full' && format('Full code checks ({0}) at {1}', fromJSON(needs.plan.outputs.ctx).source.file, fromJSON(needs.plan.outputs.ctx).source.sha) || 'Check source' }}
+        uses: $/actions/check
+        with:
+          ctx: ${{ needs.plan.outputs.ctx }}
+  history:
+    needs: plan
+    if: fromJSON(needs.plan.outputs.ctx).previous.deployment.status == 'pending'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      required: ${{ steps.select.outputs.required }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: select
+        uses: $/actions/cli
+        with:
+          command: select-deployment-build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ github.sha }}
+          CONFIG_FILE: ${{ inputs.config-file }}
+          BUILD_PATHS: ${{ toJSON(fromJSON(needs.plan.outputs.ctx).config.artifact.build-paths) }}
+          PROVIDER: ${{ fromJSON(needs.plan.outputs.ctx).config.artifact.provider }}
+          DEPLOYMENT_ENVIRONMENT: ${{ fromJSON(needs.plan.outputs.ctx).config.artifact.environment }}
+  build:
+    needs: [plan, check, history]
+    if: >-
+      ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.ctx).plan.artifact && fromJSON(needs.plan.outputs.ctx).plan.artifact.required &&
+      (needs.history.result == 'skipped' || (needs.history.result == 'success' && needs.history.outputs.required == 'true')) &&
+      (!fromJSON(needs.plan.outputs.ctx).plan.check || (needs.check.result == 'success' && needs.check.outputs.source-sha == github.sha)) }}
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      source-sha: ${{ steps.executed.outputs.source-sha }}
+      artifact-id: ${{ steps.executed.outputs.artifact-id }}
+      artifact-status: ${{ steps.executed.outputs.artifact-id && 'built' || '' }}
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@v7
+          fetch-depth: 0
+      - id: executed
+        name: Build and upload component
+        uses: $/actions/artifact-build
+        env:
+          XOVA_CHECK_MODE: ${{ needs.check.outputs.check-mode }}
         with:
-          node-version: '24'
-          package-manager-cache: false
-      - id: project
-        uses: $/actions/project-config
-        with:
-          task: ci
-          config-file: ${{ inputs.config-file }}
-          expected-sha: ${{ github.sha }}
-  check:
-    needs: plan
-    if: fromJSON(needs.plan.outputs.tasks).code
-    uses: ./.github/workflows/check.yml
-    permissions:
-      contents: read
-    with:
-      config-file: ${{ inputs.config-file }}
-      detect-changes: ${{ inputs.detect-changes }}
-  build:
-    needs: [plan, check]
-    if: >-
-      ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.tasks).build &&
-      (!fromJSON(needs.plan.outputs.tasks).code || (needs.check.result == 'success' && needs.check.outputs.source-sha == github.sha)) }}
-    uses: ./.github/workflows/check.yml
-    with:
-      task: artifact
-      config-file: ${{ inputs.config-file }}
-      detect-changes: ${{ inputs.detect-changes }}
+          ctx: ${{ needs.plan.outputs.ctx }}
   deploy:
     needs: [plan, build]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.tasks).deploy && needs.build.result == 'success' && needs.build.outputs.artifact-status == 'built' }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.ctx).plan.deploy && needs.build.result == 'success' && needs.build.outputs.artifact-status == 'built' }}
     uses: ./.github/workflows/deploy.yml
     with:
       config-file: ${{ inputs.config-file }}

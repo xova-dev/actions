@@ -1,0 +1,116 @@
+name: Verify complete CI for the native commit
+on:
+  workflow_call:
+    inputs:
+      config-file:
+        type: string
+        default: .github/xova.json
+      workflow-file:
+        type: string
+        default: .github/workflows/ci.yml
+      wait-seconds:
+        type: number
+        default: 1800
+      plan-tag:
+        description: Prepare the native tag delivery plan and verify code when configured.
+        type: boolean
+        default: false
+      lookup-only:
+        description: Leave source-sha empty on a miss so the caller can run its own matrix.
+        type: boolean
+        default: false
+    outputs:
+      ctx:
+        description: Initial project context when plan-tag is enabled.
+        value: ${{ jobs.verify.outputs.ctx }}
+      source-sha:
+        description: Verified native SHA. A lookup-only miss returns an empty string.
+        value: ${{ jobs.verify.outputs.source-sha }}
+      run-id:
+        description: ID of the complete CI run reused for this SHA. Empty when no run was reused.
+        value: ${{ jobs.verify.outputs.run-id }}
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      ctx: ${{ steps.project.outputs.ctx }}
+      source-sha: ${{ steps.result.outputs.source-sha }}
+      run-id: ${{ steps.lookup.outputs.hit == 'true' && steps.ci.outputs.run-id || '' }}
+    steps:
+      - uses: actions/checkout@v7
+        if: inputs.plan-tag
+        with:
+          fetch-depth: 0
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - id: project
+        if: inputs.plan-tag
+        uses: $/actions/prepare
+        with:
+          task: tag
+          config-file: ${{ inputs.config-file }}
+          expected-sha: ${{ github.sha }}
+      - id: ci
+        if: &requires-check ${{ !inputs.plan-tag || fromJSON(steps.project.outputs.ctx).plan.check }}
+        continue-on-error: true
+        uses: $/actions/cli
+        with:
+          command: checked-ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ github.sha }}
+          CONFIG_FILE: ${{ inputs.config-file }}
+          CI_WORKFLOW: ${{ inputs.workflow-file }}
+          CI_WAIT_SECONDS: ${{ inputs.wait-seconds }}
+      - id: lookup
+        if: *requires-check
+        name: Select reusable evidence or a full check
+        env:
+          OUTCOME: ${{ steps.ci.outcome }}
+          INPUT_ERROR: ${{ steps.ci.outputs.input-error }}
+          SOURCE_SHA: ${{ steps.ci.outputs.source-sha }}
+          LOOKUP_ONLY: ${{ inputs.lookup-only }}
+        run: |
+          if [[ "$INPUT_ERROR" == true ]]; then exit 1; fi
+          if [[ "$OUTCOME" == success && "$SOURCE_SHA" == "$GITHUB_SHA" ]]; then
+            echo 'hit=true' >> "$GITHUB_OUTPUT"
+          elif [[ "$LOOKUP_ONLY" != true ]]; then
+            echo 'check=true' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v7
+        if: steps.lookup.outputs.check == 'true' && !inputs.plan-tag
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - id: prepare
+        if: steps.lookup.outputs.check == 'true' && !inputs.plan-tag
+        uses: $/actions/prepare
+        with:
+          task: code
+          expected-sha: ${{ github.sha }}
+          config-file: ${{ inputs.config-file }}
+      - id: checked
+        if: steps.lookup.outputs.check == 'true'
+        uses: $/actions/check
+        with:
+          ctx: ${{ steps.project.outputs.ctx || steps.prepare.outputs.ctx }}
+      - id: result
+        if: *requires-check
+        name: Confirm verification result
+        env:
+          HIT: ${{ steps.lookup.outputs.hit }}
+          CHECKED_SHA: ${{ steps.checked.outputs.source-sha }}
+          CHECK_MODE: ${{ steps.checked.outputs.check-mode }}
+          LOOKUP_ONLY: ${{ inputs.lookup-only }}
+        run: |
+          if [[ "$HIT" == true || ( "$CHECK_MODE" == full && "$CHECKED_SHA" == "$GITHUB_SHA" ) ]]; then
+            echo "source-sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          elif [[ "$LOOKUP_ONLY" != true ]]; then
+            echo '::error::Missing full verification for the native SHA.'
+            exit 1
+          fi

@@ -6,7 +6,9 @@ permissions:
   contents: read
 jobs:
   ci:
-    uses: xova-dev/actions/.github/workflows/check-ci.yml@XOVA_ACTIONS_SHA
+    uses: xova-dev/actions/.github/workflows/verify.yml@XOVA_ACTIONS_SHA
+    with:
+      lookup-only: true
     permissions:
       contents: read
       actions: read
@@ -25,9 +27,11 @@ jobs:
           persist-credentials: false
       - run: node --test
       - id: checked
-        uses: xova-dev/actions/actions/check-source@XOVA_ACTIONS_SHA
+        uses: xova-dev/actions/actions/cli@XOVA_ACTIONS_SHA
         with:
-          expected-sha: ${{ github.sha }}
+          command: source
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
   publish:
     needs: [ci, checks]
     if: ${{ !cancelled() && needs.ci.result == 'success' && ((needs.checks.result == 'success' && needs.checks.outputs.source-sha == github.sha) || (needs.checks.result == 'skipped' && needs.ci.outputs.source-sha == github.sha)) }}

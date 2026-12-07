@@ -10,10 +10,6 @@ concurrency:
   group: toolkit-ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  check:
-    name: Toolkit checks
-    if: github.event_name == 'workflow_dispatch'
-    uses: ./.github/workflows/check.yml
   code:
     name: Code workflow
     uses: ./.github/workflows/check.yml
@@ -21,20 +17,21 @@ jobs:
       config-file: .github/xova-ci.json
   docs:
     name: Docs workflow
-    uses: ./.github/workflows/check.yml
+    uses: ./.github/workflows/artifact.yml
     with:
-      task: artifact
       config-file: .github/xova-ci.json
   verify:
     name: Outputs and artifacts
     needs: [code, docs]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-          package-manager-cache: false
+      - name: Require both example workflows to succeed
+        if: needs.code.result != 'success' || needs.docs.result != 'success'
+        run: |
+          echo '::error::Both example workflows must succeed before verifying their outputs.'
+          exit 1
       - id: restore
         uses: $/actions/artifact-restore
         with:
@@ -43,24 +40,28 @@ jobs:
       - name: Verify workflow outputs and documentation artifact
         env:
           CODE_SOURCE_SHA: ${{ needs.code.outputs.source-sha }}
-          FULL_CODE_CHECK_REQUIRED: ${{ needs.code.outputs.full-code-check-required }}
+          CHECK_MODE: ${{ needs.code.outputs.check-mode }}
           DOCS_SOURCE_SHA: ${{ needs.docs.outputs.source-sha }}
           PAYLOAD_DIRECTORY: ${{ steps.restore.outputs.payload-directory }}
         run: |
           test "$CODE_SOURCE_SHA" = "$GITHUB_SHA"
           test "$DOCS_SOURCE_SHA" = "$GITHUB_SHA"
-          test "$FULL_CODE_CHECK_REQUIRED" = true
+          test "$CHECK_MODE" = full
           grep -Fq '<h1>Documentation</h1>' "$PAYLOAD_DIRECTORY/index.html"
           printf '%s\n' 'Contact: mailto:security@example.invalid' | cmp - "$PAYLOAD_DIRECTORY/.well-known/security.txt"
   toolkit:
     name: Toolkit CI
     needs: verify
-    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     permissions:
       contents: read
       actions: read
       deployments: read
     uses: ./.github/workflows/ci.yml
     secrets:
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ github.event_name == 'push' && secrets.CLOUDFLARE_ACCOUNT_ID || '' }}
+      CLOUDFLARE_API_TOKEN: ${{ github.event_name == 'push' && secrets.CLOUDFLARE_API_TOKEN || '' }}
+  manual:
+    name: Full toolkit check
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/check.yml

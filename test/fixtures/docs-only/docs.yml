@@ -7,9 +7,7 @@ permissions:
   contents: read
 jobs:
   build:
-    uses: xova-dev/actions/.github/workflows/check.yml@XOVA_ACTIONS_SHA
-    with:
-      task: artifact
+    uses: xova-dev/actions/.github/workflows/artifact.yml@XOVA_ACTIONS_SHA
   deploy:
     needs: build
     uses: xova-dev/actions/.github/workflows/deploy.yml@XOVA_ACTIONS_SHA
