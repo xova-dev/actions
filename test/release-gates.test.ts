@@ -2,7 +2,7 @@ import type { Fields, Job } from './support/helpers.ts'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, readFileSync } from 'node:fs'
+import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { parse } from 'yaml'
@@ -47,24 +47,33 @@ const ciStep = step('ci')
 const selectStep = step('lookup')
 const resultStep = shared.jobs.verify.steps.at(-1)!
 
+function runGate(script: string, cwd: string, env: Fields) {
+  const outputPath = join(cwd, 'step-output')
+  writeFileSync(outputPath, '')
+  const { status, stderr } = runStep(script, cwd, env)
+  return {
+    status,
+    stderr,
+    output: readFileSync(outputPath, 'utf8').trim(),
+  }
+}
+
 function select(cwd: string, outcome: string, evidence: Fields, lookupOnly = false, native = sha) {
-  return runStep(selectStep.run, cwd, {
+  return runGate(selectStep.run, cwd, {
     OUTCOME: outcome,
     INPUT_ERROR: evidence['input-error'] || '',
     SOURCE_SHA: evidence['source-sha'] || '',
     LOOKUP_ONLY: String(lookupOnly),
     GITHUB_SHA: native,
-    GITHUB_OUTPUT: '/dev/stdout',
   })
 }
 function confirm(cwd: string, hit: boolean, checked: Fields, lookupOnly = false, native = sha) {
-  return runStep(resultStep.run, cwd, {
+  return runGate(resultStep.run, cwd, {
     HIT: String(hit),
     CHECK_MODE: checked['check-mode'] || '',
     CHECKED_SHA: checked['source-sha'] || '',
     LOOKUP_ONLY: String(lookupOnly),
     GITHUB_SHA: native,
-    GITHUB_OUTPUT: '/dev/stdout',
   })
 }
 
@@ -131,7 +140,7 @@ test('a tag lookup miss accepts only successful full checks at the native SHA', 
       'b'.repeat(40),
     ]) {
       const result = confirm(project.cwd, false, { 'source-sha': checked, 'check-mode': mode })
-      assert.equal(result.status === 0, mode === 'full' && checked === sha)
+      assert.equal(result.status === 0, mode === 'full' && checked === sha, result.stderr)
     }
   }
   assert.equal(shared.jobs.verify.steps.find(step => step.id === 'checked')!.uses, '$/actions/check')
@@ -196,15 +205,15 @@ test('the shared verifier reuses an exact SHA or requires a successful full fall
     ]) {
       for (const only of [true, false]) {
         const selected = select(project.cwd, state, { 'source-sha': candidate }, only)
-        assert.equal(selected.status, 0)
+        assert.equal(selected.status, 0, selected.stderr)
         const hit = state === 'success' && candidate === sha
-        assert.equal(selected.stdout.trim(), hit
+        assert.equal(selected.output, hit
           ? 'hit=true'
           : only ? '' : 'check=true')
         const result = confirm(project.cwd, hit, {}, only)
-        assert.equal(result.status === 0, hit || only)
+        assert.equal(result.status === 0, hit || only, result.stderr)
         if (hit)
-          assert.equal(result.stdout.trim(), `source-sha=${sha}`)
+          assert.equal(result.output, `source-sha=${sha}`)
       }
     }
   }
@@ -257,11 +266,15 @@ test('failed and timed-out lookup steps require full fallback despite implicit s
       assert.equal((failed.error as NodeJS.ErrnoException | undefined)?.code, 'ETIMEDOUT')
     else assert.equal(failed.status, 17)
     assert.equal(existsSync(outputPath), false, 'An infrastructure failure fabricated CI evidence')
-    assert.equal(select(project.cwd, 'failure', {}, false, source).stdout.trim(), 'check=true')
+    const selected = select(project.cwd, 'failure', {}, false, source)
+    assert.equal(selected.status, 0, selected.stderr)
+    assert.equal(selected.output, 'check=true')
     const fallback = check(project)
     assert.equal(fallback.status, 0, fallback.logs)
     assert.equal(existsSync(join(project.cwd, 'fallback-ran')), true)
-    assert.equal(confirm(project.cwd, false, fallback.outputs, false, source).stdout.trim(), `source-sha=${source}`)
+    const confirmed = confirm(project.cwd, false, fallback.outputs, false, source)
+    assert.equal(confirmed.status, 0, confirmed.stderr)
+    assert.equal(confirmed.output, `source-sha=${source}`)
   }
 })
 
@@ -314,7 +327,9 @@ test('a reused CI result feeds the candidate SHA to publication of the verified 
     ],
     [runPath]: run,
   }))
-  const hit = select(project.cwd, 'success', ci, false, source).stdout.trim() === 'hit=true'
+  const selected = select(project.cwd, 'success', ci, false, source)
+  assert.equal(selected.status, 0, selected.stderr)
+  const hit = selected.output === 'hit=true'
   const runID = evaluate(shared.jobs.verify.outputs['run-id'], {
     steps: {
       lookup: {
@@ -333,8 +348,8 @@ test('a reused CI result feeds the candidate SHA to publication of the verified 
     },
   }), String(run.id))
   const confirmed = confirm(project.cwd, hit, {}, false, source)
-  assert.equal(confirmed.status, 0)
-  const expected = confirmed.stdout.trim().slice('source-sha='.length)
+  assert.equal(confirmed.status, 0, confirmed.stderr)
+  const expected = confirmed.output.slice('source-sha='.length)
   assert.equal(expected, source)
   linkReleaseIt(project.cwd)
   const published = composite('publish-npm', project.cwd, {
