@@ -32,6 +32,8 @@ deployment configuration. Organization defaults and workflow templates belong to
   entries, input aliases or compatibility wrappers for this unreleased interface.
 - Use `mise exec -- pnpm lint`. `lint:actions` runs actionlint 1.7.12 on
   workflows/examples and action-validator 0.9.0 on action metadata under actions/.
+  ShellCheck checks workflow scripts through actionlint and Bash steps in
+  composite actions directly.
   `lint:repo` runs Antfu ESLint on JS/TS, Markdown, YAML, JSON/JSONC, TOML and pnpm configuration.
 - Test observable preparation and workflow behavior with temporary Git fixtures;
   never publish packages or deploy sites as a local test.

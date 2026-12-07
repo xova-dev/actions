@@ -51,7 +51,7 @@ runs:
           exit 1
         fi
         workdir=$(mktemp -d "$RUNNER_TEMP/xova-pages-XXXXXX")
-        cd "$workdir"
+        cd "$workdir" || exit 1
         export WRANGLER_OUTPUT_FILE_PATH="$workdir/result.jsonl"
         wrangler_version=$(cat "$XOVA_ACTION_PATH/../../config/wrangler-version")
         npx --yes "wrangler@$wrangler_version" pages deploy "$OUTPUT_DIRECTORY" --project-name="$PAGES_PROJECT" --commit-hash="$SOURCE_SHA"

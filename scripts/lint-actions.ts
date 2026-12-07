@@ -3,6 +3,7 @@ import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } fro
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import process from 'node:process'
+import { parse } from 'yaml'
 import { workflowFiles } from './workflow-files.ts'
 
 const files = workflowFiles(process.cwd())
@@ -22,8 +23,12 @@ function actionFiles(directory: string): string[] {
   })
 }
 
-function runCheck(tool: string, args: string[], cwd?: string) {
-  const result = spawnSync(tool, args, { cwd, stdio: 'inherit' })
+function runCheck(tool: string, args: string[], cwd?: string, input?: string) {
+  const result = spawnSync(tool, args, {
+    cwd,
+    input,
+    stdio: ['pipe', 'inherit', 'inherit'],
+  })
   if (result.error)
     console.error(result.error.message)
   if (result.status !== 0 && !process.exitCode)
@@ -38,7 +43,16 @@ runCheck('actionlint', [
   'specifying action "\\$/actions/[a-z-]+" in invalid format because ref is missing',
   ...files.filter(file => !localExamples.some(directory => file.startsWith(`${directory}/`))),
 ])
-runCheck('action-validator', actionFiles('actions'))
+const metadata = actionFiles('actions')
+if (runCheck('action-validator', metadata)) {
+  for (const file of metadata) {
+    const { runs } = parse(readFileSync(file, 'utf8'))
+    for (const step of runs.steps ?? []) {
+      if (step.shell === 'bash' && step.run && !runCheck('shellcheck', ['--shell=bash', '-'], undefined, step.run))
+        console.error(`Composite Bash step: ${file} (${step.name ?? step.id})`)
+    }
+  }
+}
 // Local workflow calls resolve in the consumer layout, not this toolkit's root.
 for (const directory of localExamples) {
   const temporary = mkdtempSync(join(tmpdir(), 'xova-lint-'))

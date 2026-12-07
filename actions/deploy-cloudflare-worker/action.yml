@@ -87,7 +87,8 @@ runs:
         CLOUDFLARE_ACCOUNT_ID: ${{ inputs.account-id }}
       run: |
         : "${CLOUDFLARE_API_TOKEN:?}" "${CLOUDFLARE_ACCOUNT_ID:?}"
-        cd "$(mktemp -d "$RUNNER_TEMP/xova-worker-XXXXXX")"
+        workdir=$(mktemp -d "$RUNNER_TEMP/xova-worker-XXXXXX")
+        cd "$workdir" || exit 1
         export WRANGLER_OUTPUT_FILE_PATH="$PWD/result.jsonl"
         npx --yes "wrangler@$WRANGLER_VERSION" deploy --no-bundle --config "$BUNDLE_CONFIG"
         if test -f "$WRANGLER_OUTPUT_FILE_PATH"; then

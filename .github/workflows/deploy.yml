@@ -130,7 +130,7 @@ jobs:
             if [[ "$STATUS" == success ]]; then
               if [[ "$ELIGIBLE" == true ]]; then result=deployed; else result='skipped by deployment policy'; fi
             fi
-            printf 'Deployment of `%s` — %s\n' "$SOURCE_SHA" "$result" >> "$GITHUB_STEP_SUMMARY"
+            printf 'Deployment of %s — %s\n' "$SOURCE_SHA" "$result" >> "$GITHUB_STEP_SUMMARY"
     needs: validate
     if: inputs.target == 'production' && needs.validate.outputs.provider == 'github-pages'
   cloudflare:
