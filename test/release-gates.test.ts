@@ -10,7 +10,7 @@ import { checkedCI } from '../src/checked-ci.ts'
 import { env, jobsPath, passedJob, passedRun, responses, runPath, runsPath, sha } from './fixtures/ci-evidence.ts'
 import { evaluateExpression } from './support/expressions.ts'
 import { action, fixture, linkReleaseIt, root, runCliStep, runStep, stubNpmPublication, workflow } from './support/helpers.ts'
-import { check, runJob } from './support/run-check.ts'
+import { check, plannedCheck, runJob } from './support/run-check.ts'
 import { composite } from './support/run-composite.ts'
 
 const shared = workflow('verify')
@@ -45,7 +45,7 @@ function jobResult(result: string, source = '') {
 const step = (id: string) => shared.jobs.verify.steps.find(item => item.id === id)!
 const ciStep = step('ci')
 const selectStep = step('lookup')
-const resultStep = shared.jobs.verify.steps.at(-1)!
+const resultStep = shared.jobs.result.steps.at(-1)!
 
 function runGate(script: string, cwd: string, env: Fields) {
   const outputPath = join(cwd, 'step-output')
@@ -67,12 +67,12 @@ function select(cwd: string, outcome: string, evidence: Fields, lookupOnly = fal
     GITHUB_SHA: native,
   })
 }
-function confirm(cwd: string, hit: boolean, checked: Fields, lookupOnly = false, native = sha) {
+function confirm(cwd: string, hit: boolean, checked: Fields, native = sha) {
   return runGate(resultStep.run, cwd, {
     HIT: String(hit),
+    FALLBACK: 'success',
     CHECK_MODE: checked['check-mode'] || '',
     CHECKED_SHA: checked['source-sha'] || '',
-    LOOKUP_ONLY: String(lookupOnly),
     GITHUB_SHA: native,
   })
 }
@@ -102,7 +102,7 @@ test('standard publication requires verification while custom matrices keep thei
           }),
         },
       },
-      assets: jobResult('skipped'),
+      build: jobResult('skipped'),
     }), result === 'success')
   }
 
@@ -143,8 +143,8 @@ test('a tag lookup miss accepts only successful full checks at the native SHA', 
       assert.equal(result.status === 0, mode === 'full' && checked === sha, result.stderr)
     }
   }
-  assert.equal(shared.jobs.verify.steps.find(step => step.id === 'checked')!.uses, '$/actions/check')
-  assert.equal(shared.jobs.verify.outputs['source-sha'], '${{ steps.result.outputs.source-sha }}')
+  assert.equal(shared.jobs.fallback.uses, workflow('ci').jobs.check.uses)
+  assert.equal(shared.jobs.result.outputs['source-sha'], '${{ steps.result.outputs.source-sha }}')
 })
 
 test('custom and planned tag verification return the same full evidence on a miss', (t) => {
@@ -152,13 +152,28 @@ test('custom and planned tag verification return the same full evidence on a mis
   project.write('.github/xova.json', {
     schemaVersion: 1,
     setup: { 'install-command': ':' },
-    checks: { full: 'touch verified' },
+    checks: {
+      matrix: {
+        command: 'test ! -f "fail-$XOVA_MATRIX_PROFILE" && touch verified',
+        include: [
+          { 'os': 'ubuntu-latest', 'node-version': '24.x', 'profile': 'full' },
+          { 'os': 'windows-latest', 'node-version': '24.x', 'profile': 'platform' },
+        ],
+      },
+    },
   })
   const source = project.commit('test: release candidate')
   project.write('bin/gh', '#!/bin/sh\nexit 1\n')
   chmodSync(join(project.cwd, 'bin/gh'), 0o755)
-  function verify(planTag: boolean, lookupOnly: boolean) {
-    return runJob(shared.jobs.verify, project, {
+  function verify(planTag: boolean, lookupOnly: boolean): ReturnType<typeof runJob> {
+    const environment = {
+      GITHUB_SHA: source,
+      GITHUB_REF: 'refs/tags/v1',
+      GITHUB_EVENT_NAME: 'push',
+      GITHUB_REPOSITORY: 'fixture/project',
+      PATH: `${join(project.cwd, 'bin')}:${process.env.PATH}`,
+    }
+    const run = runJob(shared.jobs.verify, project, {
       inputs: {
         ...defaultInputs,
         'plan-tag': planTag,
@@ -166,13 +181,41 @@ test('custom and planned tag verification return the same full evidence on a mis
         'wait-seconds': 0,
       },
       github: { sha: source, token: '' },
-    }, {
-      GITHUB_SHA: source,
-      GITHUB_REF: 'refs/tags/v1',
-      GITHUB_EVENT_NAME: 'push',
-      GITHUB_REPOSITORY: 'fixture/project',
-      PATH: `${join(project.cwd, 'bin')}:${process.env.PATH}`,
-    }, () => ({}))
+    }, environment, () => ({}))
+    assert.equal(run.status, 0, run.logs)
+    const needs = {
+      verify: { result: 'success', outputs: run.outputs },
+      fallback: { result: 'skipped', outputs: {} },
+    }
+    if (evaluate(shared.jobs.fallback.if, { needs })) {
+      const checked = plannedCheck(project, String(evaluate(shared.jobs.fallback.with.ctx, { needs })), false, environment, () => ({}))
+      needs.fallback = {
+        result: checked.status === 0
+          ? 'success'
+          : 'failure',
+        outputs: { 'source-sha': '', 'check-mode': '', ...checked.outputs },
+      }
+    }
+    const result = evaluate(shared.jobs.result.if, { needs })
+      ? runJob(shared.jobs.result, project, { needs }, environment, () => ({}))
+      : {
+          status: 0,
+          outputs: { 'source-sha': '' },
+          logs: '',
+          steps: [],
+        }
+    return {
+      ...run,
+      ...result,
+      steps: [
+        ...run.steps,
+        ...result.steps,
+      ],
+      outputs: {
+        ...run.outputs,
+        ...result.outputs,
+      },
+    }
   }
   const lookup = verify(false, true)
   assert.equal(lookup.status, 0, lookup.logs)
@@ -189,13 +232,17 @@ test('custom and planned tag verification return the same full evidence on a mis
     if (planned)
       assert.equal(JSON.parse(run.outputs.ctx).source.sha, source)
   }
+  project.write('fail-platform', '')
+  const failed = verify(true, false)
+  assert.notEqual(failed.status, 0)
+  assert.ok(!failed.outputs['source-sha'])
 })
 
 test('the shared verifier reuses an exact SHA or requires a successful full fallback', (t) => {
   const project = fixture(t)
   assert.equal(ciStep.with.command, 'checked-ci')
   assert.equal(ciStep['continue-on-error'], true)
-  assert.equal(step('checked').if, 'steps.lookup.outputs.check == \'true\'')
+  assert.equal(shared.jobs.fallback.if, 'needs.verify.outputs.fallback == \'true\'')
   assert.equal(workflow('tag').jobs.verify.with['plan-tag'], true)
   for (const state of ['success', 'failure', 'skipped']) {
     for (const candidate of [
@@ -210,8 +257,8 @@ test('the shared verifier reuses an exact SHA or requires a successful full fall
         assert.equal(selected.output, hit
           ? 'hit=true'
           : only ? '' : 'check=true')
-        const result = confirm(project.cwd, hit, {}, only)
-        assert.equal(result.status === 0, hit || only, result.stderr)
+        const result = confirm(project.cwd, hit, {})
+        assert.equal(result.status === 0, hit, result.stderr)
         if (hit)
           assert.equal(result.output, `source-sha=${sha}`)
       }
@@ -272,7 +319,7 @@ test('failed and timed-out lookup steps require full fallback despite implicit s
     const fallback = check(project)
     assert.equal(fallback.status, 0, fallback.logs)
     assert.equal(existsSync(join(project.cwd, 'fallback-ran')), true)
-    const confirmed = confirm(project.cwd, false, fallback.outputs, false, source)
+    const confirmed = confirm(project.cwd, false, fallback.outputs, source)
     assert.equal(confirmed.status, 0, confirmed.stderr)
     assert.equal(confirmed.output, `source-sha=${source}`)
   }
@@ -347,7 +394,7 @@ test('a reused CI result feeds the candidate SHA to publication of the verified 
       },
     },
   }), String(run.id))
-  const confirmed = confirm(project.cwd, hit, {}, false, source)
+  const confirmed = confirm(project.cwd, hit, {}, source)
   assert.equal(confirmed.status, 0, confirmed.stderr)
   const expected = confirmed.output.slice('source-sha='.length)
   assert.equal(expected, source)

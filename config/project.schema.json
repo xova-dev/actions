@@ -44,6 +44,14 @@
                 {
                   "type": "string",
                   "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                  },
+                  "minItems": 1
                 }
               ],
               "default": ""
@@ -56,6 +64,14 @@
                 {
                   "type": "string",
                   "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                  },
+                  "minItems": 1
                 }
               ],
               "default": ""
@@ -68,6 +84,14 @@
                 {
                   "type": "string",
                   "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                  },
+                  "minItems": 1
                 }
               ],
               "default": ""
@@ -82,20 +106,534 @@
       "default": {}
     },
     "checks": {
-      "type": "object",
-      "properties": {
-        "full": {
-          "type": "string",
-          "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "full": {
+              "type": "string",
+              "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+            },
+            "matrix": {
+              "type": "object",
+              "properties": {
+                "command": {
+                  "type": "string",
+                  "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                },
+                "cache": {
+                  "type": "object",
+                  "properties": {
+                    "npm": {
+                      "anyOf": [
+                        {
+                          "const": ""
+                        },
+                        {
+                          "type": "string",
+                          "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                          },
+                          "minItems": 1
+                        }
+                      ],
+                      "default": ""
+                    },
+                    "pnpm": {
+                      "anyOf": [
+                        {
+                          "const": ""
+                        },
+                        {
+                          "type": "string",
+                          "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                          },
+                          "minItems": 1
+                        }
+                      ],
+                      "default": ""
+                    },
+                    "uv": {
+                      "anyOf": [
+                        {
+                          "const": ""
+                        },
+                        {
+                          "type": "string",
+                          "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                          },
+                          "minItems": 1
+                        }
+                      ],
+                      "default": ""
+                    }
+                  },
+                  "required": [],
+                  "additionalProperties": false
+                },
+                "include": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "os": {
+                        "enum": [
+                          "ubuntu-latest",
+                          "windows-latest",
+                          "macos-latest"
+                        ],
+                        "type": "string"
+                      },
+                      "node-version": {
+                        "type": "string",
+                        "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                      },
+                      "profile": {
+                        "type": "string",
+                        "pattern": "^[^\\r\\n\\0]*$",
+                        "default": ""
+                      },
+                      "cache": {
+                        "type": "object",
+                        "properties": {
+                          "npm": {
+                            "anyOf": [
+                              {
+                                "const": ""
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                              },
+                              {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                                },
+                                "minItems": 1
+                              }
+                            ],
+                            "default": ""
+                          },
+                          "pnpm": {
+                            "anyOf": [
+                              {
+                                "const": ""
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                              },
+                              {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                                },
+                                "minItems": 1
+                              }
+                            ],
+                            "default": ""
+                          },
+                          "uv": {
+                            "anyOf": [
+                              {
+                                "const": ""
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                              },
+                              {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                                },
+                                "minItems": 1
+                              }
+                            ],
+                            "default": ""
+                          }
+                        },
+                        "required": [],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "os",
+                      "node-version"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "minItems": 1,
+                  "maxItems": 256
+                }
+              },
+              "required": [
+                "command",
+                "include"
+              ],
+              "additionalProperties": false
+            },
+            "docs": {
+              "type": "string",
+              "pattern": "^[^\\r\\n\\0]*$",
+              "default": ""
+            },
+            "cache": {
+              "type": "object",
+              "properties": {
+                "npm": {
+                  "anyOf": [
+                    {
+                      "const": ""
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                      },
+                      "minItems": 1
+                    }
+                  ],
+                  "default": ""
+                },
+                "pnpm": {
+                  "anyOf": [
+                    {
+                      "const": ""
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                      },
+                      "minItems": 1
+                    }
+                  ],
+                  "default": ""
+                },
+                "uv": {
+                  "anyOf": [
+                    {
+                      "const": ""
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                      },
+                      "minItems": 1
+                    }
+                  ],
+                  "default": ""
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "full"
+          ],
+          "additionalProperties": false
         },
-        "docs": {
-          "type": "string",
-          "pattern": "^[^\\r\\n\\0]*$",
-          "default": ""
+        {
+          "type": "object",
+          "properties": {
+            "matrix": {
+              "type": "object",
+              "properties": {
+                "command": {
+                  "type": "string",
+                  "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                },
+                "cache": {
+                  "type": "object",
+                  "properties": {
+                    "npm": {
+                      "anyOf": [
+                        {
+                          "const": ""
+                        },
+                        {
+                          "type": "string",
+                          "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                          },
+                          "minItems": 1
+                        }
+                      ],
+                      "default": ""
+                    },
+                    "pnpm": {
+                      "anyOf": [
+                        {
+                          "const": ""
+                        },
+                        {
+                          "type": "string",
+                          "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                          },
+                          "minItems": 1
+                        }
+                      ],
+                      "default": ""
+                    },
+                    "uv": {
+                      "anyOf": [
+                        {
+                          "const": ""
+                        },
+                        {
+                          "type": "string",
+                          "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                          },
+                          "minItems": 1
+                        }
+                      ],
+                      "default": ""
+                    }
+                  },
+                  "required": [],
+                  "additionalProperties": false
+                },
+                "include": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "os": {
+                        "enum": [
+                          "ubuntu-latest",
+                          "windows-latest",
+                          "macos-latest"
+                        ],
+                        "type": "string"
+                      },
+                      "node-version": {
+                        "type": "string",
+                        "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                      },
+                      "profile": {
+                        "type": "string",
+                        "pattern": "^[^\\r\\n\\0]*$",
+                        "default": ""
+                      },
+                      "cache": {
+                        "type": "object",
+                        "properties": {
+                          "npm": {
+                            "anyOf": [
+                              {
+                                "const": ""
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                              },
+                              {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                                },
+                                "minItems": 1
+                              }
+                            ],
+                            "default": ""
+                          },
+                          "pnpm": {
+                            "anyOf": [
+                              {
+                                "const": ""
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                              },
+                              {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                                },
+                                "minItems": 1
+                              }
+                            ],
+                            "default": ""
+                          },
+                          "uv": {
+                            "anyOf": [
+                              {
+                                "const": ""
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                              },
+                              {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                                },
+                                "minItems": 1
+                              }
+                            ],
+                            "default": ""
+                          }
+                        },
+                        "required": [],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "os",
+                      "node-version"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "minItems": 1,
+                  "maxItems": 256
+                }
+              },
+              "required": [
+                "command",
+                "include"
+              ],
+              "additionalProperties": false
+            },
+            "docs": {
+              "type": "string",
+              "pattern": "^[^\\r\\n\\0]*$",
+              "default": ""
+            },
+            "cache": {
+              "type": "object",
+              "properties": {
+                "npm": {
+                  "anyOf": [
+                    {
+                      "const": ""
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                      },
+                      "minItems": 1
+                    }
+                  ],
+                  "default": ""
+                },
+                "pnpm": {
+                  "anyOf": [
+                    {
+                      "const": ""
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                      },
+                      "minItems": 1
+                    }
+                  ],
+                  "default": ""
+                },
+                "uv": {
+                  "anyOf": [
+                    {
+                      "const": ""
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                      },
+                      "minItems": 1
+                    }
+                  ],
+                  "default": ""
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "matrix"
+          ],
+          "additionalProperties": false
         }
-      },
-      "required": [],
-      "additionalProperties": false
+      ]
     },
     "docs": {
       "type": "object",
@@ -228,6 +766,14 @@
                 {
                   "type": "string",
                   "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                  },
+                  "minItems": 1
                 }
               ],
               "default": ""
@@ -240,6 +786,14 @@
                 {
                   "type": "string",
                   "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                  },
+                  "minItems": 1
                 }
               ],
               "default": ""
@@ -252,6 +806,14 @@
                 {
                   "type": "string",
                   "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n\\0]*$"
+                  },
+                  "minItems": 1
                 }
               ],
               "default": ""

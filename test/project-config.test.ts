@@ -101,7 +101,6 @@ test('each task requires only the commands and delivery settings it consumes', (
     [
       {
         schemaVersion: 1,
-        checks: {},
         npm: {},
         artifact: sampleConfig().artifact,
       },
@@ -118,7 +117,6 @@ test('each task requires only the commands and delivery settings it consumes', (
     [
       {
         schemaVersion: 1,
-        checks: {},
         npm: { 'verify-command': 'npm run build' },
       },
       ['publish'],
@@ -126,7 +124,6 @@ test('each task requires only the commands and delivery settings it consumes', (
     [
       {
         schemaVersion: 1,
-        checks: {},
         npm: {},
         artifact: {
           ...sampleConfig().artifact,
@@ -138,7 +135,6 @@ test('each task requires only the commands and delivery settings it consumes', (
     [
       {
         schemaVersion: 1,
-        checks: {},
         npm: { 'verify-command': 'npm run build' },
         artifact: sampleConfig().artifact,
       },
@@ -152,11 +148,6 @@ test('each task requires only the commands and delivery settings it consumes', (
     }
   }
   for (const [section, key, accepted] of [
-    [
-      'checks',
-      'full',
-      ['artifact', 'publish', 'deploy'],
-    ],
     [
       'npm',
       'verify-command',
@@ -177,7 +168,7 @@ test('each task requires only the commands and delivery settings it consumes', (
       'output-directory',
       ['code', 'publish', 'deploy'],
     ],
-  ] satisfies ['checks' | 'npm' | 'artifact', string, string[]][]) {
+  ] satisfies ['npm' | 'artifact', string, string[]][]) {
     const input = sampleConfig()
     delete input[section][key]
     for (const task of tasks) {

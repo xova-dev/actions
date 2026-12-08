@@ -5,12 +5,24 @@ const command = v.pipe(v.string(), v.regex(/^(?=[\s\S]*\S)[^\r\n\0]*$/))
 const cachePath = v.union([
   v.literal(''),
   command,
+  v.pipe(v.array(command), v.minLength(1)),
 ])
 const cache = v.strictObject({
   npm: v.optional(cachePath, ''),
   pnpm: v.optional(cachePath, ''),
   uv: v.optional(cachePath, ''),
 })
+const matrix = v.strictObject({
+  command,
+  cache: v.optional(cache),
+  include: v.pipe(v.array(v.strictObject({
+    'os': v.picklist(['ubuntu-latest', 'windows-latest', 'macos-latest']),
+    'node-version': command,
+    'profile': v.optional(text, ''),
+    'cache': v.optional(cache),
+  })), v.minLength(1), v.maxLength(256)),
+})
+const docsCommand = v.optional(text, '')
 
 // Structural input rules are also exported as JSON Schema by pnpm build.
 export const projectSchema = v.strictObject({
@@ -23,10 +35,19 @@ export const projectSchema = v.strictObject({
     'working-directory': v.optional(command, '.'),
     'cache': v.optional(cache),
   }), {}),
-  'checks': v.optional(v.strictObject({
-    full: v.optional(command),
-    docs: v.optional(text, ''),
-  })),
+  'checks': v.optional(v.union([
+    v.strictObject({
+      full: command,
+      matrix: v.optional(matrix),
+      docs: docsCommand,
+      cache: v.optional(cache),
+    }),
+    v.strictObject({
+      matrix,
+      docs: docsCommand,
+      cache: v.optional(cache),
+    }),
+  ])),
   'docs': v.optional(v.strictObject({
     paths: v.optional(v.array(command), []),
   }), {}),
@@ -88,10 +109,18 @@ export function parseProjectConfig(input: unknown, task: string) {
     throw new Error('Invalid project setting: task')
   }
   // Valibot accepts empty arrays as object shapes; JSON object inputs must reject them.
+  const raw = input as v.InferInput<typeof projectSchema> | null
+  const rows = raw?.checks?.matrix?.include
   const array = [
     ['', input],
     ...Object.entries(input ?? {}),
-    ...Object.entries(input ?? {}).filter(([key]) => ['setup', 'artifact'].includes(key)).map(([key, value]) => [`${key}/cache`, value?.cache]),
+    ['setup/cache', raw?.setup?.cache],
+    ['artifact/cache', raw?.artifact?.cache],
+    ['checks/cache', raw?.checks?.cache],
+    ['checks/matrix/cache', raw?.checks?.matrix?.cache],
+    ...Array.isArray(rows)
+      ? rows.map((row, index) => [`checks/matrix/include/${index}/cache`, row?.cache])
+      : [],
   ].find(([, value]) => Array.isArray(value))
   if (array)
     throw new Error(`Invalid project configuration at /${array[0]}: expected object`)
@@ -105,12 +134,17 @@ export function parseProjectConfig(input: unknown, task: string) {
   const { setup, checks, docs, npm, artifact } = result.output
   artifact['working-directory'] ??= setup['working-directory']
   artifact['install-command'] ??= setup['install-command']
+  if (checks) {
+    checks.cache ??= setup.cache
+    if (checks.matrix)
+      checks.matrix.cache ??= checks.cache
+  }
   setup.cache ??= v.parse(cache, {})
   artifact.cache ??= { ...setup.cache }
   if (task === 'artifact' || (task === 'ci' && input && typeof input === 'object' && 'artifact' in input))
     required(artifact, ['check-command', 'build-command', 'output-directory'], 'artifact')
-  if (task === 'code' || (task === 'ci' && checks))
-    required(checks, ['full'], 'checks')
+  if (task === 'code' && !checks)
+    throw new Error('Required project setting: checks')
   const release = result.output['github-release']
   if (task === 'publish' && !npm && !release)
     throw new Error('npm or github-release configuration is required.')
@@ -163,8 +197,6 @@ export function workflowPlan(input: Record<string, unknown>, config: ReturnType<
     ? publish && !branch
     : onBranch)
   const build = Boolean(input.artifact) && (!tag || assets || deploy || (!publish && !branch))
-  if (tag && input.checks)
-    required(config.checks ?? undefined, ['full'], 'checks')
   if (tag && build)
     required(artifact, ['check-command', 'build-command', 'output-directory'], 'artifact')
   return {

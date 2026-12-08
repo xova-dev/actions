@@ -226,20 +226,32 @@ test('tag publication selects notes, npm or same-run assets, and only release-dr
     },
     'artifact': files,
   }
-  assert.deepEqual(entry(t, 'tag', release), ['verify', 'assets', 'publish'])
+  assert.deepEqual(entry(t, 'tag', release), ['verify', 'build', 'publish'])
   assert.deepEqual(entry(t, 'tag', release, {
     results: {
-      assets: { result: 'failure', outputs: {} },
+      build: { result: 'failure', outputs: {} },
     },
-  }), ['verify', 'assets'])
+  }), ['verify', 'build'])
   const config = { checks, npm, artifact: site }
-  assert.deepEqual(entry(t, 'tag', config), ['verify', 'publish', 'build', 'deploy'])
+  assert.deepEqual(entry(t, 'tag', config), ['verify', 'build', 'publish', 'deploy'])
+  for (const outputs of [
+    { 'source-sha': 'other', 'artifact-id': '42' },
+    { 'source-sha': '', 'artifact-id': '' },
+  ]) {
+    assert.deepEqual(entry(t, 'tag', config, {
+      results: {
+        build: { result: 'success', outputs },
+      },
+    }), ['verify', 'build'])
+  }
   for (const job of ['publish', 'build']) {
     assert.deepEqual(entry(t, 'tag', config, {
       results: {
         [job]: { result: 'failure', outputs: {} },
       },
-    }), ['verify', 'publish', 'build'])
+    }), job === 'build'
+      ? ['verify', 'build']
+      : ['verify', 'build', 'publish'])
   }
   assert.deepEqual(entry(t, 'tag', config, {
     results: {

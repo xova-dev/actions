@@ -43,6 +43,69 @@ export function projectCases() {
     }
   }
   add('complete configuration with defaults', sampleConfig())
+  const matrix = {
+    command: 'npm test',
+    include: [
+      { 'os': 'ubuntu-latest', 'node-version': '24' },
+    ],
+  }
+  add('matrix alone', {
+    ...sampleConfig(),
+    checks: { matrix },
+  })
+  add('base check and matrix', {
+    ...sampleConfig(),
+    checks: { full: 'npm run lint', matrix },
+  })
+  for (const cache of [
+    [],
+    { npm: [] },
+    {
+      uv: [''],
+    },
+    {
+      pnpm: ['a\nb'],
+    },
+    {
+      npm: [false],
+    },
+  ]) {
+    for (const checks of [
+      { full: 'npm test', cache },
+      {
+        matrix: { ...matrix, cache },
+      },
+      {
+        matrix: {
+          ...matrix,
+          include: [
+            { ...matrix.include[0], cache },
+          ],
+        },
+      },
+    ]) {
+      add('malformed check cache', {
+        ...sampleConfig(),
+        checks,
+      }, () => false)
+    }
+  }
+  for (const full of ['', ' ', null]) {
+    add('invalid base command with matrix', {
+      ...sampleConfig(),
+      checks: { full, matrix },
+    }, () => false)
+  }
+  add('docs command alone', {
+    ...sampleConfig(),
+    checks: { docs: 'npm test' },
+  }, () => false)
+  add('empty matrix', {
+    ...sampleConfig(),
+    checks: {
+      matrix: { ...matrix, include: [] },
+    },
+  }, () => false)
   add('unsupported schema version', {
     ...sampleConfig(),
     schemaVersion: 2,
@@ -105,7 +168,7 @@ export function projectCases() {
       const input = sampleConfig()
       input[section] = value
       add(`${section} object boundary ${JSON.stringify(value)}`, input, task => value !== null && !Array.isArray(value) && typeof value === 'object'
-        && (section === 'setup' || (section === 'checks' && task !== 'code')
+        && (section === 'setup'
           || (section === 'npm' && task !== 'publish') || (section === 'artifact' && ['code', 'publish'].includes(task))))
     }
   }

@@ -5,6 +5,10 @@ on:
       config-file:
         type: string
         default: .github/xova.json
+      full:
+        description: Use the full profile for every configured matrix row.
+        type: boolean
+        default: false
       detect-changes:
         description: Use configured paths to select checks and artifact builds.
         type: boolean
@@ -46,25 +50,10 @@ jobs:
     if: ${{ !cancelled() && (needs.plan.result != 'success' || fromJSON(needs.plan.outputs.ctx).plan.check != null) }}
     permissions:
       contents: read
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    outputs:
-      source-sha: ${{ steps.executed.outputs.source-sha }}
-      check-mode: ${{ steps.executed.outputs.check-mode }}
-    steps:
-      - name: Require a successful plan
-        if: needs.plan.result != 'success'
-        run: exit 1
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-          fetch-depth: 0
-      - id: executed
-        name: ${{ fromJSON(needs.plan.outputs.ctx).plan.check.mode == 'full' && format('Full code checks ({0}) at {1}', fromJSON(needs.plan.outputs.ctx).source.file, fromJSON(needs.plan.outputs.ctx).source.sha) || 'Check source' }}
-        uses: $/actions/check
-        with:
-          ctx: ${{ needs.plan.outputs.ctx }}
+    uses: ./.github/workflows/internal-check.yml
+    with:
+      ctx: ${{ needs.plan.outputs.ctx }}
+      full: ${{ inputs.full }}
   history:
     name: Compare deployed source
     needs: plan

@@ -13,6 +13,10 @@ on:
         description: Require the source to belong to a branch or tag in this repository before running project commands.
         type: boolean
         default: false
+      full:
+        description: Use the full profile for every configured matrix row.
+        type: boolean
+        default: false
       detect-changes:
         description: Use configured paths when a code check or component build has a comparison base.
         type: boolean
@@ -25,14 +29,13 @@ on:
         description: Completed check mode (full or docs).
         value: ${{ jobs.check.outputs.check-mode }}
 jobs:
-  check:
+  plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 5
     permissions:
       contents: read
     outputs:
-      source-sha: ${{ steps.executed.outputs.source-sha }}
-      check-mode: ${{ steps.executed.outputs.check-mode }}
+      ctx: ${{ steps.prepare.outputs.ctx }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -48,8 +51,11 @@ jobs:
           require-reachable: ${{ inputs.require-reachable }}
           detect-changes: ${{ inputs.detect-changes }}
           base-sha: ${{ github.event.pull_request.base.sha || github.event.before }}
-      - id: executed
-        name: ${{ fromJSON(steps.prepare.outputs.ctx).plan.check.mode == 'full' && format('Full code checks ({0}) at {1}', fromJSON(steps.prepare.outputs.ctx).source.file, fromJSON(steps.prepare.outputs.ctx).source.sha) || 'Check source' }}
-        uses: $/actions/check
-        with:
-          ctx: ${{ steps.prepare.outputs.ctx }}
+  check:
+    needs: plan
+    permissions:
+      contents: read
+    uses: ./.github/workflows/internal-check.yml
+    with:
+      ctx: ${{ needs.plan.outputs.ctx }}
+      full: ${{ inputs.full }}

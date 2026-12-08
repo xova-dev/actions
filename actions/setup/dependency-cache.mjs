@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process'
 import { appendFileSync, realpathSync, statSync } from 'node:fs'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import process from 'node:process'
@@ -26,15 +25,14 @@ if (mode === 'detect') {
 else {
   if (!process.env.LOCK_HASH)
     throw new Error(`No lockfile matched the configured ${mode} cache pattern.`)
-  const args = mode === 'npm'
-    ? ['config', 'get', 'cache']
-    : ['store', 'path', '--silent']
-  const directory = execFileSync(mode, args, { encoding: 'utf8' }).trim()
+  const directory = process.argv[3].trim()
   if (!isAbsolute(directory) || /[\r\n]/.test(directory))
     throw new Error(`Invalid ${mode} cache directory.`)
   if (mode === 'npm')
     appendFileSync(process.env.GITHUB_ENV, `NPM_CONFIG_CACHE=${directory}\n`)
   // Retain setup-node's cache key for projects already using the same directory.
-  const key = `node-cache-${process.env.CACHE_OS}-${process.arch}-${mode}-${process.env.LOCK_HASH}`
+  const key = mode === 'uv'
+    ? `uv-v1-${process.env.CACHE_OS}-${process.env.CACHE_ARCH}-${process.env.MISE_HASH}-${process.env.LOCK_HASH}`
+    : `node-cache-${process.env.CACHE_OS}-${process.arch}-${mode}-${process.env.LOCK_HASH}`
   appendFileSync(process.env.GITHUB_OUTPUT, `path=${literalPattern(directory)}\nkey=${key}\n`)
 }

@@ -2,7 +2,7 @@ import type { TestContext } from 'node:test'
 import type { Fields } from './support/helpers.ts'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, readFileSync } from 'node:fs'
+import { chmodSync, existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { action, fixture, root, workflow } from './support/helpers.ts'
@@ -29,6 +29,158 @@ function configured(t: TestContext, mutate: (config: ConfigFixture) => void = ()
   project.commit('chore: configure checks')
   return project
 }
+
+test('full checks run each declared Node row before recording evidence, docs-only checks skip them', (t) => {
+  const project = fixture(t)
+  const config = {
+    schemaVersion: 1,
+    setup: { 'install-command': ':', 'working-directory': 'app' },
+    docs: {
+      paths: ['docs/**'],
+    },
+    checks: {
+      full: 'test ! -f fail-base',
+      docs: ':',
+      matrix: {
+        command: 'echo "$XOVA_MATRIX_PROFILE" >> profiles && test ! -f "fail-$XOVA_MATRIX_PROFILE"',
+        include: [
+          { 'os': 'ubuntu-latest', 'node-version': '24.x', 'profile': 'full' },
+          { 'os': 'windows-latest', 'node-version': '22.18.0', 'profile': 'platform' },
+        ],
+      },
+    },
+  }
+  project.write('.github/xova.json', config)
+  project.write('app/source.js', '')
+  const base = project.commit('ci: configure compatibility checks')
+  project.write('docs/guide.md', 'Guide')
+  const sha = project.commit('docs: guide')
+  const profiles = join(project.cwd, 'app/profiles')
+  const docs = check(project, { 'detect-changes': true }, undefined, {
+    event_name: 'push',
+    event: { before: base },
+  })
+  assert.deepEqual(docs.outputs, { 'source-sha': sha, 'check-mode': 'docs' })
+  assert.equal(existsSync(profiles), false)
+  const marker = `Full code checks (.github/xova.json) at ${sha}`
+  for (const full of [false, true]) {
+    const nodes: string[] = []
+    const run = check(project, { full }, (uses, inputs) => {
+      if (uses.startsWith('actions/setup-node@'))
+        nodes.push(inputs['node-version'])
+    })
+    assert.equal(run.status, 0, run.logs)
+    assert.deepEqual(nodes.slice(-2), ['24.x', '22.18.0'])
+    assert.equal(readFileSync(profiles, 'utf8'), full ? 'full\nfull\n' : 'full\nplatform\n')
+    assert.deepEqual(run.outputs, { 'source-sha': sha, 'check-mode': 'full' })
+    assert.deepEqual(run.steps.filter(step => step.name === marker), [
+      run.steps.at(-1),
+    ])
+    rmSync(profiles)
+  }
+  project.write('app/fail-platform', '')
+  const failed = check(project)
+  assert.notEqual(failed.status, 0)
+  assert.equal(failed.outputs['source-sha'], undefined)
+  assert.equal(failed.steps.some(step => step.name === marker), false)
+  rmSync(profiles)
+  rmSync(join(project.cwd, 'app/fail-platform'))
+  project.write('app/fail-base', '')
+  assert.notEqual(check(project).status, 0)
+  assert.equal(existsSync(profiles), false)
+
+  const matrixProject = fixture(t)
+  const { docs: docsCommand, matrix } = config.checks
+  matrixProject.write('.github/xova.json', {
+    ...config,
+    checks: { docs: docsCommand, matrix },
+  })
+  matrixProject.write('app/source.js', '')
+  const matrixBase = matrixProject.commit('ci: run only compatibility rows')
+  matrixProject.write('docs/guide.md', 'Updated guide')
+  const matrixSha = matrixProject.commit('docs: update guide')
+  const reduced = check(matrixProject, { 'detect-changes': true }, undefined, {
+    event_name: 'push',
+    event: { before: matrixBase },
+  })
+  assert.equal(reduced.status, 0, reduced.logs)
+  assert.deepEqual(reduced.outputs, { 'source-sha': matrixSha, 'check-mode': 'docs' })
+  assert.equal(existsSync(join(matrixProject.cwd, 'app/profiles')), false)
+  const nodes: string[] = []
+  const onlyMatrix = check(matrixProject, {}, (uses, inputs) => {
+    if (uses.startsWith('actions/setup-node@'))
+      nodes.push(inputs['node-version'])
+  })
+  assert.equal(onlyMatrix.status, 0, onlyMatrix.logs)
+  assert.deepEqual(nodes, ['24.x', '22.18.0'])
+  assert.deepEqual(onlyMatrix.outputs, { 'source-sha': matrixSha, 'check-mode': 'full' })
+  assert.equal(onlyMatrix.steps.at(-1)?.name, `Full code checks (.github/xova.json) at ${matrixSha}`)
+})
+
+test('base and matrix rows replace cache settings and retain the requested runtime', (t) => {
+  const project = fixture(t)
+  project.write('bin/uv', '#!/bin/bash\nprintf "%s\\n" "$UV_CACHE_DIR"\n')
+  chmodSync(join(project.cwd, 'bin/uv'), 0o755)
+  project.write('uv.lock', 'python')
+  project.write('pnpm-lock.yaml', 'node')
+  const row = { 'os': 'ubuntu-latest', 'node-version': '22' }
+  const matrix = {
+    cache: {
+      npm: ['package.json', 'pnpm-lock.yaml'],
+    },
+    command: 'test -f installed',
+    include: [
+      row,
+      {
+        ...row,
+        cache: { uv: 'uv.lock' },
+      },
+      { ...row, cache: {} },
+    ],
+  }
+  project.write('.github/xova.json', {
+    schemaVersion: 1,
+    setup: {
+      'toolchain': 'mise',
+      'cache': { npm: 'unused.lock' },
+      'install-command': 'touch installed',
+    },
+    checks: {
+      cache: { pnpm: 'pnpm-lock.yaml' },
+      full: 'test -f installed',
+      matrix,
+    },
+  })
+  project.commit('ci: check with several cache policies')
+  const observed: string[] = []
+  const result = check(project, {}, (uses, inputs) => {
+    if (uses.startsWith('actions/setup-node@'))
+      observed.push(`node-${inputs['node-version']}`)
+    if (uses.startsWith('jdx/mise-action@'))
+      observed.push('mise')
+    if (uses.startsWith('actions/cache@')) {
+      observed.push(inputs.key.startsWith('uv-')
+        ? 'uv'
+        : inputs.key.split('-').at(-2)!)
+    }
+  }, {}, {
+    PATH: `${join(project.cwd, 'bin')}:${process.env.PATH}`,
+    UV_CACHE_DIR: join(project.cwd, 'uv-downloads'),
+  })
+  assert.equal(result.status, 0, result.logs)
+  assert.deepEqual(observed, [
+    'mise',
+    'pnpm',
+    'mise',
+    'node-22',
+    'npm',
+    'mise',
+    'node-22',
+    'uv',
+    'mise',
+    'node-22',
+  ])
+})
 
 test('config-driven builds expose the checked artifact with the selected upload settings', (t) => {
   const project = configured(t)
@@ -233,7 +385,6 @@ test('code and docs checks accept incomplete commands belonging only to other ta
   assert.equal(checked.status, 0, checked.logs)
   assert.equal(checked.outputs['source-sha'], code.git('rev-parse', 'HEAD'))
   const docs = configured(t, (config) => {
-    config.checks = {}
     config.npm = {}
   })
   const built = check(docs, { task: 'artifact' })
@@ -294,12 +445,13 @@ test('independent source guards reject installation and command mutations before
 test('standard workflows expose only configuration and runtime selectors', () => {
   const ci = workflow('ci')
   assert.equal(ci.on.workflow_call.inputs['detect-changes'].default, true)
-  assert.equal(ci.jobs.check.steps.at(-1)?.with.ctx, '${{ needs.plan.outputs.ctx }}')
+  assert.equal(ci.jobs.check.with.ctx, '${{ needs.plan.outputs.ctx }}')
   assert.equal(ci.jobs.build.steps.at(-1)?.with.ctx, '${{ needs.plan.outputs.ctx }}')
   const contracts = {
-    ci: ['config-file', 'detect-changes'],
+    ci: ['config-file', 'detect-changes', 'full'],
     tag: ['config-file', 'workflow-file'],
     check: [
+      'full',
       'config-file',
       'source-sha',
       'require-reachable',

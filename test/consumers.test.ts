@@ -64,7 +64,7 @@ test('standalone consumer hands the verified release files to the publisher by I
   const tagPlan = composite('prepare', project.cwd, { 'task': 'tag', 'expected-sha': sha }, { GITHUB_REF: 'refs/tags/v1.0.0' })
   assert.equal(tagPlan.status, 0, tagPlan.logs)
   const uploaded = new Map()
-  const packed = runJob(entry.jobs.assets, project, {
+  const packed = runJob(entry.jobs.build, project, {
     needs: { verify: tagPlan },
     github: { sha },
   }, { GITHUB_SHA: sha }, (uses, fields) => {
@@ -80,7 +80,8 @@ test('standalone consumer hands the verified release files to the publisher by I
     inputs,
     github: { sha },
     needs: {
-      assets: packed,
+      build: packed,
+      verify: tagPlan,
     },
   })
   const config = composite('prepare', project.cwd, { 'task': 'publish', 'expected-sha': publishInputs['expected-sha'] })

@@ -5,10 +5,13 @@ export function evaluateExpression(value: string, context: object): string | boo
   const expression = value.trim().replace(/^\$\{\{([\s\S]*)\}\}$/, '$1')
   const js = expression.replace(/'[^']*'|"[^"]*"|\.([a-z_][\w-]*)/gi, (match, key) => key
     ? `["${key}"]`
-    : match)
+    : match.replaceAll('\\', '\\\\'))
   const scope = {
     fromJSON: JSON.parse,
     toJSON: JSON.stringify,
+    join: (value: string | string[], separator: string) => Array.isArray(value)
+      ? value.join(separator)
+      : value,
     format: (text: string, ...args: unknown[]) => text.replace(/\{(\d+)\}/g, (_: string, index: string) => String(args[Number(index)])),
     ...context,
   }

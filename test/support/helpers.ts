@@ -25,6 +25,8 @@ export interface Step {
   'working-directory': string
 }
 export interface Job extends Step {
+  'strategy': { matrix: { include: string } }
+  'defaults'?: { run: { 'working-directory'?: string } }
   'steps': Step[]
   'needs': string | string[]
   'outputs': Fields

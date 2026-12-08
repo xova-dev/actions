@@ -14,7 +14,7 @@ export function readProject(env: NodeJS.ProcessEnv, file: string, task: string, 
   const input = json as InferInput<typeof projectSchema>
   const tasks = workflowPlan(input, config, task, env.GITHUB_REF, env.GITHUB_EVENT_NAME)
   const setup = {
-    code: { ...config.setup, cache: input.setup?.cache && config.setup.cache },
+    code: { ...config.setup, cache: config.checks?.cache },
     artifact: {
       ...config.setup,
       'install-command': config.artifact['install-command'],

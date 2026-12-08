@@ -7,6 +7,9 @@ inputs:
   node-version:
     description: Node version for the node toolchain.
     default: '24'
+  matrix-node-version:
+    description: Select the matrix row's Node version after preparing project tools.
+    default: ''
   install-command:
     description: Locked dependency installation command.
     default: npm ci
@@ -14,7 +17,7 @@ inputs:
     description: Project directory in the checkout.
     default: .
   cache:
-    description: JSON mapping pnpm, npm and uv to checkout-relative lockfiles or globs, or auto to detect pnpm or npm in the install directory.
+    description: JSON mapping pnpm, npm and uv to a checkout-relative path, glob or list of patterns, or auto to detect pnpm or npm in the install directory.
     default: '{}'
   cache-pnpm-verification:
     description: Reuse the pnpm lockfile verification log when this check caches pnpm.
@@ -27,15 +30,20 @@ runs:
       env:
         TOOLCHAIN: ${{ inputs.toolchain }}
       run: 'case "$TOOLCHAIN" in node|mise) ;; *) exit 1 ;; esac'
-    - uses: actions/setup-node@v7
-      if: inputs.toolchain == 'node'
-      with:
-        node-version: ${{ inputs.node-version }}
-        package-manager-cache: false
     - uses: jdx/mise-action@v5
       if: inputs.toolchain == 'mise'
       with:
         cache: true
+    - uses: actions/setup-node@v7
+      if: inputs.toolchain == 'node' || inputs.matrix-node-version != ''
+      with:
+        node-version: ${{ inputs.matrix-node-version || inputs.node-version }}
+        package-manager-cache: false
+    - uses: astral-sh/setup-uv@v7
+      if: inputs.toolchain == 'node' && inputs.cache != 'auto' && fromJSON(inputs.cache).uv
+      with:
+        working-directory: ${{ inputs.working-directory }}
+        enable-cache: false
     - name: Detect npm or pnpm lockfile
       id: caches
       if: inputs.cache == 'auto'
@@ -53,8 +61,10 @@ runs:
       env:
         ACTION_PATH: ${{ github.action_path }}
         CACHE_OS: ${{ runner.os }}
-        LOCK_HASH: ${{ hashFiles(fromJSON(steps.caches.outputs.cache || inputs.cache).npm) }}
-      run: node "$ACTION_PATH/dependency-cache.mjs" npm
+        LOCK_HASH: ${{ hashFiles(join(fromJSON(steps.caches.outputs.cache || inputs.cache).npm, fromJSON('"\n"'))) }}
+      run: |
+        directory=$(npm config get cache)
+        node "$ACTION_PATH/dependency-cache.mjs" npm "$directory"
     - name: Cache npm downloads
       if: steps.npm-cache.outputs.path
       uses: actions/cache@v6
@@ -69,8 +79,10 @@ runs:
       env:
         ACTION_PATH: ${{ github.action_path }}
         CACHE_OS: ${{ runner.os }}
-        LOCK_HASH: ${{ hashFiles(fromJSON(steps.caches.outputs.cache || inputs.cache).pnpm) }}
-      run: node "$ACTION_PATH/dependency-cache.mjs" pnpm
+        LOCK_HASH: ${{ hashFiles(join(fromJSON(steps.caches.outputs.cache || inputs.cache).pnpm, fromJSON('"\n"'))) }}
+      run: |
+        directory=$(pnpm store path --silent)
+        node "$ACTION_PATH/dependency-cache.mjs" pnpm "$directory"
     - name: Cache pnpm downloads
       if: steps.pnpm-cache.outputs.path
       uses: actions/cache@v6
@@ -81,19 +93,22 @@ runs:
       id: uv-cache
       if: fromJSON(steps.caches.outputs.cache || inputs.cache).uv
       shell: bash
+      working-directory: ${{ inputs.working-directory }}
       env:
-        LOCK_HASH: ${{ hashFiles(fromJSON(steps.caches.outputs.cache || inputs.cache).uv) }}
+        ACTION_PATH: ${{ github.action_path }}
+        CACHE_OS: ${{ runner.os }}
+        CACHE_ARCH: ${{ runner.arch }}
+        MISE_HASH: ${{ hashFiles('mise.toml', 'mise.lock') }}
+        LOCK_HASH: ${{ hashFiles(join(fromJSON(steps.caches.outputs.cache || inputs.cache).uv, fromJSON('"\n"'))) }}
       run: |
-        test -n "$LOCK_HASH"
-        cache_directory=$(uv cache dir)
-        test -n "$cache_directory"
-        printf 'path=%s\n' "$cache_directory" >> "$GITHUB_OUTPUT"
+        directory=$(uv cache dir)
+        node "$ACTION_PATH/dependency-cache.mjs" uv "$directory"
     - name: Cache uv downloads
-      if: fromJSON(steps.caches.outputs.cache || inputs.cache).uv
+      if: steps.uv-cache.outputs.path
       uses: actions/cache@v6
       with:
         path: ${{ steps.uv-cache.outputs.path }}
-        key: uv-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.toml', 'mise.lock') }}-${{ hashFiles(fromJSON(steps.caches.outputs.cache || inputs.cache).uv) }}
+        key: ${{ steps.uv-cache.outputs.key }}
     - name: Locate pnpm verification log
       id: verification
       if: inputs.cache-pnpm-verification == 'true' && fromJSON(steps.caches.outputs.cache || inputs.cache).pnpm
@@ -101,7 +116,7 @@ runs:
       working-directory: ${{ inputs.working-directory }}
       env:
         ACTION_PATH: ${{ github.action_path }}
-        LOCK_HASH: ${{ hashFiles(fromJSON(steps.caches.outputs.cache || inputs.cache).pnpm) }}
+        LOCK_HASH: ${{ hashFiles(join(fromJSON(steps.caches.outputs.cache || inputs.cache).pnpm, fromJSON('"\n"'))) }}
       run: node "$ACTION_PATH/pnpm-verification.mjs" prepare
     - name: Restore pnpm verification log
       id: restore-verification

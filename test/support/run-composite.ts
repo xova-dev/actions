@@ -63,7 +63,7 @@ export function composite(name: string, cwd: string, supplied: Inputs = {}, env:
   // Substitute GitHub's expression/hash service, not the cache actions themselves.
   function hashFiles(...patterns: string[]) {
     const files = [
-      ...new Set(patterns.flatMap(pattern => [
+      ...new Set(patterns.flatMap(pattern => pattern.split('\n')).flatMap(pattern => [
         ...globSync(pattern, { cwd }),
       ])),
     ].sort()

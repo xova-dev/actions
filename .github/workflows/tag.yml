@@ -24,20 +24,19 @@ jobs:
       config-file: ${{ inputs.config-file }}
       workflow-file: ${{ inputs.workflow-file }}
       plan-tag: true
-  assets:
+  build:
     needs: verify
     if: >-
-      ${{ !cancelled() && needs.verify.result == 'success' && fromJSON(needs.verify.outputs.ctx).plan.assets &&
+      ${{ !cancelled() && needs.verify.result == 'success' && fromJSON(needs.verify.outputs.ctx).plan.artifact &&
       (!fromJSON(needs.verify.outputs.ctx).plan.check || needs.verify.outputs.source-sha == github.sha) }}
     permissions:
       contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    outputs: &build-outputs
+    outputs:
       source-sha: ${{ steps.executed.outputs.source-sha }}
       artifact-id: ${{ steps.executed.outputs.artifact-id }}
-      artifact-status: ${{ steps.executed.outputs.artifact-id && 'built' || '' }}
-    steps: &build-steps
+    steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
@@ -49,11 +48,11 @@ jobs:
         with:
           ctx: ${{ needs.verify.outputs.ctx }}
   publish:
-    needs: [verify, assets]
+    needs: [verify, build]
     if: >-
       ${{ !cancelled() && needs.verify.result == 'success' && fromJSON(needs.verify.outputs.ctx).plan.publish &&
       (!fromJSON(needs.verify.outputs.ctx).plan.check || needs.verify.outputs.source-sha == github.sha) &&
-      (!fromJSON(needs.verify.outputs.ctx).plan.assets || (needs.assets.result == 'success' && needs.assets.outputs.artifact-status == 'built')) }}
+      (!fromJSON(needs.verify.outputs.ctx).plan.artifact || (needs.build.result == 'success' && needs.build.outputs.source-sha == github.sha && needs.build.outputs.artifact-id != '')) }}
     uses: ./.github/workflows/publish.yml
     permissions:
       contents: write
@@ -61,24 +60,13 @@ jobs:
     with:
       config-file: ${{ inputs.config-file }}
       expected-sha: ${{ github.sha }}
-      release-artifact-id: ${{ needs.assets.outputs.artifact-id }}
-  build:
-    needs: verify
-    if: >-
-      ${{ !cancelled() && needs.verify.result == 'success' && fromJSON(needs.verify.outputs.ctx).plan.artifact && !fromJSON(needs.verify.outputs.ctx).plan.assets &&
-      (!fromJSON(needs.verify.outputs.ctx).plan.check || needs.verify.outputs.source-sha == github.sha) }}
-    permissions:
-      contents: read
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    outputs: *build-outputs
-    steps: *build-steps
+      release-artifact-id: ${{ fromJSON(needs.verify.outputs.ctx).plan.assets && needs.build.outputs.artifact-id || '' }}
   deploy:
     needs: [verify, publish, build]
     if: >-
       ${{ !cancelled() && needs.verify.result == 'success' && fromJSON(needs.verify.outputs.ctx).plan.deploy &&
       needs.publish.result == 'success' && needs.publish.outputs.source-sha == github.sha &&
-      needs.build.result == 'success' && needs.build.outputs.artifact-status == 'built' }}
+      needs.build.result == 'success' && needs.build.outputs.source-sha == github.sha && needs.build.outputs.artifact-id != '' }}
     uses: ./.github/workflows/deploy.yml
     with:
       config-file: ${{ inputs.config-file }}

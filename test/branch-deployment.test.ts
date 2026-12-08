@@ -5,7 +5,7 @@ import process from 'node:process'
 import { test } from 'node:test'
 import { branchEligibility } from '../src/branch-deployment.ts'
 import { fixture, root, workflow } from './support/helpers.ts'
-import { check, runJob } from './support/run-check.ts'
+import { check, plannedCheck, runJob } from './support/run-check.ts'
 import { composite } from './support/run-composite.ts'
 
 test('two components build and deploy independently across a cancelled push, an obsolete rerun and an uncertain upload', (t) => {
@@ -182,7 +182,7 @@ if (url.searchParams.has('environment')) {
   assert.equal(build('api', a)['artifact-status'], 'built')
   historyError('/deployments', 'gh: Service Unavailable (HTTP 503)')
   assert.equal(requiredBuild(), 'true')
-  const checked = runJob(ci.check, project, scope, env, () => ({}))
+  const checked = plannedCheck(project, plan.outputs.ctx, false, env, () => ({}))
   assert.equal(checked.status, 0, checked.logs)
   assert.deepEqual(checked.outputs, { 'source-sha': b, 'check-mode': 'full' })
   assert.equal(build('api', a)['artifact-status'], 'built')

@@ -1,0 +1,107 @@
+name: Run planned project checks
+on:
+  workflow_call:
+    inputs:
+      ctx:
+        required: true
+        type: string
+      full:
+        description: Use the full profile for every configured matrix row.
+        type: boolean
+        default: false
+    outputs:
+      source-sha:
+        value: ${{ jobs.complete.outputs.source-sha || jobs.check.outputs.direct-sha }}
+      check-mode:
+        value: ${{ jobs.complete.outputs.source-sha && 'full' || (jobs.check.outputs.direct-sha && jobs.check.outputs.check-mode) || '' }}
+jobs:
+  check:
+    if: ${{ inputs.ctx == '' || fromJSON(inputs.ctx).plan.check.mode == 'docs' || fromJSON(inputs.ctx).config.checks.full }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      source-sha: ${{ steps.executed.outputs.source-sha }}
+      check-mode: ${{ steps.executed.outputs.check-mode }}
+      direct-sha: ${{ steps.executed.outputs.source-sha && (steps.executed.outputs.check-mode == 'docs' || !fromJSON(inputs.ctx).config.checks.matrix) && steps.executed.outputs.source-sha || '' }}
+    steps:
+      - name: Require a successful plan
+        if: inputs.ctx == ''
+        run: exit 1
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ fromJSON(inputs.ctx).source.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - id: executed
+        name: ${{ fromJSON(inputs.ctx).plan.check.mode == 'full' && !fromJSON(inputs.ctx).config.checks.matrix && format('Full code checks ({0}) at {1}', fromJSON(inputs.ctx).source.file, fromJSON(inputs.ctx).source.sha) || 'Check source' }}
+        uses: $/actions/check
+        with:
+          ctx: ${{ inputs.ctx }}
+  matrix:
+    needs: check
+    if: >-
+      ${{ !cancelled() && inputs.ctx != '' && fromJSON(inputs.ctx).plan.check.mode == 'full' && fromJSON(inputs.ctx).config.checks.matrix &&
+      ((fromJSON(inputs.ctx).config.checks.full && needs.check.result == 'success' && needs.check.outputs.source-sha == fromJSON(inputs.ctx).source.sha) ||
+      (!fromJSON(inputs.ctx).config.checks.full && needs.check.result == 'skipped')) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.ctx).config.checks.matrix.include }}
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ fromJSON(inputs.ctx).setup.code.working-directory }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ fromJSON(inputs.ctx).source.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        if: fromJSON(inputs.ctx).setup.code.toolchain == 'node' && hashFiles('pnpm-lock.yaml') != ''
+      - uses: $/actions/setup
+        with:
+          toolchain: ${{ fromJSON(inputs.ctx).setup.code.toolchain }}
+          matrix-node-version: ${{ matrix.node-version }}
+          working-directory: ${{ fromJSON(inputs.ctx).setup.code.working-directory }}
+          install-command: ${{ fromJSON(inputs.ctx).setup.code.install-command }}
+          cache: ${{ matrix.cache && toJSON(matrix.cache) || fromJSON(inputs.ctx).config.checks.matrix.cache && toJSON(fromJSON(inputs.ctx).config.checks.matrix.cache) || 'auto' }}
+      - uses: $/actions/cli
+        with:
+          command: source
+        env:
+          EXPECTED_SHA: ${{ fromJSON(inputs.ctx).source.sha }}
+      - name: Run matrix checks
+        env:
+          COMMAND: ${{ fromJSON(inputs.ctx).config.checks.matrix.command }}
+          XOVA_MATRIX_PROFILE: ${{ inputs.full && 'full' || matrix.profile }}
+        run: bash -e -o pipefail -c "$COMMAND"
+      - uses: $/actions/cli
+        with:
+          command: source
+        env:
+          EXPECTED_SHA: ${{ fromJSON(inputs.ctx).source.sha }}
+  complete:
+    needs: matrix
+    if: ${{ !cancelled() && inputs.ctx != '' && fromJSON(inputs.ctx).plan.check.mode == 'full' && fromJSON(inputs.ctx).config.checks.matrix }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    outputs:
+      source-sha: ${{ steps.confirm.outputs.source-sha }}
+    steps:
+      - id: confirm
+        name: ${{ format('Full code checks ({0}) at {1}', fromJSON(inputs.ctx).source.file, fromJSON(inputs.ctx).source.sha) }}
+        env:
+          MATRIX: ${{ needs.matrix.result }}
+          EXPECTED_SHA: ${{ fromJSON(inputs.ctx).source.sha }}
+        run: |
+          if [[ "$MATRIX" != success ]]; then
+            echo '::error::The full project check requires every matrix row to pass for the selected source.'
+            exit 1
+          fi
+          echo "source-sha=$EXPECTED_SHA" >> "$GITHUB_OUTPUT"

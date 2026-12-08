@@ -67,6 +67,36 @@ test('disabled caches need no lockfiles or uv and never skip installation', (t) 
   assert.ok(existsSync(join(project.cwd, 'installed')))
 })
 
+test('all matched inputs affect the cache key and unrelated files do not', (t) => {
+  const project = cached(t)
+  const cache = JSON.stringify({
+    uv: ['tests/**/uv.lock', 'compatibility.json'],
+  })
+  project.write('compatibility.json', 'first')
+  function key() {
+    const actions: string[] = []
+    let key = ''
+    const result = composite('setup', project.cwd, { cache, 'install-command': ':' }, project.env, (uses, inputs) => {
+      actions.push(uses.split('@')[0])
+      if (uses.startsWith('astral-sh/setup-uv@'))
+        assert.equal(inputs['enable-cache'], 'false')
+      if (uses.startsWith('actions/cache@'))
+        key = inputs.key
+    })
+    assert.equal(result.status, 0, result.logs)
+    assert.deepEqual(actions, ['actions/setup-node', 'astral-sh/setup-uv', 'actions/cache'])
+    return key
+  }
+  const initial = key()
+  project.write('README.md', 'updated')
+  assert.equal(key(), initial)
+  project.write('compatibility.json', 'second')
+  const updated = key()
+  assert.notEqual(updated, initial)
+  project.write('tests/skills/uv.lock', 'updated')
+  assert.notEqual(key(), updated)
+})
+
 test('automatic pnpm caching requires a local unambiguous lock and an available pnpm', (t) => {
   const project = fixture(t)
   project.write('docs/pnpm-lock.yaml', '')

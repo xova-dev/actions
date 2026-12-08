@@ -25,7 +25,7 @@ on:
         value: ${{ jobs.verify.outputs.ctx }}
       source-sha:
         description: Verified native SHA. A lookup-only miss returns an empty string.
-        value: ${{ jobs.verify.outputs.source-sha }}
+        value: ${{ jobs.result.outputs.source-sha }}
       run-id:
         description: ID of the complete CI run reused for this SHA. Empty when no run was reused.
         value: ${{ jobs.verify.outputs.run-id }}
@@ -38,7 +38,9 @@ jobs:
       actions: read
     outputs:
       ctx: ${{ steps.project.outputs.ctx }}
-      source-sha: ${{ steps.result.outputs.source-sha }}
+      fallback: ${{ steps.lookup.outputs.check }}
+      fallback-ctx: ${{ steps.project.outputs.ctx || steps.prepare.outputs.ctx }}
+      hit: ${{ steps.lookup.outputs.hit }}
       run-id: ${{ steps.lookup.outputs.hit == 'true' && steps.ci.outputs.run-id || '' }}
     steps:
       - uses: actions/checkout@v7
@@ -94,23 +96,32 @@ jobs:
           task: code
           expected-sha: ${{ github.sha }}
           config-file: ${{ inputs.config-file }}
-      - id: checked
-        if: steps.lookup.outputs.check == 'true'
-        uses: $/actions/check
-        with:
-          ctx: ${{ steps.project.outputs.ctx || steps.prepare.outputs.ctx }}
+  fallback:
+    needs: verify
+    if: needs.verify.outputs.fallback == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/internal-check.yml
+    with:
+      ctx: ${{ needs.verify.outputs.fallback-ctx }}
+  result:
+    needs: [verify, fallback]
+    if: ${{ !cancelled() && needs.verify.result == 'success' && (needs.verify.outputs.hit == 'true' || needs.verify.outputs.fallback == 'true') }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    outputs:
+      source-sha: ${{ steps.result.outputs.source-sha }}
+    steps:
       - id: result
-        if: *requires-check
         name: Confirm verification result
         env:
-          HIT: ${{ steps.lookup.outputs.hit }}
-          CHECKED_SHA: ${{ steps.checked.outputs.source-sha }}
-          CHECK_MODE: ${{ steps.checked.outputs.check-mode }}
-          LOOKUP_ONLY: ${{ inputs.lookup-only }}
+          HIT: ${{ needs.verify.outputs.hit }}
+          FALLBACK: ${{ needs.fallback.result }}
+          CHECKED_SHA: ${{ needs.fallback.outputs.source-sha }}
+          CHECK_MODE: ${{ needs.fallback.outputs.check-mode }}
         run: |
-          if [[ "$HIT" == true || ( "$CHECK_MODE" == full && "$CHECKED_SHA" == "$GITHUB_SHA" ) ]]; then
-            echo "source-sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
-          elif [[ "$LOOKUP_ONLY" != true ]]; then
+          if [[ "$HIT" != true && ( "$FALLBACK" != success || "$CHECK_MODE" != full || "$CHECKED_SHA" != "$GITHUB_SHA" ) ]]; then
             echo '::error::Missing full verification for the native SHA.'
             exit 1
           fi
+          echo "source-sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"

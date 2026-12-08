@@ -15,12 +15,14 @@ const uploadedId = '12345678901'
 function assertReadOnlyBoundary(ci: Workflow, shared: Workflow, definition: Action, setup = action('setup')) {
   assert.deepEqual(ci.permissions, { contents: 'read' })
   assert.deepEqual(shared.jobs.check.permissions, { contents: 'read' })
-  assert.equal(shared.jobs.check.steps.find(step => step.id === 'prepare')?.uses, '$/actions/prepare')
+  assert.equal(shared.jobs.plan.steps.find(step => step.id === 'prepare')?.uses, '$/actions/prepare')
   assert.equal(ci.env, undefined)
   assert.equal(shared.env, undefined)
   const allowed = new Set([
     'actions/checkout',
     'actions/setup-node',
+    'pnpm/action-setup',
+    'astral-sh/setup-uv',
     'jdx/mise-action',
     'actions/cache',
     'actions/cache/restore',
@@ -70,13 +72,14 @@ function assertReadOnlyBoundary(ci: Workflow, shared: Workflow, definition: Acti
     ci.jobs.docs,
     ci.jobs.verify,
     ...Object.values(shared.jobs),
+    ...Object.values(workflow('internal-check').jobs).filter(job => job.steps),
     workflow('artifact').jobs.artifact,
   ]) {
     assert.equal(job.environment, undefined)
     assert.equal(job.secrets, undefined)
     assert.equal(job.env, undefined)
     assert.equal(job['continue-on-error'], undefined)
-    if (job.permissions)
+    if (job.permissions && Object.keys(job.permissions).length)
       assert.deepEqual(job.permissions, { contents: 'read' })
     inspect(job.steps || [])
   }
@@ -117,7 +120,7 @@ test('CI integration rejects nested publishers, elevated grants and production e
   for (const mutate of [
     ({ definition }) => definition.runs.steps.push({ uses: '$/actions/publish-npm' } as Step),
     ({ shared }) => { shared.jobs.check.permissions = { contents: 'write' } },
-    ({ shared }) => { shared.jobs.check.steps.push({ uses: './.github/workflows/publish.yml' } as Step) },
+    ({ shared }) => { shared.jobs.plan.steps.push({ uses: './.github/workflows/publish.yml' } as Step) },
     ({ setup }) => { setup.runs.steps.push({ uses: '$/actions/publish-npm' } as Step) },
     ({ ci }) => { ci.jobs.code.permissions = { 'id-token': 'write' } },
     ({ ci }) => { ci.jobs.docs.environment = 'production' },
@@ -147,9 +150,11 @@ test('a failed plan fails the required check before checkout or project commands
     },
   }
   assert.equal(evaluateExpression(job.if, scope), true)
-  const result = runJob(job, project, scope, {}, () => assert.fail('Project checkout ran after plan failure'))
+  const result = runJob(workflow('internal-check').jobs.check, project, {
+    inputs: { ctx: '' },
+  }, {}, () => assert.fail('Project checkout ran after plan failure'))
   assert.equal(result.status, 1)
-  assert.deepEqual(result.outputs, {})
+  assert.equal(result.outputs['source-sha'], undefined)
 })
 
 test('example verification gates standard CI on PRs and pushes while dispatch runs only the standalone project check', (t) => {

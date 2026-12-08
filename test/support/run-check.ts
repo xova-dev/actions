@@ -100,7 +100,93 @@ export function check(project: Fixture, supplied: Inputs = {}, hosted: HostedAct
       outputs,
     }
   }
-  return runJob(job, project, scope, environment, hosted)
+  if (kind === 'artifact')
+    return runJob(job, project, scope, environment, hosted)
+  const plan = runJob(definition.jobs.plan, project, scope, environment, hosted)
+  if (plan.status !== 0)
+    return { ...plan, outputs: {} }
+  needs.plan = { result: 'success', outputs: plan.outputs }
+  const call = resolveFields(job.with, scope)
+  return plannedCheck(project, call.ctx, call.full === 'true', environment, hosted)
+}
+
+// Execute the reusable workflow's configured rows locally, substituting only hosted actions.
+export function plannedCheck(project: Fixture, ctx: string, full: boolean, environment: NodeJS.ProcessEnv, hosted: HostedAction): CheckResult {
+  const definition = workflow('internal-check')
+  const inputs = { ctx, full }
+  const runBase = evaluateExpression(definition.jobs.check.if, { inputs })
+  const base = runBase
+    ? runJob(definition.jobs.check, project, { inputs }, environment, hosted)
+    : {
+        status: 0,
+        outputs: { 'direct-sha': '' },
+        steps: [],
+        logs: '',
+      }
+  const needs = {
+    check: {
+      result: base.status !== 0
+        ? 'failure'
+        : runBase ? 'success' : 'skipped',
+      outputs: base.outputs,
+    },
+    matrix: { result: 'skipped', outputs: {} },
+  }
+  const scope = {
+    inputs,
+    needs,
+    cancelled: () => false,
+  }
+  const matrix = definition.jobs.matrix
+  const steps = [...base.steps]
+  if (evaluateExpression(matrix.if, scope)) {
+    needs.matrix.result = 'success'
+    const rows = evaluateExpression(matrix.strategy.matrix.include, scope) as unknown as Fields[]
+    for (const row of rows) {
+      const context = {
+        ...scope,
+        matrix: row,
+        hashFiles: () => '',
+      }
+      const runner = runJob(matrix, project, context, { ...environment }, hosted)
+      steps.push(...runner.steps)
+      if (runner.status !== 0)
+        needs.matrix.result = 'failure'
+    }
+  }
+  if (base.status !== 0)
+    return { ...base, outputs: {}, steps }
+  const complete = evaluateExpression(definition.jobs.complete.if, scope)
+    ? runJob(definition.jobs.complete, project, scope, environment, hosted)
+    : {
+        status: 0,
+        outputs: { 'source-sha': '' },
+        logs: '',
+        steps: [],
+      }
+  if (complete.status !== 0) {
+    return {
+      ...complete,
+      steps: [
+        ...steps,
+        ...complete.steps,
+      ],
+    }
+  }
+  const jobs = { ...needs, complete }
+  const outputs = Object.fromEntries(Object.entries(definition.on.workflow_call.outputs).map(([key, field]) => [
+    key,
+    interpolate(field.value, { jobs }),
+  ]))
+  return {
+    status: 0,
+    outputs,
+    steps: [
+      ...steps,
+      ...complete.steps,
+    ],
+    logs: complete.logs,
+  }
 }
 
 export function runJob(job: Job, project: Fixture, context: object, environment: NodeJS.ProcessEnv, hosted: HostedAction): CheckResult {
@@ -134,7 +220,8 @@ export function runJob(job: Job, project: Fixture, context: object, environment:
     else {
       const outputPath = join(project.cwd, '.git', 'job-step-output')
       writeFileSync(outputPath, '')
-      const executed = runStep(step.run, join(project.cwd, interpolate(step['working-directory'] || '.', scope)), {
+      const directory = step['working-directory'] || job.defaults?.run['working-directory'] || '.'
+      const executed = runStep(step.run, join(project.cwd, interpolate(directory, scope)), {
         ...environment,
         ...resolveFields(step.env, scope),
         GITHUB_OUTPUT: outputPath,
