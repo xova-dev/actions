@@ -6,7 +6,6 @@ type Outputs = Record<string, string | boolean | undefined>
 type Command = (env: NodeJS.ProcessEnv) => Outputs | Promise<Outputs>
 const commands = {
   'source': async () => (await import('./git.ts')).source,
-  'select-deployment-build': async () => (await import('./artifact-selection.ts')).selectDeploymentBuild,
   'checked-ci': async () => (await import('./checked-ci.ts')).checkedCI,
   'check-deployment-eligibility': async () => (await import('./check-release-eligibility.ts')).checkDeploymentEligibility,
   'check-release-notes': async () => (await import('./github-release.ts')).checkReleaseNotes,

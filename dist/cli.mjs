@@ -4,7 +4,6 @@ import { required } from "./env.mjs";
 // src/cli.ts
 const commands = {
 	"source": async () => (await import("./git.mjs")).source,
-	"select-deployment-build": async () => (await import("./artifact-selection.mjs")).selectDeploymentBuild,
 	"checked-ci": async () => (await import("./checked-ci.mjs")).checkedCI,
 	"check-deployment-eligibility": async () => (await import("./check-release-eligibility.mjs")).checkDeploymentEligibility,
 	"check-release-notes": async () => (await import("./github-release.mjs")).checkReleaseNotes,

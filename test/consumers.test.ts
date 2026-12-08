@@ -171,7 +171,7 @@ test('Downloads CI supersedes only earlier runs of the same PR', () => {
   }
 })
 
-test('download-only CI needs contents read and only the history lookup inherits optional grants in the check workflow', () => {
+test('download-only CI needs contents read and both planners inherit optional history grants', () => {
   const downloads = exampleWorkflow('downloads', 'ci')
   const pages = exampleWorkflow('monorepo', 'ci')
   const ci = workflow('ci')
@@ -195,17 +195,15 @@ test('download-only CI needs contents read and only the history lookup inherits 
   assert.deepEqual(Object.keys(pages.jobs), ['ci'])
   assert.equal(pages.jobs.ci.permissions.actions, 'read')
   assert.equal(pages.jobs.ci.permissions.deployments, 'read')
-  assert.deepEqual(ci.jobs.plan.permissions, read)
   assert.deepEqual(ci.jobs.build.permissions, read)
-  for (const planner of [ci.jobs.history, workflow('prepare').jobs.plan]) {
+  for (const planner of [ci.jobs.plan, workflow('prepare').jobs.plan]) {
     assert.equal(planner.permissions, undefined)
     assert.deepEqual(planner.steps.flatMap(step => step.uses || []), [
       'actions/checkout@v7',
-      planner === ci.jobs.history
-        ? '$/actions/cli'
-        : '$/actions/prepare',
+      '$/actions/prepare',
     ])
     assert.equal(planner.steps.find(step => step.uses?.startsWith('actions/checkout@'))!.with['persist-credentials'], false)
+    assert.equal(planner.steps.find(step => step.id === 'prepare')!.env.GH_TOKEN, '${{ github.token }}')
   }
   assert.deepEqual(workflow('artifact').jobs.artifact.permissions, read)
 })

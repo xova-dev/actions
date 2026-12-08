@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import process from 'node:process'
 import { test } from 'node:test'
 import { branchEligibility } from '../src/branch-deployment.ts'
+import { evaluateExpression } from './support/expressions.ts'
 import { fixture, root, workflow } from './support/helpers.ts'
 import { check, plannedCheck, runJob } from './support/run-check.ts'
 import { composite } from './support/run-composite.ts'
@@ -162,27 +163,36 @@ if (url.searchParams.has('environment')) {
   }
   const inputs = { 'config-file': '.github/xova-api.json', 'detect-changes': true }
   const env = { GITHUB_SHA: b, GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main' }
-  const plan = runJob(ci.plan, project, { inputs, github }, env, () => ({}))
-  assert.equal(plan.status, 0, plan.logs)
-  assert.equal(JSON.parse(plan.outputs.ctx).previous.deployment.status, 'pending')
-  const scope = {
-    inputs,
-    github,
-    needs: {
-      plan: { result: 'success', outputs: plan.outputs },
-    },
-  }
-  function requiredBuild() {
-    const history = runJob(ci.history, project, scope, env, () => ({}))
-    assert.equal(history.status, 0, history.logs)
-    return history.outputs.required
+  function ciPlan() {
+    const summary = join(project.cwd, '.git', 'fixture-job-summary')
+    writeFileSync(summary, '')
+    const plan = runJob(ci.plan, project, { inputs, github }, env, () => ({}))
+    assert.equal(plan.status, 0, plan.logs)
+    const ctx = JSON.parse(plan.outputs.ctx)
+    assert.equal(evaluateExpression(ci.build.if, {
+      github,
+      cancelled: () => false,
+      needs: {
+        plan: { result: 'success', outputs: plan.outputs },
+        check: {
+          result: 'success',
+          outputs: { 'source-sha': b },
+        },
+      },
+    }), ctx.plan.artifact.required)
+    assert.equal(/^Planned delivery stages: deploy$/m.test(readFileSync(summary, 'utf8')), ctx.plan.artifact.required)
+    return ctx
   }
   historyError('/deployments', 'gh: API rate limit exceeded (HTTP 403)')
-  assert.equal(requiredBuild(), 'true')
+  assert.equal(ciPlan().plan.artifact.required, true)
   assert.equal(build('api', a)['artifact-status'], 'built')
   historyError('/deployments', 'gh: Service Unavailable (HTTP 503)')
-  assert.equal(requiredBuild(), 'true')
-  const checked = plannedCheck(project, { ctx: plan.outputs.ctx }, env, () => ({}))
+  const fallback = ciPlan()
+  assert.equal(fallback.plan.artifact.required, true)
+  assert.equal(fallback.previous.deployment.status, 'unknown')
+  const checked = plannedCheck(project, {
+    ctx: JSON.stringify(fallback),
+  }, env, () => ({}))
   assert.equal(checked.status, 0, checked.logs)
   assert.deepEqual(checked.outputs, { 'source-sha': b, 'check-mode': 'full' })
   assert.equal(build('api', a)['artifact-status'], 'built')
@@ -203,7 +213,9 @@ if (url.searchParams.has('environment')) {
     ...load(),
     historyError: null,
   })
-  assert.equal(requiredBuild(), 'false')
+  const unchanged = ciPlan()
+  assert.deepEqual(unchanged.previous.deployment, { status: 'confirmed', sha: original })
+  assert.deepEqual(unchanged.plan.artifact, { required: false, reason: 'No configured build input changed' })
   assert.equal(check(project, customInputs, undefined, pushEvent).outputs['artifact-status'], 'skipped')
   assert.equal(eligible(b), true)
   deployment(b, 'handbook', 'success', 'success')

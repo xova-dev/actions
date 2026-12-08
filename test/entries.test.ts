@@ -89,26 +89,6 @@ const files = { ...site, provider: 'none', kind: 'release-assets' }
 test('CI selects code, downloads or branch deployment for the exact event', (t) => {
   assert.deepEqual(entry(t, 'ci', { checks }), ['check'])
   assert.deepEqual(entry(t, 'ci', { artifact: files }), ['build'])
-  const selective = {
-    checks,
-    artifact: {
-      ...branch,
-      'build-paths': ['docs/**'],
-    },
-  }
-  for (const required of ['true', 'false']) {
-    const jobs = entry(t, 'ci', selective, {
-      results: {
-        history: {
-          result: 'success',
-          outputs: { required },
-        },
-      },
-    })
-    assert.deepEqual(jobs, required === 'true'
-      ? ['check', 'history', 'build', 'deploy']
-      : ['check', 'history'])
-  }
   const config = { checks, artifact: branch }
   for (const event of ['push', 'schedule', 'workflow_dispatch'])
     assert.deepEqual(entry(t, 'ci', config, { event }), ['check', 'build', 'deploy'])

@@ -1,7 +1,4 @@
-import { appendFileSync } from 'node:fs'
-import { readDeploymentHistory } from './branch-deployment.ts'
-import { required } from './env.ts'
-import { configPaths, git, source } from './git.ts'
+import { git } from './git.ts'
 
 export function comparison(base: string, pr: boolean) {
   if (!/^[\da-f]{40}$/.test(base) || /^0+$/.test(base))
@@ -31,15 +28,4 @@ export function buildDecision(paths: string[], patterns: string[] | undefined, b
       throw error
     return { required: true, reason: 'A configured build input changed' }
   }
-}
-
-export function selectDeploymentBuild(env: NodeJS.ProcessEnv) {
-  source(env)
-  const paths = configPaths(required(env, 'CONFIG_FILE'))
-  const patterns: string[] = JSON.parse(required(env, 'BUILD_PATHS'))
-  const baseline = readDeploymentHistory(env)['base-sha']
-  const decision = buildDecision(paths, patterns, comparison(baseline, false))
-  if (env.GITHUB_STEP_SUMMARY)
-    appendFileSync(env.GITHUB_STEP_SUMMARY, `Deployment baseline: ${baseline || 'unconfirmed'}\n\nArtifact: **${decision.required ? 'build' : 'skip'}** — ${decision.reason}\n`)
-  return { required: decision.required }
 }

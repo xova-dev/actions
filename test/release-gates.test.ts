@@ -238,19 +238,25 @@ test('custom and planned tag verification return the same full evidence on a mis
   assert.equal(lookup.status, 0, lookup.logs)
   assert.equal(lookup.outputs['source-sha'], '')
   assert.equal(lookup.outputs['run-id'], '')
+  const summary = () => readFileSync(join(project.cwd, 'step-summary'), 'utf8')
+  assert.match(summary(), /Lookup only: no reusable CI evidence found/)
+  assert.doesNotMatch(summary(), /Fallback full checks passed/)
   assert.equal(existsSync(join(project.cwd, 'verified')), false)
   for (const planned of [false, true]) {
     const run = verify(planned, false)
     assert.equal(run.status, 0, run.logs)
     assert.equal(run.outputs['source-sha'], source)
     assert.equal(run.outputs['run-id'], '')
+    assert.ok(summary().includes(`Fallback full checks passed.\n\nSource SHA: ${source}`))
     assert.equal(existsSync(join(project.cwd, 'verified')), true)
     assert.equal(run.steps.filter(step => ['project', 'prepare'].includes(step.name)).length, 0)
   }
   project.write('fail-platform', '')
+  writeFileSync(join(project.cwd, 'step-summary'), '')
   const failed = verify(true, false)
   assert.notEqual(failed.status, 0)
   assert.ok(!failed.outputs['source-sha'])
+  assert.doesNotMatch(summary(), /Fallback full checks passed/)
 })
 
 test('a verification miss runs complete checks from a docs-only CI plan', (t) => {
@@ -308,6 +314,7 @@ test('lookup-only queries reusable evidence when checks belong to the caller', (
     GITHUB_SHA: source,
     GITHUB_REF: 'refs/tags/v1',
     GITHUB_EVENT_NAME: 'push',
+    GITHUB_SERVER_URL: 'https://github.example.invalid',
     PATH: `${join(project.cwd, 'bin')}:${process.env.PATH}`,
   }
   const prepared = composite('prepare', project.cwd, { 'task': 'tag', 'expected-sha': source }, environment)
@@ -348,6 +355,7 @@ esac
   const hit = verify(true)
   assert.equal(hit.outputs['source-sha'], source)
   assert.equal(hit.outputs['run-id'], '42')
+  assert.ok(readFileSync(join(project.cwd, 'step-summary'), 'utf8').includes(`Reused [CI run 42](https://github.example.invalid/fixture/project/actions/runs/42).\n\nSource SHA: ${source}`))
   project.write('runs.json', [
     { workflow_runs: [] },
   ])

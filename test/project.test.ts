@@ -84,6 +84,23 @@ test('prepare reports the rejected field and exports no outputs', (t) => {
   assert.deepEqual(result.outputs, {})
 })
 
+test('manual code checks omit deployment from the summary while a standalone deploy lists it', (t) => {
+  const config = settings()
+  config.artifact['deployment-branch'] = 'main'
+  const project = configured(t, config)
+  const env = { GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_REF: 'refs/heads/main' }
+  const summary = join(project.cwd, '.git', 'fixture-job-summary')
+  const code = project.read('code', {}, env)
+  assert.equal(code.status, 0, code.logs)
+  const codeSummary = readFileSync(summary, 'utf8')
+  assert.match(codeSummary, /Planned check jobs: base/)
+  assert.doesNotMatch(codeSummary, /Planned delivery stages:.*deploy/)
+
+  const deploy = project.read('deploy', {}, env)
+  assert.equal(deploy.status, 0, deploy.logs)
+  assert.match(readFileSync(summary, 'utf8'), /^Planned delivery stages: deploy$/m)
+})
+
 test('delivery stages reject a different checkout, repository or modified prepared configuration', (t) => {
   const project = configured(t)
   const prepared = project.read('tag', {}, { GITHUB_REF: 'refs/tags/v1' })

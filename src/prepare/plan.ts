@@ -28,6 +28,21 @@ function checkMode(project: Project, base: string) {
   return { mode: 'full', reason: 'Empty diff or changes outside docs.paths' } as const
 }
 
+function planCheck(project: Project, base: string) {
+  const checks = project.config.checks
+  if (!checks)
+    throw new Error('A check plan requires configured checks.')
+  const selection = checkMode(project, base)
+  const full = {
+    base: 'full' in checks,
+    matrix: Boolean(checks.matrix),
+  }
+  const selected = selection.mode === 'docs'
+    ? { base: true, matrix: false }
+    : full
+  return { ...selection, selected, full }
+}
+
 export function createPlan(project: Project, previous: ReturnType<typeof readPrevious>, task: string, detect: boolean) {
   const pr = project.source.event === 'pull_request'
   const push = project.source.event === 'push'
@@ -43,7 +58,7 @@ export function createPlan(project: Project, previous: ReturnType<typeof readPre
       : ''
   const entry = task === 'ci' || task === 'tag'
   const check = task === 'code' || (entry && project.tasks.code)
-    ? checkMode(project, eventBase)
+    ? planCheck(project, eventBase)
     : null
   const build = task === 'artifact' || (entry && project.tasks.build)
     ? buildDecision(project.paths, project.config.artifact['build-paths'], artifactBase)

@@ -113,19 +113,24 @@ jobs:
           artifact-id: ${{ inputs.artifact-id }}
           artifact-name: ${{ inputs.artifact-name }}
         if: steps.policy.outputs.eligible == 'true'
-      - &deployment-summary
-          name: Report deployment result
-          if: always()
-          env:
-            STATUS: ${{ job.status }}
-            ELIGIBLE: ${{ steps.policy.outputs.eligible }}
-            SOURCE_SHA: ${{ fromJSON(inputs.ctx).source.sha }}
-          run: |
-            result="$STATUS"
-            if [[ "$STATUS" == success ]]; then
-              if [[ "$ELIGIBLE" == true ]]; then result=deployed; else result='skipped by deployment policy'; fi
-            fi
-            printf 'Deployment of %s — %s\n' "$SOURCE_SHA" "$result" >> "$GITHUB_STEP_SUMMARY"
+      - name: Report deployment result
+        if: always()
+        env:
+          TARGET: ${{ inputs.target }}
+          STATUS: ${{ job.status }}
+          ELIGIBLE: ${{ steps.policy.outputs.eligible }}
+          SOURCE_SHA: ${{ fromJSON(inputs.ctx).source.sha }}
+          DEPLOYMENT_URL: ${{ steps.deployment.outputs.url }}
+        run: &deployment-summary |
+          result="$STATUS"
+          if [[ "$STATUS" == success ]]; then
+            result=deployed
+            if [[ "$TARGET" == production && "$ELIGIBLE" != true ]]; then result='skipped by deployment policy'; fi
+          fi
+          {
+            printf 'Deployment target: **%s**\n\nResult: **%s**\n\nSource SHA: %s\n' "$TARGET" "$result" "$SOURCE_SHA"
+            if [[ "$result" == deployed && -n "$DEPLOYMENT_URL" ]]; then printf '\nURL: %s\n' "$DEPLOYMENT_URL"; fi
+          } >> "$GITHUB_STEP_SUMMARY"
     needs: validate
     if: inputs.target == 'production' && needs.validate.outputs.provider == 'github-pages'
   cloudflare:
@@ -179,7 +184,15 @@ jobs:
           project-name: ${{ fromJSON(needs.validate.outputs.config).artifact.project-name }}
           api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      - *deployment-summary
+      - name: Report deployment result
+        if: always()
+        env:
+          TARGET: ${{ inputs.target }}
+          STATUS: ${{ job.status }}
+          ELIGIBLE: ${{ steps.policy.outputs.eligible }}
+          SOURCE_SHA: ${{ fromJSON(inputs.ctx).source.sha }}
+          DEPLOYMENT_URL: ${{ steps.worker.outputs.url || steps.pages.outputs.url }}
+        run: *deployment-summary
     needs: validate
     if: inputs.target == 'production' && (needs.validate.outputs.provider == 'cloudflare-workers' || needs.validate.outputs.provider == 'cloudflare-pages')
   preview:
@@ -224,9 +237,11 @@ jobs:
           wrangler-config: ${{ fromJSON(needs.validate.outputs.config).artifact.wrangler-config }}
           api-token: ${{ secrets.CLOUDFLARE_PREVIEW_API_TOKEN }}
           account-id: ${{ secrets.CLOUDFLARE_PREVIEW_ACCOUNT_ID }}
-      - name: Report the preview URL
+      - name: Report deployment result
+        if: always()
         env:
-          PREVIEW_URL: ${{ steps.wrangler.outputs.url }}
+          TARGET: ${{ inputs.target }}
+          STATUS: ${{ job.status }}
           SOURCE_SHA: ${{ fromJSON(inputs.ctx).source.sha }}
-        run: |
-          printf 'Preview of %s\n\n%s\n' "$SOURCE_SHA" "$PREVIEW_URL" >> "$GITHUB_STEP_SUMMARY"
+          DEPLOYMENT_URL: ${{ steps.wrangler.outputs.url }}
+        run: *deployment-summary

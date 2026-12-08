@@ -61,6 +61,8 @@ jobs:
             echo 'hit=true' >> "$GITHUB_OUTPUT"
           elif [[ "$LOOKUP_ONLY" != true ]]; then
             echo 'check=true' >> "$GITHUB_OUTPUT"
+          else
+            printf 'Lookup only: no reusable CI evidence found.\n\nSource SHA: %s\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
           fi
   fallback:
     needs: verify
@@ -83,12 +85,19 @@ jobs:
         name: Confirm verification result
         env:
           HIT: ${{ needs.verify.outputs.hit }}
+          CI_RUN_ID: ${{ needs.verify.outputs.run-id }}
           FALLBACK: ${{ needs.fallback.result }}
           CHECKED_SHA: ${{ needs.fallback.outputs.source-sha }}
           CHECK_MODE: ${{ needs.fallback.outputs.check-mode }}
         run: |
-          if [[ "$HIT" != true && ( "$FALLBACK" != success || "$CHECK_MODE" != full || "$CHECKED_SHA" != "$GITHUB_SHA" ) ]]; then
+          if [[ "$HIT" == true ]]; then
+            printf 'Reused [CI run %s](%s/%s/actions/runs/%s).\n' "$CI_RUN_ID" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$CI_RUN_ID" >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$FALLBACK" == success && "$CHECK_MODE" == full && "$CHECKED_SHA" == "$GITHUB_SHA" ]]; then
+            echo 'Fallback full checks passed.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            printf 'Fallback did not verify the full source checks.\n\nSource SHA: %s\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
             echo '::error::Missing full verification for the native SHA.'
             exit 1
           fi
+          printf '\nSource SHA: %s\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
           echo "source-sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"

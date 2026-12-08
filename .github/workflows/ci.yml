@@ -23,8 +23,6 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   plan:
-    permissions:
-      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -38,7 +36,7 @@ jobs:
       - id: prepare
         uses: $/actions/prepare
         env:
-          XOVA_DEFER_DEPLOYMENT_HISTORY: 'true'
+          GH_TOKEN: ${{ github.token }}
         with:
           task: ci
           expected-sha: ${{ github.sha }}
@@ -54,36 +52,10 @@ jobs:
     with:
       ctx: ${{ needs.plan.outputs.ctx }}
       full: ${{ inputs.full }}
-  history:
-    name: Compare deployed source
-    needs: plan
-    if: fromJSON(needs.plan.outputs.ctx).previous.deployment.status == 'pending'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      required: ${{ steps.select.outputs.required }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - id: select
-        uses: $/actions/cli
-        with:
-          command: select-deployment-build
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EXPECTED_SHA: ${{ github.sha }}
-          CONFIG_FILE: ${{ inputs.config-file }}
-          BUILD_PATHS: ${{ toJSON(fromJSON(needs.plan.outputs.ctx).config.artifact.build-paths) }}
-          PROVIDER: ${{ fromJSON(needs.plan.outputs.ctx).config.artifact.provider }}
-          DEPLOYMENT_ENVIRONMENT: ${{ fromJSON(needs.plan.outputs.ctx).config.artifact.environment }}
   build:
-    needs: [plan, check, history]
+    needs: [plan, check]
     if: >-
       ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.ctx).plan.artifact && fromJSON(needs.plan.outputs.ctx).plan.artifact.required &&
-      (needs.history.result == 'skipped' || (needs.history.result == 'success' && needs.history.outputs.required == 'true')) &&
       (!fromJSON(needs.plan.outputs.ctx).plan.check || (needs.check.result == 'success' && needs.check.outputs.source-sha == github.sha)) }}
     permissions:
       contents: read

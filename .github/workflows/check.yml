@@ -21,8 +21,8 @@ on:
 jobs:
   check:
     if: >-
-      ${{ inputs.ctx == '' || (inputs.require-full-check && !fromJSON(inputs.ctx).plan.check) ||
-      (!inputs.require-full-check && fromJSON(inputs.ctx).plan.check.mode == 'docs') || fromJSON(inputs.ctx).config.checks.full }}
+      ${{ inputs.ctx == '' || (!fromJSON(inputs.ctx).plan.check && (inputs.require-full-check || fromJSON(inputs.ctx).config.checks.full)) ||
+      (fromJSON(inputs.ctx).plan.check && fromJSON(inputs.ctx).plan.check[inputs.require-full-check && 'full' || 'selected'].base) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -30,7 +30,7 @@ jobs:
     outputs:
       source-sha: ${{ steps.executed.outputs.source-sha }}
       check-mode: ${{ steps.executed.outputs.check-mode }}
-      direct-sha: ${{ steps.executed.outputs.source-sha && (steps.executed.outputs.check-mode == 'docs' || !fromJSON(inputs.ctx).config.checks.matrix) && steps.executed.outputs.source-sha || '' }}
+      direct-sha: ${{ steps.executed.outputs.source-sha && !fromJSON(inputs.ctx).plan.check[inputs.require-full-check && 'full' || 'selected'].matrix && steps.executed.outputs.source-sha || '' }}
     steps:
       - name: Require a prepared check plan
         if: inputs.ctx == '' || (inputs.require-full-check && !fromJSON(inputs.ctx).plan.check)
@@ -43,7 +43,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - id: executed
-        name: ${{ (inputs.require-full-check || fromJSON(inputs.ctx).plan.check.mode == 'full') && !fromJSON(inputs.ctx).config.checks.matrix && format('Full code checks ({0}) at {1}', fromJSON(inputs.ctx).source.file, fromJSON(inputs.ctx).source.sha) || 'Check source' }}
+        name: ${{ (inputs.require-full-check || fromJSON(inputs.ctx).plan.check.mode == 'full') && !fromJSON(inputs.ctx).plan.check.full.matrix && format('Full code checks ({0}) at {1}', fromJSON(inputs.ctx).source.file, fromJSON(inputs.ctx).source.sha) || 'Check source' }}
         uses: $/actions/check
         with:
           ctx: ${{ inputs.ctx }}
@@ -51,9 +51,9 @@ jobs:
   matrix:
     needs: check
     if: >-
-      ${{ !cancelled() && inputs.ctx != '' && fromJSON(inputs.ctx).plan.check && (inputs.require-full-check || fromJSON(inputs.ctx).plan.check.mode == 'full') && fromJSON(inputs.ctx).config.checks.matrix &&
-      ((fromJSON(inputs.ctx).config.checks.full && needs.check.result == 'success' && needs.check.outputs.source-sha == fromJSON(inputs.ctx).source.sha) ||
-      (!fromJSON(inputs.ctx).config.checks.full && needs.check.result == 'skipped')) }}
+      ${{ !cancelled() && inputs.ctx != '' && fromJSON(inputs.ctx).plan.check && fromJSON(inputs.ctx).plan.check[inputs.require-full-check && 'full' || 'selected'].matrix &&
+      ((needs.check.result == 'success' && needs.check.outputs.source-sha == fromJSON(inputs.ctx).source.sha) ||
+      (needs.check.result == 'skipped' && !fromJSON(inputs.ctx).plan.check.full.base)) }}
     strategy:
       fail-fast: false
       matrix:
@@ -97,7 +97,7 @@ jobs:
           EXPECTED_SHA: ${{ fromJSON(inputs.ctx).source.sha }}
   complete:
     needs: matrix
-    if: ${{ !cancelled() && inputs.ctx != '' && fromJSON(inputs.ctx).plan.check && (inputs.require-full-check || fromJSON(inputs.ctx).plan.check.mode == 'full') && fromJSON(inputs.ctx).config.checks.matrix }}
+    if: ${{ !cancelled() && inputs.ctx != '' && fromJSON(inputs.ctx).plan.check && fromJSON(inputs.ctx).plan.check[inputs.require-full-check && 'full' || 'selected'].matrix }}
     runs-on: ubuntu-latest
     permissions: {}
     outputs:

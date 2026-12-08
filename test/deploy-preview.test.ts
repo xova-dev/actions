@@ -198,9 +198,14 @@ test('preview deploys verified bytes to the dedicated Worker and reports the imm
     assert.equal(deployed.status, 0, deployed.logs)
     assert.equal(deployed.outputs.url, siteUrl)
     const report = preview.steps.at(-1)!.run
-    assert.equal(runStep(report, project.cwd, { PREVIEW_URL: deployed.outputs.url, SOURCE_SHA: sha }).status, 0)
+    assert.equal(runStep(report, project.cwd, {
+      TARGET: 'preview',
+      STATUS: 'success',
+      DEPLOYMENT_URL: deployed.outputs.url,
+      SOURCE_SHA: sha,
+    }).status, 0)
     const summary = readFileSync(join(project.cwd, 'step-summary'), 'utf8')
-    assert.ok(summary.includes(sha) && summary.includes(siteUrl))
+    assert.ok(summary.includes(`Deployment target: **preview**\n\nResult: **deployed**\n\nSource SHA: ${sha}\n\nURL: ${siteUrl}`))
   }
   const missingUrl = composite('deploy-cloudflare-worker', project.cwd, inputs, {}, (uses, options) =>
     uses.startsWith('actions/download-artifact@')
