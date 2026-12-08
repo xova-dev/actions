@@ -10,16 +10,23 @@ concurrency:
   group: toolkit-ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  plan:
+    uses: ./.github/workflows/prepare.yml
+    with:
+      task: ci
+      config-file: .github/xova-ci.json
   code:
+    needs: plan
     name: Example code
     uses: ./.github/workflows/check.yml
     with:
-      config-file: .github/xova-ci.json
+      ctx: ${{ needs.plan.outputs.ctx }}
   docs:
+    needs: plan
     name: Example docs
     uses: ./.github/workflows/artifact.yml
     with:
-      config-file: .github/xova-ci.json
+      ctx: ${{ needs.plan.outputs.ctx }}
   verify:
     name: Outputs and artifacts
     needs: [code, docs]
@@ -61,7 +68,15 @@ jobs:
     secrets:
       CLOUDFLARE_ACCOUNT_ID: ${{ github.event_name == 'push' && secrets.CLOUDFLARE_ACCOUNT_ID || '' }}
       CLOUDFLARE_API_TOKEN: ${{ github.event_name == 'push' && secrets.CLOUDFLARE_API_TOKEN || '' }}
+  manual-plan:
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/prepare.yml
+    with:
+      task: code
   manual:
+    needs: manual-plan
     name: Full toolkit check
     if: github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/check.yml
+    with:
+      ctx: ${{ needs.manual-plan.outputs.ctx }}

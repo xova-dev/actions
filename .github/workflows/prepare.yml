@@ -1,0 +1,50 @@
+name: Prepare project context
+on:
+  workflow_call:
+    inputs:
+      task:
+        description: Select ci, tag, code, artifact, publish or deploy.
+        required: true
+        type: string
+      config-file:
+        type: string
+        default: .github/xova.json
+      source-sha:
+        description: Exact source; defaults to the native event SHA.
+        type: string
+        default: ''
+      require-reachable:
+        description: Require the source to belong to a branch or tag in this repository before running project commands.
+        type: boolean
+        default: false
+      detect-changes:
+        description: Use configured paths when a code check or component build has a comparison base.
+        type: boolean
+        default: false
+    outputs:
+      ctx:
+        description: Exact source, configuration and stage plan.
+        value: ${{ jobs.plan.outputs.ctx }}
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      ctx: ${{ steps.prepare.outputs.ctx }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.source-sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: prepare
+        uses: $/actions/prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          task: ${{ inputs.task }}
+          expected-sha: ${{ inputs.source-sha || github.sha }}
+          config-file: ${{ inputs.config-file }}
+          require-reachable: ${{ inputs.require-reachable }}
+          detect-changes: ${{ inputs.detect-changes }}
+          base-sha: ${{ github.event.pull_request.base.sha || github.event.before }}

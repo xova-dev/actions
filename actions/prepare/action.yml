@@ -22,10 +22,6 @@ inputs:
 outputs:
   ctx:
     description: Validated source, previous state, configuration and execution plan.
-  config:
-    description: Revalidated configuration for a publish or deploy boundary.
-  source-sha:
-    description: Exact commit verified at a publish or deploy boundary.
 runs:
   using: node24
   main: ../../dist/prepare.mjs

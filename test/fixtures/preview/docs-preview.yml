@@ -9,16 +9,22 @@ on:
 permissions:
   contents: read
 jobs:
-  build:
+  prepare:
     if: vars.XOVA_DOCS_PREVIEW_WORKER != ''
-    uses: xova-dev/actions/.github/workflows/artifact.yml@XOVA_ACTIONS_SHA
+    uses: xova-dev/actions/.github/workflows/prepare.yml@XOVA_ACTIONS_SHA
     with:
+      task: artifact
       source-sha: ${{ inputs.source-sha }}
       require-reachable: true
+  build:
+    needs: prepare
+    uses: xova-dev/actions/.github/workflows/artifact.yml@XOVA_ACTIONS_SHA
+    with:
+      ctx: ${{ needs.prepare.outputs.ctx }}
   preview:
-    needs: build
+    needs: [prepare, build]
     uses: xova-dev/actions/.github/workflows/deploy.yml@XOVA_ACTIONS_SHA
     with:
       target: preview
-      source-sha: ${{ needs.build.outputs.source-sha }}
+      ctx: ${{ needs.prepare.outputs.ctx }}
       artifact-id: ${{ needs.build.outputs.artifact-id }}

@@ -50,7 +50,7 @@ jobs:
     if: ${{ !cancelled() && (needs.plan.result != 'success' || fromJSON(needs.plan.outputs.ctx).plan.check != null) }}
     permissions:
       contents: read
-    uses: ./.github/workflows/internal-check.yml
+    uses: ./.github/workflows/check.yml
     with:
       ctx: ${{ needs.plan.outputs.ctx }}
       full: ${{ inputs.full }}
@@ -108,11 +108,10 @@ jobs:
           ctx: ${{ needs.plan.outputs.ctx }}
   deploy:
     needs: [plan, build]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.ctx).plan.deploy && needs.build.result == 'success' && needs.build.outputs.artifact-status == 'built' }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.ctx).plan.deploy && needs.build.result == 'success' && needs.build.outputs.artifact-status == 'built' && needs.build.outputs.source-sha == github.sha }}
     uses: ./.github/workflows/deploy.yml
     with:
-      config-file: ${{ inputs.config-file }}
-      source-sha: ${{ needs.build.outputs.source-sha }}
+      ctx: ${{ needs.plan.outputs.ctx }}
       artifact-id: ${{ needs.build.outputs.artifact-id }}
     secrets:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

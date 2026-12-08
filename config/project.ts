@@ -97,6 +97,20 @@ function required(value: Record<string, unknown> | undefined, keys: string[], na
   }
 }
 
+function validateDeployment(artifact: v.InferOutput<typeof projectSchema>['artifact']) {
+  if (artifact.provider === 'none')
+    throw new Error('Component delivery requires a deployment provider.')
+  if (artifact.kind === 'release-assets')
+    throw new Error('Invalid project setting: artifact.kind release-assets cannot be deployed as a site or Worker.')
+  if (artifact.provider === 'cloudflare-pages')
+    required(artifact, ['project-name'], 'artifact')
+  if (artifact.kind === 'bundle') {
+    if (artifact.provider !== 'cloudflare-workers')
+      throw new Error('Unsupported deployment provider for a Worker bundle.')
+    required(artifact, ['worker-name'], 'artifact')
+  }
+}
+
 export function parseProjectConfig(input: unknown, task: string) {
   if (![
     'ci',
@@ -158,17 +172,8 @@ export function parseProjectConfig(input: unknown, task: string) {
   const githubRelease = { 'tag-prefix': release?.['tag-prefix'] ?? npm?.['tag-prefix'] ?? 'v', assets }
   if (assets && new Set(assets).size !== assets.length)
     throw new Error('Invalid project setting: duplicate GitHub Release asset names.')
-  if (task === 'deploy' && artifact.provider === 'none')
-    throw new Error('Component delivery requires a deployment provider.')
-  if (task === 'deploy' && artifact.kind === 'release-assets')
-    throw new Error('Invalid project setting: artifact.kind release-assets cannot be deployed as a site or Worker.')
-  if (task === 'deploy' && artifact.provider === 'cloudflare-pages')
-    required(artifact, ['project-name'], 'artifact')
-  if (task === 'deploy' && artifact.kind === 'bundle') {
-    if (artifact.provider !== 'cloudflare-workers')
-      throw new Error('Unsupported deployment provider for a Worker bundle.')
-    required(artifact, ['worker-name'], 'artifact')
-  }
+  if (task === 'deploy')
+    validateDeployment(artifact)
   return {
     'schemaVersion': 1,
     setup,
@@ -186,17 +191,21 @@ export function workflowPlan(input: Record<string, unknown>, config: ReturnType<
   if (tag && !ref?.startsWith('refs/tags/'))
     throw new Error('The tag workflow requires a native tag ref.')
   const { artifact } = config
-  const publish = tag && Boolean(input.npm || input['github-release'])
+  const publish = (tag || entry === 'publish') && Boolean(input.npm || input['github-release'])
   const assets = publish && Boolean(config['github-release'].assets?.length)
   if (assets && (artifact.kind !== 'release-assets' || artifact.provider !== 'none'))
     throw new Error('The tag workflow requires artifact.kind release-assets and provider none for github-release.assets.')
   const branch = artifact['deployment-branch']
   const site = artifact.provider !== 'none'
   const onBranch = Boolean(branch && ref === `refs/heads/${branch}` && !event?.startsWith('pull_request'))
-  const deploy = site && (tag
+  const deploy = entry === 'deploy' || (site && (tag
     ? publish && !branch
-    : onBranch)
+    : onBranch))
   const build = Boolean(input.artifact) && (!tag || assets || deploy || (!publish && !branch))
+  if (tag && config.npm)
+    required(config.npm, ['verify-command'], 'npm')
+  if (deploy && (tag || entry === 'ci'))
+    validateDeployment(artifact)
   if (tag && build)
     required(artifact, ['check-command', 'build-command', 'output-directory'], 'artifact')
   return {

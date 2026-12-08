@@ -2,27 +2,21 @@ name: Verify complete CI for the native commit
 on:
   workflow_call:
     inputs:
-      config-file:
+      ctx:
+        description: Project context produced by prepare.
+        required: true
         type: string
-        default: .github/xova.json
       workflow-file:
         type: string
         default: .github/workflows/ci.yml
       wait-seconds:
         type: number
         default: 1800
-      plan-tag:
-        description: Prepare the native tag delivery plan and verify code when configured.
-        type: boolean
-        default: false
       lookup-only:
         description: Leave source-sha empty on a miss so the caller can run its own matrix.
         type: boolean
         default: false
     outputs:
-      ctx:
-        description: Initial project context when plan-tag is enabled.
-        value: ${{ jobs.verify.outputs.ctx }}
       source-sha:
         description: Verified native SHA. A lookup-only miss returns an empty string.
         value: ${{ jobs.result.outputs.source-sha }}
@@ -37,39 +31,24 @@ jobs:
       contents: read
       actions: read
     outputs:
-      ctx: ${{ steps.project.outputs.ctx }}
       fallback: ${{ steps.lookup.outputs.check }}
-      fallback-ctx: ${{ steps.project.outputs.ctx || steps.prepare.outputs.ctx }}
       hit: ${{ steps.lookup.outputs.hit }}
       run-id: ${{ steps.lookup.outputs.hit == 'true' && steps.ci.outputs.run-id || '' }}
     steps:
-      - uses: actions/checkout@v7
-        if: inputs.plan-tag
-        with:
-          fetch-depth: 0
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - id: project
-        if: inputs.plan-tag
-        uses: $/actions/prepare
-        with:
-          task: tag
-          config-file: ${{ inputs.config-file }}
-          expected-sha: ${{ github.sha }}
       - id: ci
-        if: &requires-check ${{ !inputs.plan-tag || fromJSON(steps.project.outputs.ctx).plan.check }}
+        if: &requires-lookup ${{ inputs.lookup-only || fromJSON(inputs.ctx).plan.check }}
         continue-on-error: true
         uses: $/actions/cli
         with:
           command: checked-ci
         env:
           GH_TOKEN: ${{ github.token }}
-          EXPECTED_SHA: ${{ github.sha }}
-          CONFIG_FILE: ${{ inputs.config-file }}
+          EXPECTED_SHA: ${{ fromJSON(inputs.ctx).source.sha }}
+          CONFIG_FILE: ${{ fromJSON(inputs.ctx).source.file }}
           CI_WORKFLOW: ${{ inputs.workflow-file }}
           CI_WAIT_SECONDS: ${{ inputs.wait-seconds }}
       - id: lookup
-        if: *requires-check
+        if: *requires-lookup
         name: Select reusable evidence or a full check
         env:
           OUTCOME: ${{ steps.ci.outcome }}
@@ -83,27 +62,15 @@ jobs:
           elif [[ "$LOOKUP_ONLY" != true ]]; then
             echo 'check=true' >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/checkout@v7
-        if: steps.lookup.outputs.check == 'true' && !inputs.plan-tag
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-          fetch-depth: 0
-      - id: prepare
-        if: steps.lookup.outputs.check == 'true' && !inputs.plan-tag
-        uses: $/actions/prepare
-        with:
-          task: code
-          expected-sha: ${{ github.sha }}
-          config-file: ${{ inputs.config-file }}
   fallback:
     needs: verify
     if: needs.verify.outputs.fallback == 'true'
     permissions:
       contents: read
-    uses: ./.github/workflows/internal-check.yml
+    uses: ./.github/workflows/check.yml
     with:
-      ctx: ${{ needs.verify.outputs.fallback-ctx }}
+      ctx: ${{ inputs.ctx }}
+      require-full-check: true
   result:
     needs: [verify, fallback]
     if: ${{ !cancelled() && needs.verify.result == 'success' && (needs.verify.outputs.hit == 'true' || needs.verify.outputs.fallback == 'true') }}

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { parseProjectConfig, workflowPlan } from '../../config/project.ts'
 import { configPaths, git, source } from '../git.ts'
 
-export function readProject(env: NodeJS.ProcessEnv, file: string, task: string, reachable: boolean) {
+export function readConfiguration(env: NodeJS.ProcessEnv, file: string, task: string, reachable: boolean) {
   const sha = source(env)['source-sha']
   if (reachable && !git('for-each-ref', '--count=1', '--contains=HEAD', '--format=%(refname)', 'refs/remotes/origin/', 'refs/tags/'))
     throw new Error('The selected commit must be reachable from a branch or tag in this repository.')
@@ -12,6 +12,11 @@ export function readProject(env: NodeJS.ProcessEnv, file: string, task: string, 
   const json: unknown = JSON.parse(readFileSync(file, 'utf8'))
   const config = parseProjectConfig(json, task)
   const input = json as InferInput<typeof projectSchema>
+  return { sha, paths, config, input }
+}
+
+export function readProject(env: NodeJS.ProcessEnv, file: string, task: string, reachable: boolean) {
+  const { sha, paths, config, input } = readConfiguration(env, file, task, reachable)
   const tasks = workflowPlan(input, config, task, env.GITHUB_REF, env.GITHUB_EVENT_NAME)
   const setup = {
     code: { ...config.setup, cache: config.checks?.cache },

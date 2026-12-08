@@ -160,7 +160,7 @@ test('each provider runs only its eligible adapter inside the environment and co
     assert.match(job.concurrency.group, /artifact.concurrency-group/)
     const policy = job.steps.findIndex(step => step.id === 'policy')
     const adapter = job.steps.findIndex(step => step.uses === `$/actions/${name}`)
-    assert.equal(job.steps[adapter].name, `Deploy ${e('inputs.config-file')} to ${provider} at ${e('inputs.source-sha')}`)
+    assert.equal(job.steps[adapter].name, `Deploy ${e('fromJSON(inputs.ctx).source.file')} to ${provider} at ${e('fromJSON(inputs.ctx).source.sha')}`)
     assert.ok(policy >= 0 && adapter > policy)
     assert.equal(job.steps[policy].with.command, 'check-deployment-eligibility')
     assert.equal(job.steps[policy].if, undefined)
@@ -169,7 +169,7 @@ test('each provider runs only its eligible adapter inside the environment and co
       DEPLOYMENT_POLICY: e('fromJSON(needs.validate.outputs.config).artifact.deployment-policy'),
       BRANCH: e('needs.validate.outputs.branch'),
       RELEASE_TAG: e('inputs.release-tag'),
-      EXPECTED_SHA: e('inputs.source-sha'),
+      EXPECTED_SHA: e('fromJSON(inputs.ctx).source.sha'),
     })
     const condition = (id: string) => `needs.validate.outputs.provider == '${id}' && ${eligible}`
     assert.equal(job.steps[adapter].if, jobId === 'pages'

@@ -6,15 +6,22 @@ on:
 permissions:
   contents: read
 jobs:
+  prepare:
+    uses: xova-dev/actions/.github/workflows/prepare.yml@XOVA_ACTIONS_SHA
+    with:
+      task: artifact
   build:
+    needs: prepare
     uses: xova-dev/actions/.github/workflows/artifact.yml@XOVA_ACTIONS_SHA
+    with:
+      ctx: ${{ needs.prepare.outputs.ctx }}
   deploy:
-    needs: build
+    needs: [prepare, build]
     uses: xova-dev/actions/.github/workflows/deploy.yml@XOVA_ACTIONS_SHA
     permissions:
       contents: read
       pages: write
       id-token: write
     with:
-      source-sha: ${{ needs.build.outputs.source-sha }}
+      ctx: ${{ needs.prepare.outputs.ctx }}
       artifact-id: ${{ needs.build.outputs.artifact-id }}

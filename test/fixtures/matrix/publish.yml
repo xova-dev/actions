@@ -5,9 +5,15 @@ on:
 permissions:
   contents: read
 jobs:
+  prepare:
+    uses: xova-dev/actions/.github/workflows/prepare.yml@XOVA_ACTIONS_SHA
+    with:
+      task: tag
   ci:
+    needs: prepare
     uses: xova-dev/actions/.github/workflows/verify.yml@XOVA_ACTIONS_SHA
     with:
+      ctx: ${{ needs.prepare.outputs.ctx }}
       lookup-only: true
     permissions:
       contents: read
@@ -33,11 +39,11 @@ jobs:
         env:
           EXPECTED_SHA: ${{ github.sha }}
   publish:
-    needs: [ci, checks]
+    needs: [prepare, ci, checks]
     if: ${{ !cancelled() && needs.ci.result == 'success' && ((needs.checks.result == 'success' && needs.checks.outputs.source-sha == github.sha) || (needs.checks.result == 'skipped' && needs.ci.outputs.source-sha == github.sha)) }}
     uses: xova-dev/actions/.github/workflows/publish.yml@XOVA_ACTIONS_SHA
     permissions:
       contents: write
       id-token: write
     with:
-      expected-sha: ${{ needs.checks.outputs.source-sha || needs.ci.outputs.source-sha }}
+      ctx: ${{ needs.prepare.outputs.ctx }}

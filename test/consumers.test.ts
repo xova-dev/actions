@@ -65,7 +65,7 @@ test('standalone consumer hands the verified release files to the publisher by I
   assert.equal(tagPlan.status, 0, tagPlan.logs)
   const uploaded = new Map()
   const packed = runJob(entry.jobs.build, project, {
-    needs: { verify: tagPlan },
+    needs: { plan: tagPlan },
     github: { sha },
   }, { GITHUB_SHA: sha }, (uses, fields) => {
     if (uses.startsWith('actions/upload-artifact@')) {
@@ -81,10 +81,10 @@ test('standalone consumer hands the verified release files to the publisher by I
     github: { sha },
     needs: {
       build: packed,
-      verify: tagPlan,
+      plan: tagPlan,
     },
   })
-  const config = composite('prepare', project.cwd, { 'task': 'publish', 'expected-sha': publishInputs['expected-sha'] })
+  const config = composite('validate-context', project.cwd, { task: 'publish', ctx: publishInputs.ctx }, { GITHUB_SHA: sha })
   assert.equal(config.status, 0, config.logs)
   const settings = JSON.parse(config.outputs.config)
   assert.equal(settings.npm, null)
@@ -197,7 +197,7 @@ test('download-only CI needs contents read and only the history lookup inherits 
   assert.equal(pages.jobs.ci.permissions.deployments, 'read')
   assert.deepEqual(ci.jobs.plan.permissions, read)
   assert.deepEqual(ci.jobs.build.permissions, read)
-  for (const planner of [ci.jobs.history, workflow('artifact').jobs.history]) {
+  for (const planner of [ci.jobs.history, workflow('prepare').jobs.plan]) {
     assert.equal(planner.permissions, undefined)
     assert.deepEqual(planner.steps.flatMap(step => step.uses || []), [
       'actions/checkout@v7',
@@ -253,7 +253,7 @@ test('monorepo separates tag publication and the two Pages deployment channels',
       },
     }
     assert.equal(evaluateExpression(deploy.with['artifact-id'], scope), build.id)
-    assert.equal(evaluateExpression(deploy.with['source-sha'], scope), build.sha)
+    assert.equal(deploy.with.ctx, '${{ needs.plan.outputs.ctx }}')
   }
   assert.equal(workflow('tag').jobs.deploy.with['release-tag'], '${{ github.ref_name }}')
   assert.equal(workflow('ci').jobs.deploy.with['release-tag'], undefined)
@@ -302,7 +302,7 @@ test('monorepo checks its workspace, publishes the tested tarball and release no
   assert.equal(code.status, 0, code.logs)
   const resolved = composite('prepare', project.cwd, { 'task': 'publish', 'expected-sha': code.outputs['source-sha'] })
   assert.equal(resolved.status, 0, resolved.logs)
-  const config = JSON.parse(resolved.outputs.config)
+  const config = JSON.parse(resolved.outputs.ctx).config
   const inputs = Object.fromEntries(Object.entries(config.npm).filter(([key]) => key in action('publish-npm').inputs))
   const result = composite('publish-npm', project.cwd, { ...inputs, 'working-directory': config.setup['working-directory'], 'release-tag': tag }, {
     ...stubNpmPublication(project),
@@ -408,9 +408,9 @@ test('two static Workers deploy their own verified sites with isolated Wrangler 
   const sites = ['handbook', 'api']
   for (const site of sites) {
     const job = document.jobs[`deploy_${site}`]
-    assert.equal(job.needs, `build_${site}`)
-    assert.equal(job.with['config-file'], document.jobs[job.needs].with['config-file'])
-    assert.equal(job.with['artifact-id'], `$` + `{{ needs.${job.needs}.outputs.artifact-id }}`)
+    assert.deepEqual(job.needs, [`prepare_${site}`, `build_${site}`])
+    assert.equal(job.with.ctx, document.jobs[`build_${site}`].with.ctx)
+    assert.equal(job.with['artifact-id'], `$` + `{{ needs.build_${site}.outputs.artifact-id }}`)
   }
   for (const site of sites) {
     project.write(`sites/${site}/wrangler.jsonc`, {
@@ -485,7 +485,7 @@ test('Cloudflare Pages uploads the verified static example with its source SHA',
   const sha = project.commit('docs: prepare Pages site')
   const selected = composite('prepare', project.cwd, { 'task': 'deploy', 'expected-sha': sha })
   assert.equal(selected.status, 0, selected.logs)
-  const { artifact: docs } = JSON.parse(selected.outputs.config)
+  const { artifact: docs } = JSON.parse(selected.outputs.ctx).config
   let artifact: string | undefined
   const build = () => {
     const result = check(project, { task: 'artifact' }, (uses, inputs) => {

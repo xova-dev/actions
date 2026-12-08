@@ -182,7 +182,7 @@ if (url.searchParams.has('environment')) {
   assert.equal(build('api', a)['artifact-status'], 'built')
   historyError('/deployments', 'gh: Service Unavailable (HTTP 503)')
   assert.equal(requiredBuild(), 'true')
-  const checked = plannedCheck(project, plan.outputs.ctx, false, env, () => ({}))
+  const checked = plannedCheck(project, { ctx: plan.outputs.ctx }, env, () => ({}))
   assert.equal(checked.status, 0, checked.logs)
   assert.deepEqual(checked.outputs, { 'source-sha': b, 'check-mode': 'full' })
   assert.equal(build('api', a)['artifact-status'], 'built')

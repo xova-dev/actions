@@ -15,20 +15,27 @@ on:
       CLOUDFLARE_ACCOUNT_ID:
         required: false
 jobs:
+  plan:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/prepare.yml
+    with:
+      task: tag
+      config-file: ${{ inputs.config-file }}
   verify:
+    needs: plan
     uses: ./.github/workflows/verify.yml
     permissions:
       contents: read
       actions: read
     with:
-      config-file: ${{ inputs.config-file }}
+      ctx: ${{ needs.plan.outputs.ctx }}
       workflow-file: ${{ inputs.workflow-file }}
-      plan-tag: true
   build:
-    needs: verify
+    needs: [plan, verify]
     if: >-
-      ${{ !cancelled() && needs.verify.result == 'success' && fromJSON(needs.verify.outputs.ctx).plan.artifact &&
-      (!fromJSON(needs.verify.outputs.ctx).plan.check || needs.verify.outputs.source-sha == github.sha) }}
+      ${{ !cancelled() && needs.plan.result == 'success' && needs.verify.result == 'success' && fromJSON(needs.plan.outputs.ctx).plan.artifact &&
+      (!fromJSON(needs.plan.outputs.ctx).plan.check || needs.verify.outputs.source-sha == github.sha) }}
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -46,31 +53,29 @@ jobs:
         name: Build and upload component
         uses: $/actions/artifact-build
         with:
-          ctx: ${{ needs.verify.outputs.ctx }}
+          ctx: ${{ needs.plan.outputs.ctx }}
   publish:
-    needs: [verify, build]
+    needs: [plan, verify, build]
     if: >-
-      ${{ !cancelled() && needs.verify.result == 'success' && fromJSON(needs.verify.outputs.ctx).plan.publish &&
-      (!fromJSON(needs.verify.outputs.ctx).plan.check || needs.verify.outputs.source-sha == github.sha) &&
-      (!fromJSON(needs.verify.outputs.ctx).plan.artifact || (needs.build.result == 'success' && needs.build.outputs.source-sha == github.sha && needs.build.outputs.artifact-id != '')) }}
+      ${{ !cancelled() && needs.plan.result == 'success' && needs.verify.result == 'success' && fromJSON(needs.plan.outputs.ctx).plan.publish &&
+      (!fromJSON(needs.plan.outputs.ctx).plan.check || needs.verify.outputs.source-sha == github.sha) &&
+      (!fromJSON(needs.plan.outputs.ctx).plan.artifact || (needs.build.result == 'success' && needs.build.outputs.source-sha == github.sha && needs.build.outputs.artifact-id != '')) }}
     uses: ./.github/workflows/publish.yml
     permissions:
       contents: write
       id-token: write
     with:
-      config-file: ${{ inputs.config-file }}
-      expected-sha: ${{ github.sha }}
-      release-artifact-id: ${{ fromJSON(needs.verify.outputs.ctx).plan.assets && needs.build.outputs.artifact-id || '' }}
+      ctx: ${{ needs.plan.outputs.ctx }}
+      release-artifact-id: ${{ fromJSON(needs.plan.outputs.ctx).plan.assets && needs.build.outputs.artifact-id || '' }}
   deploy:
-    needs: [verify, publish, build]
+    needs: [plan, verify, publish, build]
     if: >-
-      ${{ !cancelled() && needs.verify.result == 'success' && fromJSON(needs.verify.outputs.ctx).plan.deploy &&
+      ${{ !cancelled() && needs.plan.result == 'success' && needs.verify.result == 'success' && fromJSON(needs.plan.outputs.ctx).plan.deploy &&
       needs.publish.result == 'success' && needs.publish.outputs.source-sha == github.sha &&
       needs.build.result == 'success' && needs.build.outputs.source-sha == github.sha && needs.build.outputs.artifact-id != '' }}
     uses: ./.github/workflows/deploy.yml
     with:
-      config-file: ${{ inputs.config-file }}
-      source-sha: ${{ needs.build.outputs.source-sha }}
+      ctx: ${{ needs.plan.outputs.ctx }}
       artifact-id: ${{ needs.build.outputs.artifact-id }}
       release-tag: ${{ github.ref_name }}
     secrets:

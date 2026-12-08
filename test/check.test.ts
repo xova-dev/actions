@@ -5,8 +5,9 @@ import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { evaluateExpression } from './support/expressions.ts'
 import { action, fixture, root, workflow } from './support/helpers.ts'
-import { check } from './support/run-check.ts'
+import { check, plannedCheck } from './support/run-check.ts'
 import { composite } from './support/run-composite.ts'
 
 interface ConfigFixture {
@@ -220,6 +221,8 @@ test('standalone artifact builds reject absent plans and skip unchanged inputs b
       'base-sha': base,
     }, { GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main' })
     assert.equal(prepared.status, 0, prepared.logs)
+    const scheduled = evaluateExpression(workflow('artifact').jobs.artifact.if, { inputs: prepared.outputs })
+    assert.equal(scheduled, task === 'code', 'Only an explicit skip may bypass the artifact job')
     const result = composite('artifact-build', project.cwd, { ctx: prepared.outputs.ctx }, {}, () => assert.fail('Unexpected setup or upload'))
     if (task === 'code') {
       assert.notEqual(result.status, 0)
@@ -232,6 +235,45 @@ test('standalone artifact builds reject absent plans and skip unchanged inputs b
     assert.equal(existsSync(join(project.cwd, 'installed')), false)
     assert.equal(existsSync(join(project.cwd, 'site')), false)
   }
+})
+
+test('an explicit full check without a check plan fails before checkout for a matrix-only project', (t) => {
+  const project = fixture(t)
+  project.write('.github/xova.json', {
+    schemaVersion: 1,
+    checks: {
+      matrix: {
+        command: 'true',
+        include: [
+          { 'os': 'ubuntu-latest', 'node-version': '24.x' },
+        ],
+      },
+    },
+    artifact: { 'check-command': 'true', 'build-command': 'true', 'output-directory': 'out' },
+  })
+  const sha = project.commit('test: configure matrix and artifact')
+  const prepared = composite('prepare', project.cwd, { 'task': 'artifact', 'expected-sha': sha })
+  assert.equal(prepared.status, 0, prepared.logs)
+  const result = plannedCheck(project, { 'ctx': prepared.outputs.ctx, 'require-full-check': true }, {}, () => assert.fail('Unexpected checkout'))
+  assert.equal(result.status, 1)
+  assert.match(result.logs, /require a check plan/)
+  assert.deepEqual(result.outputs, {})
+})
+
+test('an optional artifact reports skipped without running any build job steps', (t) => {
+  const project = configured(t, (config) => {
+    config.artifact['build-paths'] = ['source.js']
+  })
+  const base = project.git('rev-parse', 'HEAD')
+  project.write('README.md', 'Documentation only')
+  project.commit('docs: change readme')
+  const result = check(project, { 'task': 'artifact', 'detect-changes': true }, undefined, {
+    event_name: 'push',
+    event: { before: base },
+  })
+  assert.equal(result.status, 0, result.logs)
+  assert.deepEqual(result.steps, [])
+  assert.deepEqual(result.outputs, { 'artifact-status': 'skipped', 'artifact-id': '', 'source-sha': '' })
 })
 
 test('check rejects absent, unknown and empty check plans before setup', (t) => {
@@ -450,38 +492,25 @@ test('standard workflows expose only configuration and runtime selectors', () =>
   const contracts = {
     ci: ['config-file', 'detect-changes', 'full'],
     tag: ['config-file', 'workflow-file'],
-    check: [
-      'full',
+    prepare: [
+      'task',
       'config-file',
       'source-sha',
       'require-reachable',
       'detect-changes',
     ],
-    artifact: [
-      'config-file',
-      'source-sha',
-      'require-reachable',
-      'detect-changes',
-      'artifact-name',
-      'retention-days',
-    ],
-    publish: [
-      'config-file',
-      'release-tag',
-      'expected-sha',
-      'release-artifact-id',
-    ],
+    check: ['ctx', 'full', 'require-full-check'],
+    artifact: ['ctx', 'artifact-name', 'retention-days'],
+    publish: ['ctx', 'release-tag', 'release-artifact-id'],
     verify: [
-      'config-file',
+      'ctx',
       'workflow-file',
       'wait-seconds',
       'lookup-only',
-      'plan-tag',
     ],
     deploy: [
-      'config-file',
+      'ctx',
       'target',
-      'source-sha',
       'release-tag',
       'artifact-id',
       'artifact-name',
@@ -490,9 +519,12 @@ test('standard workflows expose only configuration and runtime selectors', () =>
   for (const [name, keys] of Object.entries(contracts)) {
     const { inputs } = workflow(name).on.workflow_call
     assert.deepEqual(new Set(Object.keys(inputs)), new Set(keys))
-    assert.equal(inputs['config-file'].default, '.github/xova.json')
+    if ('ctx' in inputs)
+      assert.equal(inputs.ctx.required, true)
+    else assert.equal(inputs['config-file'].default, '.github/xova.json')
   }
   for (const retired of [
+    'internal-check.yml',
     'deployment-base.yml',
     'release.yml',
     'ci-lookup.yml',

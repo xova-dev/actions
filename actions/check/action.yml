@@ -4,6 +4,9 @@ inputs:
   ctx:
     description: Project context from prepare for the checked out commit.
     required: true
+  require-full-check:
+    description: Run the full command even when the plan selected docs.
+    default: 'false'
 outputs:
   source-sha:
     description: Verified source commit.
@@ -19,8 +22,10 @@ runs:
       shell: bash
       env:
         PLAN: ${{ inputs.ctx }}
+        REQUIRE_FULL_CHECK: ${{ inputs.require-full-check }}
       run: |
         mode=$(jq -er '.plan.check.mode | select(. == "full" or . == "docs")' <<< "$PLAN")
+        if [[ "$REQUIRE_FULL_CHECK" == true ]]; then mode=full; fi
         jq -er --arg mode "$mode" '.config.checks[$mode] | strings | select(test("\\S"))' <<< "$PLAN" > /dev/null
         printf 'mode=%s\n' "$mode" >> "$GITHUB_OUTPUT"
     - uses: $/actions/setup

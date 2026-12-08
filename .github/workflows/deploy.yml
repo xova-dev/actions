@@ -2,18 +2,14 @@ name: Deploy checked component
 on:
   workflow_call:
     inputs:
-      config-file:
-        description: Tracked project JSON configuration at the selected source.
+      ctx:
+        description: Project context produced by prepare.
+        required: true
         type: string
-        default: .github/xova.json
       target:
         description: Production deployment or static Worker preview.
         type: string
         default: production
-      source-sha:
-        description: Exact source commit of the selected artifact.
-        type: string
-        required: true
       release-tag:
         type: string
         default: ''
@@ -51,16 +47,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.source-sha }}
+          ref: ${{ fromJSON(inputs.ctx).source.sha }}
           fetch-depth: ${{ inputs.target == 'preview' && '0' || '1' }}
           persist-credentials: false
       - id: config
-        uses: $/actions/prepare
+        uses: $/actions/validate-context
         with:
-          config-file: ${{ inputs.config-file }}
-          expected-sha: ${{ inputs.source-sha }}
-          require-reachable: ${{ inputs.target == 'preview' }}
+          ctx: ${{ inputs.ctx }}
           task: deploy
+          require-reachable: ${{ inputs.target == 'preview' }}
       - name: Validate deployment target
         env:
           TARGET: ${{ inputs.target }}
@@ -108,13 +103,13 @@ jobs:
             DEPLOYMENT_POLICY: ${{ fromJSON(needs.validate.outputs.config).artifact.deployment-policy }}
             RELEASE_TAG: ${{ inputs.release-tag }}
             BRANCH: ${{ needs.validate.outputs.branch }}
-            EXPECTED_SHA: ${{ inputs.source-sha }}
+            EXPECTED_SHA: ${{ fromJSON(inputs.ctx).source.sha }}
       - id: deployment
-        name: Deploy ${{ inputs.config-file }} to github-pages at ${{ inputs.source-sha }}
+        name: Deploy ${{ fromJSON(inputs.ctx).source.file }} to github-pages at ${{ fromJSON(inputs.ctx).source.sha }}
         uses: $/actions/deploy-github-pages
         with:
           component: ${{ fromJSON(needs.validate.outputs.config).artifact.component }}
-          expected-sha: ${{ inputs.source-sha }}
+          expected-sha: ${{ fromJSON(inputs.ctx).source.sha }}
           artifact-id: ${{ inputs.artifact-id }}
           artifact-name: ${{ inputs.artifact-name }}
         if: steps.policy.outputs.eligible == 'true'
@@ -124,7 +119,7 @@ jobs:
           env:
             STATUS: ${{ job.status }}
             ELIGIBLE: ${{ steps.policy.outputs.eligible }}
-            SOURCE_SHA: ${{ inputs.source-sha }}
+            SOURCE_SHA: ${{ fromJSON(inputs.ctx).source.sha }}
           run: |
             result="$STATUS"
             if [[ "$STATUS" == success ]]; then
@@ -154,15 +149,15 @@ jobs:
       - *deployment-policy
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.source-sha }}
+          ref: ${{ fromJSON(inputs.ctx).source.sha }}
           persist-credentials: false
         if: fromJSON(needs.validate.outputs.config).artifact.kind == 'static' && needs.validate.outputs.provider == 'cloudflare-workers' && steps.policy.outputs.eligible == 'true'
       - id: worker
-        name: Deploy ${{ inputs.config-file }} to cloudflare-workers at ${{ inputs.source-sha }}
+        name: Deploy ${{ fromJSON(inputs.ctx).source.file }} to cloudflare-workers at ${{ fromJSON(inputs.ctx).source.sha }}
         uses: $/actions/deploy-cloudflare-worker
         with:
           component: ${{ fromJSON(needs.validate.outputs.config).artifact.component }}
-          expected-sha: ${{ inputs.source-sha }}
+          expected-sha: ${{ fromJSON(inputs.ctx).source.sha }}
           artifact-id: ${{ inputs.artifact-id }}
           artifact-name: ${{ inputs.artifact-name }}
           kind: ${{ fromJSON(needs.validate.outputs.config).artifact.kind }}
@@ -173,12 +168,12 @@ jobs:
           account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         if: needs.validate.outputs.provider == 'cloudflare-workers' && steps.policy.outputs.eligible == 'true'
       - id: pages
-        name: Deploy ${{ inputs.config-file }} to cloudflare-pages at ${{ inputs.source-sha }}
+        name: Deploy ${{ fromJSON(inputs.ctx).source.file }} to cloudflare-pages at ${{ fromJSON(inputs.ctx).source.sha }}
         uses: $/actions/deploy-cloudflare-pages
         if: needs.validate.outputs.provider == 'cloudflare-pages' && steps.policy.outputs.eligible == 'true'
         with:
           component: ${{ fromJSON(needs.validate.outputs.config).artifact.component }}
-          expected-sha: ${{ inputs.source-sha }}
+          expected-sha: ${{ fromJSON(inputs.ctx).source.sha }}
           artifact-id: ${{ inputs.artifact-id }}
           artifact-name: ${{ inputs.artifact-name }}
           project-name: ${{ fromJSON(needs.validate.outputs.config).artifact.project-name }}
@@ -210,7 +205,7 @@ jobs:
         run: test -n "$PREVIEW_ACCOUNT" && test -n "$PREVIEW_TOKEN"
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.source-sha }}
+          ref: ${{ fromJSON(inputs.ctx).source.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
@@ -221,7 +216,7 @@ jobs:
         with:
           target: preview
           preview-worker: ${{ vars.XOVA_DOCS_PREVIEW_WORKER }}
-          expected-sha: ${{ inputs.source-sha }}
+          expected-sha: ${{ fromJSON(inputs.ctx).source.sha }}
           artifact-id: ${{ inputs.artifact-id }}
           artifact-name: ${{ inputs.artifact-name }}
           working-directory: ${{ fromJSON(needs.validate.outputs.config).artifact.working-directory }}
@@ -232,6 +227,6 @@ jobs:
       - name: Report the preview URL
         env:
           PREVIEW_URL: ${{ steps.wrangler.outputs.url }}
-          SOURCE_SHA: ${{ inputs.source-sha }}
+          SOURCE_SHA: ${{ fromJSON(inputs.ctx).source.sha }}
         run: |
           printf 'Preview of %s\n\n%s\n' "$SOURCE_SHA" "$PREVIEW_URL" >> "$GITHUB_STEP_SUMMARY"

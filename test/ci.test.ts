@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { evaluateExpression, interpolate } from './support/expressions.ts'
 import { action, copyExample, fixture, output, root, runStep, workflow } from './support/helpers.ts'
-import { check, runJob } from './support/run-check.ts'
+import { check, plannedCheck, runJob } from './support/run-check.ts'
 import { composite } from './support/run-composite.ts'
 
 const e = (value: string) => `$` + `{{ ${value} }}`
@@ -15,7 +15,7 @@ const uploadedId = '12345678901'
 function assertReadOnlyBoundary(ci: Workflow, shared: Workflow, definition: Action, setup = action('setup')) {
   assert.deepEqual(ci.permissions, { contents: 'read' })
   assert.deepEqual(shared.jobs.check.permissions, { contents: 'read' })
-  assert.equal(shared.jobs.plan.steps.find(step => step.id === 'prepare')?.uses, '$/actions/prepare')
+  assert.equal(workflow('prepare').jobs.plan.steps.find(step => step.id === 'prepare')?.uses, '$/actions/prepare')
   assert.equal(ci.env, undefined)
   assert.equal(shared.env, undefined)
   const allowed = new Set([
@@ -62,7 +62,7 @@ function assertReadOnlyBoundary(ci: Workflow, shared: Workflow, definition: Acti
     assert.equal(ci.jobs[kind].uses, `./.github/workflows/${kind === 'code'
       ? 'check'
       : 'artifact'}.yml`)
-    assert.equal(ci.jobs[kind].needs, undefined)
+    assert.equal(ci.jobs[kind].needs, 'plan')
   }
   for (const job of [
     ci.jobs.manual,
@@ -72,7 +72,7 @@ function assertReadOnlyBoundary(ci: Workflow, shared: Workflow, definition: Acti
     ci.jobs.docs,
     ci.jobs.verify,
     ...Object.values(shared.jobs),
-    ...Object.values(workflow('internal-check').jobs).filter(job => job.steps),
+    workflow('prepare').jobs.plan,
     workflow('artifact').jobs.artifact,
   ]) {
     assert.equal(job.environment, undefined)
@@ -87,9 +87,9 @@ function assertReadOnlyBoundary(ci: Workflow, shared: Workflow, definition: Acti
 
 test('CI runs code/docs checks in parallel and verifies both outputs and the downloaded artifact', () => {
   const ci = workflow('internal-ci')
-  assert.equal(ci.jobs.code.with['config-file'], '.github/xova-ci.json')
-  assert.equal(ci.jobs.code.with['config-file'], ci.jobs.docs.with['config-file'])
-  const config = JSON.parse(readFileSync(join(root, ci.jobs.code.with['config-file']), 'utf8'))
+  assert.equal(ci.jobs.plan.with['config-file'], '.github/xova-ci.json')
+  assert.equal(ci.jobs.code.with.ctx, ci.jobs.docs.with.ctx)
+  const config = JSON.parse(readFileSync(join(root, ci.jobs.plan.with['config-file']), 'utf8'))
   assert.equal(config.setup.toolchain, 'mise')
   assert.equal(config.setup['install-command'], 'pnpm install --frozen-lockfile')
   assert.equal(config.setup.cache, undefined)
@@ -120,7 +120,7 @@ test('CI integration rejects nested publishers, elevated grants and production e
   for (const mutate of [
     ({ definition }) => definition.runs.steps.push({ uses: '$/actions/publish-npm' } as Step),
     ({ shared }) => { shared.jobs.check.permissions = { contents: 'write' } },
-    ({ shared }) => { shared.jobs.plan.steps.push({ uses: './.github/workflows/publish.yml' } as Step) },
+    ({ shared }) => { shared.jobs.matrix.steps.push({ uses: './.github/workflows/publish.yml' } as Step) },
     ({ setup }) => { setup.runs.steps.push({ uses: '$/actions/publish-npm' } as Step) },
     ({ ci }) => { ci.jobs.code.permissions = { 'id-token': 'write' } },
     ({ ci }) => { ci.jobs.docs.environment = 'production' },
@@ -150,7 +150,7 @@ test('a failed plan fails the required check before checkout or project commands
     },
   }
   assert.equal(evaluateExpression(job.if, scope), true)
-  const result = runJob(workflow('internal-check').jobs.check, project, {
+  const result = runJob(workflow('check').jobs.check, project, {
     inputs: { ctx: '' },
   }, {}, () => assert.fail('Project checkout ran after plan failure'))
   assert.equal(result.status, 1)
@@ -160,8 +160,8 @@ test('a failed plan fails the required check before checkout or project commands
 test('example verification gates standard CI on PRs and pushes while dispatch runs only the standalone project check', (t) => {
   const { manual, toolkit, verify } = workflow('internal-ci').jobs
   assert.equal(manual.uses, './.github/workflows/check.yml')
-  assert.equal(workflow('check').on.workflow_call.inputs['detect-changes'].default, false)
-  assert.equal(manual.with, undefined)
+  assert.equal(workflow('prepare').on.workflow_call.inputs['detect-changes'].default, false)
+  assert.equal(manual.with.ctx, e('needs.manual-plan.outputs.ctx'))
   assert.equal(toolkit.uses, './.github/workflows/ci.yml')
   assert.equal(toolkit.needs, 'verify')
   assert.doesNotMatch(toolkit.if, /always|cancelled|failure|success\(/)
@@ -273,14 +273,19 @@ function project(t: TestContext) {
 function runPaths(project: Fixture) {
   const ci = workflow('internal-ci')
   const sha = project.git('rev-parse', 'HEAD')
-  const code = check(project, ci.jobs.code.with, (uses) => {
+  const prepared = composite('prepare', project.cwd, { ...ci.jobs.plan.with, 'expected-sha': sha })
+  assert.equal(prepared.status, 0, prepared.logs)
+  const ctx = prepared.outputs.ctx
+  const code = plannedCheck(project, { ctx }, { GITHUB_SHA: sha }, (uses) => {
     assert.doesNotMatch(uses, /upload-artifact/, 'The code path uploaded a documentation artifact')
     return {}
   })
   assert.equal(code.status, 0, code.logs)
   assert.equal(code.outputs['artifact-id'], undefined)
   let artifact: string | undefined
-  const docs = check(project, { ...ci.jobs.docs.with, task: 'artifact' }, (uses, values) => {
+  const docs = runJob(workflow('artifact').jobs.artifact, project, {
+    inputs: { ctx, 'artifact-name': '', 'retention-days': 7 },
+  }, { GITHUB_SHA: sha }, (uses, values) => {
     if (uses.startsWith('actions/upload-artifact@')) {
       assert.equal(values['include-hidden-files'], 'true')
       assert.equal(artifact, undefined, 'The docs path uploaded more than one artifact')
@@ -324,7 +329,7 @@ test('the shared code path runs the workspace tests and rejects a broken core de
   value.write('examples/monorepo/packages/core/index.mjs', 'export const answer = 41\n')
   const sha = value.commit('test: break the example export')
   const failed = check(value, {
-    ...workflow('internal-ci').jobs.code.with,
+    'config-file': workflow('internal-ci').jobs.plan.with['config-file'],
     'source-sha': sha,
   })
   assert.notEqual(failed.status, 0, failed.logs)

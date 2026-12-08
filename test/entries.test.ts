@@ -11,11 +11,18 @@ function entry(t: TestContext, name: string, config: object, { event = 'push', r
   ? 'refs/tags/v1.0.0'
   : 'refs/heads/main', results = {} }: { event?: string, ref?: string, results?: Record<string, { result: string, outputs?: Fields }> } = {}) {
   const project = fixture(t)
-  const inputs = { 'config-file': 'project.json', 'detect-changes': true }
+  const inputs = {
+    'task': name,
+    'source-sha': '',
+    'require-reachable': false,
+    'config-file': 'project.json',
+    'detect-changes': true,
+  }
   project.write(inputs['config-file'], { schemaVersion: 1, ...config })
   const sha = project.commit('ci: configure project')
   const github = {
     sha,
+    token: '',
     ref,
     event_name: event,
     event: {
@@ -27,7 +34,7 @@ function entry(t: TestContext, name: string, config: object, { event = 'push', r
   }
   const { jobs } = workflow(name)
   const planning = name === 'tag'
-    ? workflow('verify').jobs.verify
+    ? workflow('prepare').jobs.plan
     : jobs.plan
   const step = planning.steps.find(item => item.uses === '$/actions/prepare')
   assert.ok(step)
@@ -39,15 +46,10 @@ function entry(t: TestContext, name: string, config: object, { event = 'push', r
   })
   assert.equal(selected.status, 0, selected.logs)
   const completed: Record<string, { result: string, outputs?: Fields }> = {
-    [name === 'tag'
-      ? 'verify'
-      : 'plan']: {
+    plan: { result: 'success', outputs: selected.outputs },
+    verify: results.verify || {
       result: 'success',
-      outputs: {
-        ...selected.outputs,
-        'source-sha': sha,
-        ...results.verify?.outputs,
-      },
+      outputs: { 'source-sha': sha },
     },
   }
   const scheduled: string[] = name === 'tag'

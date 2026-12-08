@@ -6,46 +6,56 @@ on:
 permissions:
   contents: read
 jobs:
-  build_handbook:
+  prepare_handbook:
     permissions:
       contents: read
       actions: read
       deployments: read
-    uses: xova-dev/actions/.github/workflows/artifact.yml@XOVA_ACTIONS_SHA
+    uses: xova-dev/actions/.github/workflows/prepare.yml@XOVA_ACTIONS_SHA
     with:
+      task: artifact
       config-file: .github/xova-handbook.json
       detect-changes: true
+  build_handbook:
+    needs: prepare_handbook
+    uses: xova-dev/actions/.github/workflows/artifact.yml@XOVA_ACTIONS_SHA
+    with:
+      ctx: ${{ needs.prepare_handbook.outputs.ctx }}
   deploy_handbook:
-    needs: build_handbook
+    needs: [prepare_handbook, build_handbook]
     if: github.event_name == 'push' && needs.build_handbook.outputs.artifact-status == 'built'
     permissions:
       contents: read
     uses: xova-dev/actions/.github/workflows/deploy.yml@XOVA_ACTIONS_SHA
     with:
-      config-file: .github/xova-handbook.json
-      source-sha: ${{ needs.build_handbook.outputs.source-sha }}
+      ctx: ${{ needs.prepare_handbook.outputs.ctx }}
       artifact-id: ${{ needs.build_handbook.outputs.artifact-id }}
     secrets:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-  build_api:
+  prepare_api:
     permissions:
       contents: read
       actions: read
       deployments: read
-    uses: xova-dev/actions/.github/workflows/artifact.yml@XOVA_ACTIONS_SHA
+    uses: xova-dev/actions/.github/workflows/prepare.yml@XOVA_ACTIONS_SHA
     with:
+      task: artifact
       config-file: .github/xova-api.json
       detect-changes: true
+  build_api:
+    needs: prepare_api
+    uses: xova-dev/actions/.github/workflows/artifact.yml@XOVA_ACTIONS_SHA
+    with:
+      ctx: ${{ needs.prepare_api.outputs.ctx }}
   deploy_api:
-    needs: build_api
+    needs: [prepare_api, build_api]
     if: github.event_name == 'push' && needs.build_api.outputs.artifact-status == 'built'
     permissions:
       contents: read
     uses: xova-dev/actions/.github/workflows/deploy.yml@XOVA_ACTIONS_SHA
     with:
-      config-file: .github/xova-api.json
-      source-sha: ${{ needs.build_api.outputs.source-sha }}
+      ctx: ${{ needs.prepare_api.outputs.ctx }}
       artifact-id: ${{ needs.build_api.outputs.artifact-id }}
     secrets:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

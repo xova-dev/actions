@@ -26,7 +26,7 @@ When copying an example, replace `XOVA_ACTIONS_SHA` with the full SHA of a commi
 | [downloads](examples/downloads) | Check code and build a downloadable source ZIP and checksum, including on nightly runs. | Build the tagged assets and attach them to a GitHub Release. |
 | [monorepo](examples/monorepo) | Check the workspace, build the site and optionally deploy from main. | Verify and publish the widget tarball to npm, create a GitHub Release and optionally deploy the stable site. |
 
-Custom pipelines can compose the [reusable workflows](.github/workflows) `check.yml`, `artifact.yml`, `verify.yml`, `publish.yml` and `deploy.yml` directly. Look up fields and defaults in the [project configuration](https://actions.xovajs.com/en/reference/project-config). The [interface reference](https://actions.xovajs.com/en/reference/workflows) lists workflow inputs and permissions. For release preparation and failed jobs, see the [release guide](https://actions.xovajs.com/en/guides/releasing) and the [xova-release Skill](skills/xova-release/SKILL.md).
+Custom pipelines start with `prepare.yml` and pass its `ctx` to the [reusable workflows](.github/workflows) `check.yml`, `artifact.yml`, `verify.yml`, `publish.yml` and `deploy.yml`. Look up fields and defaults in the [project configuration](https://actions.xovajs.com/en/reference/project-config). The [interface reference](https://actions.xovajs.com/en/reference/workflows) lists workflow inputs and permissions. For release preparation and failed jobs, see the [release guide](https://actions.xovajs.com/en/guides/releasing) and the [xova-release Skill](skills/xova-release/SKILL.md).
 
 ## Local development
 

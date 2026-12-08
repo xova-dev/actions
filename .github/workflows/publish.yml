@@ -2,17 +2,14 @@ name: Publish GitHub Release and configured npm package
 on:
   workflow_call:
     inputs:
-      config-file:
-        description: Tracked project JSON configuration at the selected source.
+      ctx:
+        description: Project context produced by prepare.
+        required: true
         type: string
-        default: .github/xova.json
       release-tag:
         description: Defaults to the native tag. An explicit tag must still match the workflow ref.
         type: string
         default: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
-      expected-sha:
-        type: string
-        default: ''
       release-artifact-id:
         description: Same-run artifact-pack ID for the configured GitHub Release assets.
         type: string
@@ -45,10 +42,9 @@ jobs:
           ref: refs/tags/${{ inputs.release-tag }}
           persist-credentials: false
       - id: config
-        uses: $/actions/prepare
+        uses: $/actions/validate-context
         with:
-          config-file: ${{ inputs.config-file }}
-          expected-sha: ${{ inputs.expected-sha || github.sha }}
+          ctx: ${{ inputs.ctx }}
           task: publish
       - name: Check tagged release notes
         uses: $/actions/cli
@@ -91,7 +87,7 @@ jobs:
             [[ -f "$PAYLOAD/$name" ]] || { echo "::error::Missing release asset $name"; exit 1; }
           done < <(jq -r '.[]' <<< "$ASSETS")
   npm:
-    name: npm ${{ inputs.release-tag }} (${{ inputs.config-file }})
+    name: npm ${{ inputs.release-tag }} (${{ fromJSON(inputs.ctx).source.file }})
     needs: source
     if: fromJSON(needs.source.outputs.config).npm != null
     permissions:

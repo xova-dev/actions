@@ -36,10 +36,10 @@ function renderStandard(zh) {
     'CI 可以在检查后结束、提供产物下载，或从分支部署。标签可以只构建供下载的产物，也可以发布版本并附带文件。随版本部署需要本次构建的站点和已发布的稳定版，默认只上传最新稳定版。',
   )
   const { parts, box, wire } = diagram(title, description, 666)
-  parts.push(`<text x="480" y="23" class="note">${t('Both entries select tasks from .github/xova.json', '两个入口均按 .github/xova.json 选择任务')}</text><g class="ci">`)
+  parts.push(`<text x="480" y="23" class="note">${t('Both entries prepare the source and pass ctx to each stage', '两个入口均先准备源码与计划，再将 ctx 传给各阶段')}</text><g class="ci">`)
   box(10, 42, 414, 'ci.yml', t('PR · branch push · schedule · manual', 'PR · 分支推送 · 定时 · 手动'), { tinted: true, entry: true })
   wire('M217 108v28')
-  box(10, 138, 414, t('Run configured checks', '按配置运行代码检查'), t('Checks-only projects finish here', '只做检查的项目在此结束'), { tinted: true, file: 'actions/check' })
+  box(10, 138, 414, t('Run configured checks', '按配置运行代码检查'), t('Checks-only projects finish here', '只做检查的项目在此结束'), { tinted: true, file: 'check.yml' })
   wire('M217 224v38')
   box(10, 264, 414, t('Build artifacts as needed', '按需构建产物'), t('Project files · static site · Worker bundle', '项目文件 · 静态站点 · Worker 包'), { file: 'actions/artifact-build' })
   wire('M217 350v18H103v20')
@@ -99,7 +99,7 @@ function renderComposition(zh) {
       t('On a tag, verify the commit and deliver the configured release.', '推送标签时验证提交，按配置发布版本或交付产物。'),
     ],
   ])
-  option(194, t('Reusable workflows', '基础工作流'), t('Set job dependencies and permissions', '自定义发布顺序、矩阵和各 job 的权限'), 'jobs.&lt;id&gt;.uses', [
+  option(194, t('Reusable workflows', '基础工作流'), t('Pass ctx from prepare.yml to each stage', '各阶段读取 prepare.yml 输出的 ctx'), 'jobs.&lt;id&gt;.uses', [
     [
       'check.yml · artifact.yml',
       t('Run checks or build a downloadable artifact.', '分别运行项目检查、构建可下载的产物。'),

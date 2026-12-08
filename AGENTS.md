@@ -24,10 +24,10 @@ deployment configuration. Organization defaults and workflow templates belong to
   dependencies. Keep final-candidate and same-tarball checks around native tools.
 - Keep project configuration/defaults/task rules in config/project.ts with Valibot;
   generate input JSON Schema and bundle its parser alongside semver. Preserve both
-  licenses and reject unsupported JSON Schema conversion. check.yml and artifact.yml run standalone checks and builds.
-  CI shares their check and artifact-build actions. Only prepare creates ctx;
-  stages return their own outputs. verify.yml owns full CI evidence and fallback. Standard workflows
-  accept tracked project JSON and runtime selectors; custom jobs use composites.
+  licenses and reject unsupported JSON Schema conversion. CI, tag and custom pipelines start with prepare.
+  Only prepare creates ctx. Stage workflows require that same ctx and return their own
+  execution outputs. verify.yml owns full CI evidence and fallback. Publication and
+  deployment validate the prepared configuration at the exact tracked source;
   release and deployment remain separate permission graphs. Do not retain deprecated
   entries, input aliases or compatibility wrappers for this unreleased interface.
 - Use `mise exec -- pnpm lint`. `lint:actions` runs actionlint 1.7.12 on

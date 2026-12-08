@@ -1,0 +1,20 @@
+name: Validate delivery context
+description: Bind the prepared configuration to the exact checkout before publication or deployment.
+inputs:
+  ctx:
+    description: Project context from prepare.
+    required: true
+  task:
+    description: Delivery boundary, publish or deploy.
+    required: true
+  require-reachable:
+    description: Require the commit to belong to a repository branch or tag.
+    default: 'false'
+outputs:
+  config:
+    description: Prepared configuration verified against the tracked file.
+  source-sha:
+    description: Verified source commit.
+runs:
+  using: node24
+  main: ../../dist/validate-context.mjs

@@ -84,6 +84,32 @@ test('prepare reports the rejected field and exports no outputs', (t) => {
   assert.deepEqual(result.outputs, {})
 })
 
+test('delivery stages reject a different checkout, repository or modified prepared configuration', (t) => {
+  const project = configured(t)
+  const prepared = project.read('tag', {}, { GITHUB_REF: 'refs/tags/v1' })
+  assert.equal(prepared.status, 0, prepared.logs)
+  for (const task of ['publish', 'deploy']) {
+    const validate = (ctx: string) => composite('validate-context', project.cwd, { ctx, task }, { GITHUB_SHA: project.sha })
+    const accepted = validate(prepared.outputs.ctx)
+    assert.equal(accepted.status, 0, accepted.logs)
+    assert.equal(accepted.outputs['source-sha'], project.sha)
+    for (const field of ['repository', 'sha', 'config']) {
+      const ctx = JSON.parse(prepared.outputs.ctx)
+      if (field === 'config') {
+        ctx.config.setup['install-command'] = 'unexpected command'
+      }
+      else {
+        ctx.source[field] = field === 'sha'
+          ? 'a'.repeat(40)
+          : 'other/project'
+      }
+      const rejected = validate(JSON.stringify(ctx))
+      assert.notEqual(rejected.status, 0, field)
+      assert.deepEqual(rejected.outputs, {})
+    }
+  }
+})
+
 test('tags prepare full checks and validate only the artifact they will build', (t) => {
   const tagged = { GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/tags/v1' }
   const project = configured(t)
@@ -147,7 +173,7 @@ test('docs-only optimization handles real changes and never replaces final-candi
     assert.equal(String(JSON.parse(ordinary.outputs.ctx).plan.check.mode === 'full'), changed, file)
     const release = project.read('publish', inputs)
     assert.equal(release.status, 0, release.logs)
-    assert.equal(release.outputs.ctx, undefined)
+    assert.equal(JSON.parse(release.outputs.ctx).plan.publish, true)
   }
   const renamed = configured(t)
   renamed.write('docs/README.md', 'documentation')
@@ -273,7 +299,7 @@ test('configured publication builds, tests and publishes the same bytes through 
   linkReleaseIt(project.cwd)
   const resolved = project.read('publish')
   assert.equal(resolved.status, 0, resolved.logs)
-  const { npm } = JSON.parse(resolved.outputs.config)
+  const { npm } = JSON.parse(resolved.outputs.ctx).config
   const published = composite('publish-npm', project.cwd, {
     ...npm,
     'release-tag': 'v0.1.0',
@@ -310,7 +336,7 @@ test('independent docs checks and delivery share configuration without an npm pa
   assert.equal(built.status, 0, built.logs)
   const selected = project.read('deploy')
   assert.equal(selected.status, 0, selected.logs)
-  assert.deepEqual(JSON.parse(selected.outputs.config).artifact, docs)
+  assert.deepEqual(JSON.parse(selected.outputs.ctx).config.artifact, docs)
   const deployed = composite('deploy-github-pages', project.cwd, { 'expected-sha': sha, 'artifact-id': built.outputs['artifact-id'] }, {}, (uses, inputs) => {
     if (uses.startsWith('actions/download-artifact@'))
       return { 'download-path': artifact }

@@ -33,7 +33,7 @@ test('manual previews check reachability before executing commands for a selecte
   project.write('guide.md', 'external changes')
   const fork = project.commit('docs: external changes')
   project.git('update-ref', 'refs/pull/1/head', fork)
-  const build = manual.jobs.build
+  const build = manual.jobs.prepare
   assert.equal(build.with['source-sha'], '${{ inputs.source-sha }}')
   const run = (sha: string) => check(project, { 'task': 'artifact', ...build.with, 'source-sha': sha })
   const rejected = run(fork)
@@ -50,14 +50,14 @@ test('manual previews check reachability before executing commands for a selecte
 
 test('manual preview builds once and deploy consumes the selected same-run artifact', () => {
   const { build, preview: call } = manual.jobs
-  assert.equal(build.if, 'vars.XOVA_DOCS_PREVIEW_WORKER != \'\'')
+  assert.equal(manual.jobs.prepare.if, 'vars.XOVA_DOCS_PREVIEW_WORKER != \'\'')
   assert.equal(build.uses, 'xova-dev/actions/.github/workflows/artifact.yml@XOVA_ACTIONS_SHA')
   assert.equal(build.with.task, undefined)
   assert.equal(build.secrets, undefined)
-  assert.equal(call.needs, 'build')
+  assert.deepEqual(call.needs, ['prepare', 'build'])
   assert.equal(call.secrets, undefined)
   assert.equal(call.uses, 'xova-dev/actions/.github/workflows/deploy.yml@XOVA_ACTIONS_SHA')
-  assert.deepEqual(call.with, { 'target': 'preview', 'source-sha': '${{ needs.build.outputs.source-sha }}', 'artifact-id': '${{ needs.build.outputs.artifact-id }}' })
+  assert.deepEqual(call.with, { 'target': 'preview', 'ctx': '${{ needs.prepare.outputs.ctx }}', 'artifact-id': '${{ needs.build.outputs.artifact-id }}' })
   assert.equal(preview.needs, 'validate')
   assert.equal(preview.if, 'inputs.target == \'preview\'')
   const validate = deploy.jobs.validate.steps.find(step => step.id === 'config')

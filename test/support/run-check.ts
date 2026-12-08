@@ -24,10 +24,13 @@ export function check(project: Fixture, supplied: Inputs = {}, hosted: HostedAct
   const kind = supplied.task === 'artifact'
     ? 'artifact'
     : 'check'
-  const definition = workflow(kind)
+  const definition = workflow('prepare')
   const sha = project.git('rev-parse', 'HEAD')
-  const inputs = {
+  const inputs: Inputs = {
     ...Object.fromEntries(Object.entries(definition.on.workflow_call.inputs).map(([key, value]) => [key, value.default])),
+    task: kind === 'artifact'
+      ? 'artifact'
+      : 'code',
     ...supplied,
   }
   // Reusable workflow calls pass typed boolean inputs.
@@ -65,55 +68,53 @@ export function check(project: Fixture, supplied: Inputs = {}, hosted: HostedAct
     GITHUB_REF: github.ref,
     FIXTURE_CHECK_RUN_ID: context.check_run_id?.toString(),
   }
-  const history = definition.jobs.history
-  if (history) {
-    needs.history = {
-      result: 'skipped',
-      outputs: { ctx: '' },
-    }
-    if (evaluateExpression(history.if, scope)) {
-      const prepared = runJob(history, project, scope, environment, hosted)
-      if (prepared.status !== 0)
-        return { ...prepared, outputs: {} }
-      needs.history = { result: 'success', outputs: prepared.outputs }
-    }
-  }
-  const job = definition.jobs[kind]
-  if (job.if && !evaluateExpression(job.if, scope)) {
-    const jobs = {
-      ...needs,
-      [kind]: {
-        result: 'skipped',
-        outputs: new Proxy({}, {
-          get: () => '',
-        }),
-      },
-    }
-    const outputs = Object.fromEntries(Object.entries(definition.on.workflow_call.outputs).map(([key, field]) => [
-      key,
-      String(evaluateExpression(field.value, { jobs })),
-    ]))
-    return {
-      status: 0,
-      logs: '',
-      steps: [],
-      outputs,
-    }
-  }
-  if (kind === 'artifact')
-    return runJob(job, project, scope, environment, hosted)
   const plan = runJob(definition.jobs.plan, project, scope, environment, hosted)
   if (plan.status !== 0)
     return { ...plan, outputs: {} }
-  needs.plan = { result: 'success', outputs: plan.outputs }
-  const call = resolveFields(job.with, scope)
-  return plannedCheck(project, call.ctx, call.full === 'true', environment, hosted)
+  const ctx = plan.outputs.ctx
+  if (kind === 'artifact') {
+    const artifact = workflow('artifact')
+    const stage = Object.fromEntries(Object.entries(artifact.on.workflow_call.inputs).map(([key, field]) => [key, supplied[key] ?? field.default]))
+    const stageScope = {
+      ...scope,
+      inputs: { ...stage, ctx },
+    }
+    const job = artifact.jobs.artifact
+    const scheduled = !job.if || evaluateExpression(job.if, stageScope)
+    const result = scheduled
+      ? runJob(job, project, stageScope, environment, hosted)
+      : {
+          status: 0,
+          outputs: Object.fromEntries(Object.keys(job.outputs).map(key => [key, ''])),
+          steps: [],
+          logs: '',
+        }
+    if (result.status !== 0)
+      return result
+    const jobs = { artifact: result }
+    return {
+      ...result,
+      outputs: Object.fromEntries(Object.entries(artifact.on.workflow_call.outputs).map(([key, field]) => [
+        key,
+        interpolate(field.value, { ...stageScope, jobs }),
+      ])),
+    }
+  }
+  return plannedCheck(project, { ...supplied, ctx }, environment, hosted)
 }
 
 // Execute the reusable workflow's configured rows locally, substituting only hosted actions.
-export function plannedCheck(project: Fixture, ctx: string, full: boolean, environment: NodeJS.ProcessEnv, hosted: HostedAction): CheckResult {
-  const definition = workflow('internal-check')
-  const inputs = { ctx, full }
+export function plannedCheck(project: Fixture, supplied: Inputs, environment: NodeJS.ProcessEnv, hosted: HostedAction): CheckResult {
+  const definition = workflow('check')
+  const inputs = Object.fromEntries(Object.entries(definition.on.workflow_call.inputs).map(([key, field]) => {
+    const value = supplied[key] ?? field.default
+    return [
+      key,
+      field.type === 'boolean'
+        ? String(value) === 'true'
+        : value,
+    ]
+  }))
   const runBase = evaluateExpression(definition.jobs.check.if, { inputs })
   const base = runBase
     ? runJob(definition.jobs.check, project, { inputs }, environment, hosted)

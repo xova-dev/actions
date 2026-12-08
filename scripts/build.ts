@@ -22,6 +22,7 @@ const entries = {
   'dist/semver.mjs': 'scripts/entries/semver.mjs',
   'dist/jsonc.mjs': 'scripts/entries/jsonc.mjs',
   'dist/project-config.mjs': 'config/project.ts',
+  'dist/validate-context.mjs': 'src/prepare/validate.ts',
   'dist/prepare.mjs': 'src/prepare/main.ts',
 }
 const bundles = await Promise.all(Object.entries(entries).map(async ([file, entry]) => {
