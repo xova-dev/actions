@@ -4,15 +4,15 @@ export default defineAppConfig({
   },
   header: {
     logo: {
-      light: '/xova.svg',
-      dark: '/xova.svg',
+      light: '/xova-actions.svg',
+      dark: '/xova-actions.svg',
       display: 'wordmark',
       wordmark: {
-        light: '/xova-wordmark.svg',
-        dark: '/xova-wordmark.svg',
+        light: '/xova-actions-wordmark.svg',
+        dark: '/xova-actions-wordmark.svg',
       },
-      alt: 'Xova',
-      favicon: '/xova.svg',
+      alt: 'Xova Actions',
+      favicon: '/xova-actions.svg',
     },
   },
   github: {

@@ -1,5 +1,5 @@
 <h1 align="center">
-  <img src="docs/public/xova-actions.svg" width="328" alt="Xova Actions">
+  <img src="docs/public/xova-actions-wordmark.svg" width="328" alt="Xova Actions">
 </h1>
 
 <p align="center">用一份 <code>.github/xova.json</code> 配置 GitHub Actions 的检查、构建、发布和部署。</p>

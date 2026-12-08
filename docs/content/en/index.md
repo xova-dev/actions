@@ -34,11 +34,7 @@ Choose tasks and look up project fields and defaults.
 Find caller inputs, artifact outputs and permissions.
 ::
 :::
+::
 
-Agents can query guides and examples via `/mcp` or read these resources directly.
-
-- :u-link[Documentation index]{to="/llms.txt" external}
-- :u-link[Full documentation]{to="/llms-full.txt" external}
-- :u-link[Configuration schema]{to="/project.schema.json" external}
-- :u-link[Release Skill]{to="/.well-known/skills/index.json" external}
+::home-resources
 ::

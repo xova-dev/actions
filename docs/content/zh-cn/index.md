@@ -34,11 +34,7 @@ Xova Actions
 查阅调用参数、产物输出和各阶段所需权限。
 ::
 :::
+::
 
-智能体可通过 `/mcp` 查询指南和样例，也可直接读取以下资源。
-
-- :u-link[文档索引]{to="/llms.txt" external}
-- :u-link[完整文档]{to="/llms-full.txt" external}
-- :u-link[配置 Schema]{to="/project.schema.json" external}
-- :u-link[发布 Skill]{to="/.well-known/skills/index.json" external}
+::home-resources
 ::
