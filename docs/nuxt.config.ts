@@ -28,6 +28,9 @@ export default defineNuxtConfig({
   routeRules: {
     ...redirects,
     '/': { redirect: '/zh-cn' },
+    '/raw/**': {
+      headers: { 'Content-Type': 'text/markdown; charset=utf-8' },
+    },
   },
   docus: {
     assistant: { enabled: false },
